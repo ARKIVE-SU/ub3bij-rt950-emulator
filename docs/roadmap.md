@@ -4,9 +4,6 @@ This is a work in progress, published early so others can use it and help. Order
 
 ## Next
 
-- **MCP server for AI agents.** A live emulator session as tools: `boot(image)`, `run(seconds)`, `press(key)`,
-  `screenshot()`, `signal(hz, dbm)`, `audio_in(wav)`, `uart_read()`, `uart_write()`, `registers(chip)`. No Renode
-  restart between steps. See [for-agents.md](for-agents.md).
 - **Two radios on one air.** Transmit audio of one emulated radio becomes receive audio of another: test FT8 QSOs,
   CTCSS/DCS, DTMF between firmwares.
 - **Receive audio from the air model**: a carrier with an attached WAV, demodulated FM into ADC1, instead of a
@@ -28,4 +25,5 @@ This is a work in progress, published early so others can use it and help. Order
 - Display, keys, side keys, PTT, two BK4829s with a shared air, SI4732, SPI flash, ADC/DAC/DMA/timers, clock tree.
 - FT8 decoded by PocketFox from real recordings; FT8 signal generator.
 - Web panel; regression; transmit audio capture.
+- MCP server for AI agents (`emu/mcp_server.py`): a live emulator session as tools.
 - All code our own, 0BSD (the FT8 generator is an MIT port of ft8_lib).

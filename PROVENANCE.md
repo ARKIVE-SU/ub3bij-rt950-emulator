@@ -17,6 +17,7 @@ publication and are not in this repository's history.
 | `emu/run.py` | — | Layout of a Renode-driven run script: theint3rn's emulators. Chip ID 0x70050344: Ferrite `chipid.rs` |
 | `emu/webui.py` | — | Idea of a browser panel driving Renode's monitor over TCP in time slices: theint3rn's emulators |
 | `emu/regress.py` | — | — |
+| `emu/mcp_server.py` | MCP Python SDK (MIT) as a dependency, not included | — |
 | `emu/models/At32Crm.cs` | AT32F403A RM ch. 4 | PLL formula cross-checked with ArteryTek's firmware library `crm_clocks_freq_get` (Apache-2.0, facts only) |
 | `emu/models/At32Timer.cs` | RM ch. 14 | Behaviour Ferrite's `hal/time_driver.rs` relies on |
 | `emu/models/At32GpioPort.cs` | RM ch. 7; extends Renode's `STM32F1GPIOPort` (MIT) | — |

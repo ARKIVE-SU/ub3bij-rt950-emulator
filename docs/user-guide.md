@@ -49,6 +49,16 @@ PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = U
 `S` = SLOT (A/B/C); Space = PTT; F1 / F2 = side keys. A click shorter than 0.4 s is a short press; holding longer is a
 long press; PTT and the side keys follow the button exactly.
 
+## MCP server (for AI agents)
+
+```
+pip install mcp
+claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py
+```
+
+A live emulator as tools (`boot`, `run_for`, `screenshot`, `press`, `ptt`, `radio`, `signal`, `audio_in`,
+`uart_read`, `uart_write`, `registers`, `monitor`, …). Details and an example session: [For AI agents](for-agents.md#the-mcp-server-a-live-emulator-as-tools).
+
 ## Keys and buttons
 
 The key matrix (model `keypad`, our `Rt950Keypad.cs`, layout from Ferrite's `keys.rs`):

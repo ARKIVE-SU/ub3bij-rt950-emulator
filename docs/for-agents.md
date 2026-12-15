@@ -91,10 +91,44 @@ Ferrite-family builds (Ferrite, Hiram, RAD950) and PocketFox already are. Give `
 a release file unpacked with `tools/fwunpack.py`. An ELF with symbols helps you debug (GDB, symbolising PCs), but the
 emulator itself never needs it.
 
-## Coming: an MCP server
+## The MCP server: a live emulator as tools
 
-Today an agent drives the emulator through shell commands and files. Planned (see the [roadmap](roadmap.md)): an
-**MCP server** so agents can hold a live emulator session as tools — `boot(image)`, `run(seconds)`, `press(key)`,
-`screenshot()`, `signal(hz, dbm)`, `audio_in(wav)`, `uart_read()`, `registers(chip)` — without restarting Renode for
-every step. Until then, `run.py --serve PORT` gives a live Renode monitor on TCP that accepts every command in the
-[user guide](user-guide.md#monitor-command-reference).
+`emu/mcp_server.py` keeps one emulator running and gives it to the agent as [MCP](https://modelcontextprotocol.io)
+tools, so there is no Renode restart between steps and screenshots come back as images the agent can look at.
+
+```bash
+pip install mcp
+claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Code; other clients: stdio command
+```
+
+| Tool | What it does |
+|---|---|
+| `boot(image, spi?)` | Start the emulator with `mcu.bin` (and an SPI flash image). The firmware has not run yet |
+| `run_for(seconds)` | Advance virtual time; returns time, RX/TX and the PC. **Nothing happens between calls** |
+| `screenshot()` | The display as a PNG image (also saved as `shotN.png`) |
+| `press(key, ms)`, `hold(key, down)` | Front-panel keys: `MENU EXIT UP DOWN LEFT RIGHT VM SLOT STAR HASH 0-9`; `hold` also `PTT SIDE1 SIDE2` |
+| `ptt(down)` | PTT |
+| `radio()` | `TX <Hz>` / `RX`, each BK4829's tuned frequency and the level it hears |
+| `signal(mhz, dbm)`, `clear_air()` | Carriers on the air |
+| `audio_in(wav, loop)`, `audio_stop()` | WAV into the receive audio input (FT8, tones) |
+| `audio_out()` | The transmit audio / beep WAVs recorded so far |
+| `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
+| `registers(chip, regs)` | BK4829 registers |
+| `battery(mv)` | Battery voltage the firmware measures |
+| `monitor(command)` | Any Renode monitor command ([reference](user-guide.md#monitor-command-reference)) |
+| `shutdown()` | Stop |
+
+A session as an agent sees it (Hiram, from a real test run):
+
+```
+boot(image="work/hiram-tx/mcu.bin")   -> booted
+run_for(6)                            -> virtual time 6.000 s, RX
+press("MENU") + run_for(0.7)  ×9      -> through the setup wizard
+signal(146.52, -73); run_for(1.5)
+radio()                               -> RX | bk0 tuned 146520000 Hz, hears -73 dBm     (screen: S9)
+ptt(true); run_for(1.5)
+screenshot()                          -> "Can't transmit: Transmit is locked: the calibration is blank."
+```
+
+The last line is the firmware's own answer, not an emulator failure: this SPI image had no calibration. Give
+`boot` an `spi` image made with `tools/make_calibration.py` and the same steps end in `TX 146520000`.

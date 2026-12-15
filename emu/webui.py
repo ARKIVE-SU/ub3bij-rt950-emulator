@@ -43,6 +43,16 @@ class Monitor:
         time.sleep(0.3)
         self.s.send(b"\n")
         self._until_prompt()
+        # Renode prints one more prompt after the start-up script; left in the buffer it would make every later
+        # do() return the previous command's answer. Drain until the line is quiet.
+        self.s.settimeout(1.0)
+        try:
+            while self.s.recv(65536):
+                pass
+        except socket.timeout:
+            pass
+        self.s.settimeout(3600)
+        self.buf = b""
 
     def _until_prompt(self):
         while True:

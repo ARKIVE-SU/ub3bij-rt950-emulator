@@ -44,7 +44,7 @@ model that answers the way the hardware does.
 | You are… | What the emulator gives you |
 |---|---|
 | **A firmware developer** (Ferrite, Hiram, PocketFox, nicFW, your own) | Boot your build without flashing a radio. Reproduce a crash at boot and step through it with GDB, find which code draws a pixel, check a UI change on every firmware version in one command. Exercise transmit logic with **no RF leaving the room**. |
-| **An AI coding agent**, or someone driving one | A closed loop without hardware: build → run headless → read the screen as a PNG, the UART log, the transmit audio as WAV → change → repeat. See [For AI agents](docs/for-agents.md) for an honest account of what this does and does not give you. |
+| **An AI coding agent**, or someone driving one | A closed loop without hardware: build → run headless → read the screen as a PNG, the UART log, the transmit audio as WAV → change → repeat. An **MCP server** (`emu/mcp_server.py`) gives an agent a live emulator as tools: boot, run, press keys, PTT, put signals on the air, read the screen as an image. See [For AI agents](docs/for-agents.md) for an honest account of what this does and does not give you. |
 | **A tester / CI** | `emu/regress.py` runs every firmware through a scripted scenario and compares the screen pixel for pixel. |
 | **A reverse engineer** | Trace every peripheral access, every SPI flash command, every BK4829 register write; map a firmware's resources (see [the stock SPI map](docs/ru/06-stock-spi-map.md)). |
 | **A radio amateur** | Try a firmware's menus before you flash it, show a firmware on a big screen, learn how the radio works inside. |
@@ -125,7 +125,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 | [How it works](docs/architecture.md) | Renode, the platform file, each model, fast paths, clocks, timing |
 | [Hardware map](docs/hardware.md) | RT-950 Pro chips, pins and buses as the emulator wires them |
 | [References](docs/references.md) | Datasheets, firmware projects and community knowledge this work stands on |
-| [Roadmap](docs/roadmap.md) | What is next: an MCP server for agents, two linked radios, speed |
+| [Roadmap](docs/roadmap.md) | What is next: two linked radios, receive audio from the air model, speed |
 | [Provenance](PROVENANCE.md) | Where every idea and fact came from |
 | [Журнал работ (RU)](docs/ru/05-zhurnal.md) | Day-by-day development log, in Russian |
 

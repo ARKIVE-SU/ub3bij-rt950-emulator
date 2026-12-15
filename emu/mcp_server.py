@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""MCP server: a live RT-950 Pro emulator as tools for AI agents.
+
+    pip install mcp
+    python emu/mcp_server.py            # speaks MCP over stdio
+
+Register it with your agent, e.g. Claude Code:
+
+    claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py
+
+One emulator session at a time. The agent calls boot(image) once, then alternates actions (press, ptt, signal,
+audio_in, uart_write) with run(seconds) and looks at screenshot(), radio(), uart_read(). Virtual time only moves in
+run(), so everything is repeatable. Underneath it is the same Renode monitor the web panel uses (run.py --serve).
+"""
+import contextlib
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run  # noqa: E402
+from webui import Monitor, ppm_to_png, MATRIX, PINS  # noqa: E402
+
+try:
+    from mcp.server.fastmcp import FastMCP, Image
+except ImportError:
+    sys.exit("This needs the MCP Python SDK: pip install mcp")
+
+mcp = FastMCP("rt950-emulator", instructions=(
+    "Radtel RT-950 Pro emulator (Renode). Call boot(image) first. Virtual time advances only in run(seconds). "
+    "Typical loop: action -> run(0.5..2) -> screenshot(). The radio part is behavioural (levels, squelch, "
+    "transmit on/off and frequency): it verifies firmware logic, not RF performance."))
+
+
+class Session:
+    def __init__(self):
+        self.proc = None
+        self.mon = None
+        self.out = None
+        self.vtime = 0.0
+        self.shots = 0
+        self.uart_pos = {}
+        self.uart_buf = {}
+        self.uart_sock = {}
+
+    def attach_uarts(self):
+        """Each UART also goes to a TCP terminal: the usartN.txt files are locked by Renode on Windows, and the
+        socket lets us type into the port as well."""
+        for n in range(1, 6):
+            port = free_port()
+            self.mon.do('emulation CreateServerSocketTerminal %d "mcp_uart%d" false' % (port, n))
+            self.mon.do("connector Connect sysbus.usart%d mcp_uart%d" % (n, n))
+            sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+            sock.settimeout(None)
+            self.uart_sock[n], self.uart_buf[n] = sock, bytearray()
+            threading.Thread(target=self.reader, args=(n, sock), daemon=True).start()
+
+    def reader(self, n, sock):
+        while True:
+            try:
+                d = sock.recv(4096)
+            except OSError:
+                return
+            if not d:
+                return
+            self.uart_buf[n] += d
+
+    def need(self):
+        if self.mon is None:
+            raise RuntimeError("no emulator running: call boot(image) first")
+        return self.mon
+
+    def stop(self):
+        for sock in self.uart_sock.values():
+            try:
+                sock.close()
+            except OSError:
+                pass
+        self.uart_sock, self.uart_buf = {}, {}
+        if self.mon is not None:
+            try:
+                self.mon.s.send(b"quit\n")
+            except OSError:
+                pass
+            self.mon = None
+        if self.proc is not None:
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+            self.proc = None
+
+
+S = Session()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def state_line():
+    m = S.need()
+    radio = m.do("bk0 Radio").strip().strip('"')
+    pc = m.do("cpu PC").strip()
+    return "virtual time %.3f s, %s, PC %s" % (S.vtime, radio, pc)
+
+
+@mcp.tool()
+def boot(image: str, spi: str = "", name: str = "mcp", exact: bool = False) -> str:
+    """Start the emulator with a firmware image: path to mcu.bin (an application linked at 0x08003000, e.g. made by
+    tools/fwunpack.py from a .btf). spi: optional SPI flash image (default spi.img next to the image). Stops any
+    running session. The firmware has not run yet: call run(seconds) next."""
+    S.stop()
+    port = free_port()
+    argv = [image, "--name", name, "--serve", str(port)] + (["--spi", spi] if spi else []) + (["--exact"] if exact else [])
+    with contextlib.redirect_stdout(sys.stderr):   # stdout carries the MCP protocol
+        S.proc = run.main(argv)
+    S.out = os.path.join(HERE, "out", name)
+    S.mon = Monitor(port)
+    S.vtime, S.shots, S.uart_pos = 0.0, 0, {}
+    S.attach_uarts()
+    return "booted %s; outputs in %s" % (image, S.out)
+
+
+@mcp.tool()
+def run_for(seconds: float) -> str:
+    """Advance virtual time by this many seconds (the firmware runs). Real time is roughly 5-20x longer."""
+    S.need().do('emulation RunFor "%s"' % seconds)
+    S.vtime += seconds
+    return state_line()
+
+
+@mcp.tool()
+def screenshot() -> Image:
+    """The radio's display now (240x320, shown 2x), as a PNG. Also saved as shotN.png in the output folder."""
+    S.shots += 1
+    ppm = os.path.join(S.out, "mcp_shot.ppm").replace("\\", "/")
+    S.need().do("lcd Screenshot @%s" % ppm)
+    png = ppm_to_png(open(ppm, "rb").read())
+    with open(os.path.join(S.out, "shot%d.png" % S.shots), "wb") as f:
+        f.write(png)
+    return Image(data=png, format="png")
+
+
+@mcp.tool()
+def press(key: str, ms: int = 150) -> str:
+    """Press a front-panel key for ms milliseconds of virtual time (it is released during the next run_for).
+    Keys: MENU EXIT UP DOWN LEFT RIGHT VM SLOT STAR HASH 0-9. Hold > ~1000 ms for a long press."""
+    key = key.upper()
+    if key not in MATRIX:
+        raise ValueError("unknown key %r; keys: %s" % (key, " ".join(MATRIX)))
+    S.need().do('keypad Press "%s" %d' % (key, ms))
+    return "pressed %s for %d ms (run_for to let the firmware see it)" % (key, ms)
+
+
+@mcp.tool()
+def hold(key: str, down: bool) -> str:
+    """Hold a front-panel key down (down=true) or release it (down=false). Also PTT, SIDE1, SIDE2."""
+    key = key.upper()
+    if key in PINS:
+        S.need().do('board Set "%s" %s' % (PINS[key], "false" if down else "true"))
+    elif key in MATRIX:
+        S.need().do('keypad Hold "%s" %s' % (key, "true" if down else "false"))
+    else:
+        raise ValueError("unknown key %r" % key)
+    return "%s %s" % (key, "down" if down else "up")
+
+
+@mcp.tool()
+def ptt(down: bool) -> str:
+    """Press (true) or release (false) PTT. After run_for, radio() tells whether the firmware transmits and where."""
+    return hold("PTT", down)
+
+
+@mcp.tool()
+def radio() -> str:
+    """Radio state: TX <Hz> while either BK4829 transmits, else RX; tuned frequency and heard level of each chip."""
+    m = S.need()
+    lines = [m.do("bk0 Radio").strip().strip('"')]
+    for chip in ("bk0", "bk1"):
+        hz = m.do("%s TunedHz" % chip).strip()
+        hz = int(hz, 16) if hz.startswith("0x") else hz
+        lines.append("%s tuned %s Hz, hears %s dBm" % (chip, hz, m.do("%s Level" % chip).strip()))
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def signal(mhz: float, dbm: float = -73.0) -> str:
+    """Put a carrier on the air at mhz with level dbm (-73 = S9, -121 = S1). Both receivers hear it when tuned
+    within 12.5 kHz. The firmware reacts after run_for."""
+    S.need().do("bk0 Signal %d %s" % (round(mhz * 1e6), dbm))
+    return S.mon.do("bk0 Air").strip()
+
+
+@mcp.tool()
+def clear_air() -> str:
+    """Remove every carrier from the air."""
+    S.need().do("bk0 Clear")
+    return "air is empty"
+
+
+@mcp.tool()
+def audio_in(wav: str, loop: bool = False) -> str:
+    """Play a 16-bit PCM WAV (any rate) into the receiver's audio input (ADC1 ch 2/3): FT8, tones, APRS. It is
+    consumed as the firmware samples it during run_for."""
+    S.need().do('adc1 Stream @%s %s' % (os.path.abspath(wav).replace("\\", "/"), "true" if loop else "false"))
+    return S.mon.do("adc1 StreamStatus").strip()
+
+
+@mcp.tool()
+def audio_stop() -> str:
+    """Stop the receive audio stream."""
+    S.need().do("adc1 StreamStop")
+    return "stopped"
+
+
+@mcp.tool()
+def audio_out() -> str:
+    """List the transmit-audio / beep recordings (play_<n>.wav, 48 kHz) the firmware produced so far."""
+    S.need()
+    files = sorted(f for f in os.listdir(S.out) if f.startswith("play_") and f.endswith(".wav"))
+    return "\n".join(os.path.join(S.out, f) for f in files) or "none yet"
+
+
+@mcp.tool()
+def uart_read(port: int = 4, only_new: bool = True) -> str:
+    """Text the firmware wrote to UART port 1..5 (4 = programming cable / PocketFox console). only_new: just what
+    arrived since the last uart_read of this port."""
+    S.need()
+    time.sleep(0.1)   # let the reader thread catch up with what the last run_for produced
+    data = bytes(S.uart_buf.get(port, b""))
+    start = S.uart_pos.get(port, 0) if only_new else 0
+    S.uart_pos[port] = len(data)
+    return data[start:].decode("utf-8", errors="replace")
+
+
+@mcp.tool()
+def uart_write(text: str, port: int = 4, newline: bool = True) -> str:
+    """Type text into UART port 1..5 (e.g. PocketFox console commands on port 4). Delivered during run_for."""
+    m = S.need()
+    for c in text + ("\r" if newline else ""):
+        m.do("sysbus.usart%d WriteChar %d" % (port, ord(c)))
+    return "sent %d bytes to usart%d" % (len(text) + newline, port)
+
+
+@mcp.tool()
+def registers(chip: str, regs: list[int]) -> str:
+    """Read registers of a modelled chip: chip = bk0 / bk1 (BK4829, 7-bit register numbers, e.g. [0x30, 0x38,
+    0x39, 0x67])."""
+    m = S.need()
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    return "\n".join("%s REG_%02X = %s" % (chip, r, m.do("%s Peek 0x%X" % (chip, r)).strip()) for r in regs)
+
+
+@mcp.tool()
+def battery(mv: int) -> str:
+    """Set the battery voltage the firmware measures, in millivolts (e.g. 7400)."""
+    S.need().do("adc1 BatteryMv %d" % mv)
+    return "battery %d mV" % mv
+
+
+@mcp.tool()
+def monitor(command: str) -> str:
+    """Escape hatch: any Renode monitor command (see docs/user-guide.md, 'Monitor command reference'),
+    e.g. 'sysbus ReadDoubleWord 0x20000000' or 'cpu GetRegister 14'."""
+    return S.need().do(command)
+
+
+@mcp.tool()
+def shutdown() -> str:
+    """Stop the emulator."""
+    S.stop()
+    return "stopped"
+
+
+if __name__ == "__main__":
+    try:
+        mcp.run()
+    finally:
+        S.stop()
