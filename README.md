@@ -16,6 +16,8 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 <img alt="platform" src="https://img.shields.io/badge/Windows%20%7C%20Linux-f4ecdf">
 </p>
 
+<p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Project page: ub3bij.ru/rt950</b></a></p>
+
 <p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 
 ---

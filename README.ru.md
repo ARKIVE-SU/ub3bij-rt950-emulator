@@ -8,6 +8,8 @@
 <i>Ничего не надо прошивать, в эфир ничего не уходит.</i>
 </p>
 
+<p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Страница проекта: ub3bij.ru/rt950</b></a></p>
+
 <p align="center"><a href="README.md">English</a> · <a href="docs/getting-started.md">Быстрый старт (EN)</a> · <a href="docs/user-guide.md">Руководство (EN)</a> · <a href="docs/for-agents.md">Для ИИ-агентов (EN)</a> · <a href="docs/ru/05-zhurnal.md">Журнал работ</a></p>
 
 ---
