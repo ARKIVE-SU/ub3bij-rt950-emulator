@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: 0BSD
+// RT-950 Pro board input levels: the keys and detect lines that are not part of the key matrix.
+// Our own model. Pin facts: Ferrite firmware/src/board.rs and JKI757's RT-950 pinout notes.
+//
+// Every listed pin is driven into its GPIO port's input once a millisecond of virtual time, so a firmware that resets
+// its ports or reconfigures a pin still reads the level the board would give it. Keys and detects on this radio are
+// active-low with pull-ups: "1" = idle / not pressed, "0" = pressed / asserted.
+//
+// Platform parameter:   levels: "E5=1,A12=1,E3=1,E0=0"   (port letter + pin number = 0 or 1)
+// Monitor commands:
+//   board Set "E3" false         hold PE3 low (PTT pressed) until changed
+//   board Press "E5" 150         hold PE5 low for 150 ms of virtual time, then back to its idle level
+//   board Levels                 list every driven pin and its level
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class Rt950Board : IDoubleWordPeripheral
+    {
+        public Rt950Board(IMachine machine, string levels = "")
+        {
+            this.machine = machine;
+            foreach(var item in levels.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = item.Split('=');
+                idle[Name(kv[0])] = kv.Length < 2 || kv[1].Trim() != "0";
+            }
+            Reset();
+            machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "rt950_board"));
+        }
+
+        public long Size => 0x10;
+
+        public void Reset()
+        {
+            level.Clear();
+            foreach(var kv in idle) { level[kv.Key] = kv.Value; }
+            until.Clear();
+            DriveAll();
+        }
+
+        public uint ReadDoubleWord(long offset) { return 0; }
+        public void WriteDoubleWord(long offset, uint value) { }
+
+        public void Set(string pin, bool high)
+        {
+            var p = Name(pin);
+            level[p] = high;
+            until.Remove(p);
+            Drive(p, high);
+        }
+
+        public void Press(string pin, int milliseconds)
+        {
+            var p = Name(pin);
+            level[p] = false;
+            until[p] = now + Math.Max(1, milliseconds);
+            Drive(p, false);
+        }
+
+        public string Levels()
+        {
+            return string.Join(" ", level.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + (kv.Value ? "1" : "0")));
+        }
+
+        private void Tick()
+        {
+            now++;
+            foreach(var p in until.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList())
+            {
+                until.Remove(p);
+                bool rest;
+                level[p] = idle.TryGetValue(p, out rest) ? rest : true;
+            }
+            DriveAll();
+        }
+
+        private void DriveAll()
+        {
+            foreach(var kv in level) { Drive(kv.Key, kv.Value); }
+        }
+
+        // "pe3", "E3", "PE3" -> "E3"
+        private static string Name(string pin)
+        {
+            var s = pin.Trim().ToUpperInvariant();
+            if(s.Length > 2 && s[0] == 'P' && char.IsLetter(s[1])) { s = s.Substring(1); }
+            if(s.Length < 2 || s[0] < 'A' || s[0] > 'G') { throw new ArgumentException("pin like E3 or PA12: " + pin); }
+            int.Parse(s.Substring(1));
+            return s;
+        }
+
+        private void Drive(string pin, bool high)
+        {
+            IGPIOReceiver port;
+            var portName = "gpioPort" + pin[0];
+            if(!ports.TryGetValue(portName, out port))
+            {
+                // Not cached until found: at construction the GPIO ports may not be registered yet.
+                IPeripheral p;
+                port = machine.TryGetByName("sysbus." + portName, out p) ? p as IGPIOReceiver : null;
+                if(port != null) { ports[portName] = port; }
+            }
+            port?.OnGPIO(int.Parse(pin.Substring(1)), high);
+        }
+
+        private readonly IMachine machine;
+        private readonly Dictionary<string, bool> idle = new Dictionary<string, bool>();
+        private readonly Dictionary<string, bool> level = new Dictionary<string, bool>();
+        private readonly Dictionary<string, long> until = new Dictionary<string, long>();
+        private readonly Dictionary<string, IGPIOReceiver> ports = new Dictionary<string, IGPIOReceiver>();
+        private long now;
+    }
+}

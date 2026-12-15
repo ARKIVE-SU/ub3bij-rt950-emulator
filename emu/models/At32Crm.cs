@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: 0BSD
+// AT32F403A clock and reset manager (CRM at 0x40021000, RM_AT32F403A_407 ch. 4). Our own model.
+// Clocks are ready as soon as they are enabled; SCLKSTS follows SCLKSEL at once.
+// The clock tree is worked out from CFG / MISC1 / MISC3 the way the reference manual describes it (and
+// ArteryTek's crm_clocks_freq_get does): HICK 8 MHz (48 MHz with HICKDIV + HICK_TO_SCLK), HEXT (HextHz), PLL from
+// HICK/2 or HEXT (/2../5 with PLLHEXTDIV + MISC3 HEXTDIV), multiplier PLLMULT_L + 16 x PLLMULT_H + 1 (or L + 2),
+// AHB, APB1, APB2 dividers. Every change is passed on, so a firmware that runs the core at 240 MHz (PocketFox)
+// gets its SysTick and timers at the right speed:
+//   nvic (SysTick)  = AHB clock; cpu PerformanceInMips = SCLK in MHz (Renode's default is a fixed 100)
+//   APB1 timers     = timer2-7, timer12-14; APB2 timers = timer1, timer8-11: APB clock, x2 when the APB divider > 1
+//   adc1, dac       = TimerClockHz = APB1 timer clock (they pace themselves from TMR4 / TMR6)
+// Registers: CTRL 0x00 (HICKEN b0 -> STBL b1, HEXTEN b16 -> b17, PLLEN b24 -> b25), CFG 0x04, BPDC 0x20 (LEXTEN b0 -> b1),
+// CTRLSTS 0x24 (LICKEN b0 -> b1), MISC1 0x30, MISC3 0x54; others are plain storage.
+// Test knob: write 1 to 0x3FC = HEXT never becomes stable.
+using System;
+using System.Collections.Generic;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Logging;
+using Antmicro.Renode.Peripherals.Bus;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class At32Crm : IDoubleWordPeripheral
+    {
+        public At32Crm(IMachine machine)
+        {
+            this.machine = machine;
+            Reset();
+        }
+
+        public long Size => 0x400;
+        public long HextHz { get; set; } = 8000000;
+        public long SclkHz { get; private set; }
+        public long AhbHz { get; private set; }
+        public long Apb1Hz { get; private set; }
+        public long Apb2Hz { get; private set; }
+
+        public void Reset()
+        {
+            regs.Clear();
+            regs[0x00] = 0x00000083;
+            regs[0x24] = 0x0C000000;
+            applied = -1;
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            uint v;
+            regs.TryGetValue(offset, out v);
+            switch(offset)
+            {
+            case 0x00:
+                foreach(var b in new[] { 0, 16, 24 }) { v = (v & (1u << b)) != 0 ? v | (1u << (b + 1)) : v & ~(1u << (b + 1)); }
+                if(Get(0x3FC) != 0) { v &= ~(1u << 17); }
+                return v;
+            case 0x04: return (v & ~0xCu) | ((v & 3) << 2);
+            case 0x20:
+            case 0x24: return (v & 1) != 0 ? v | 2 : v;
+            default: return v;
+            }
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            regs[offset] = value;
+            if(offset == 0x00 || offset == 0x04 || offset == 0x30 || offset == 0x54) { Apply(); }
+        }
+
+        public string Clocks()
+        {
+            Compute();
+            return string.Format("sclk {0} ahb {1} apb1 {2} apb2 {3} Hz", SclkHz, AhbHz, Apb1Hz, Apb2Hz);
+        }
+
+        private uint Get(long o) { uint v; regs.TryGetValue(o, out v); return v; }
+
+        private void Compute()
+        {
+            uint cfg = Get(0x04), misc1 = Get(0x30), misc3 = Get(0x54);
+            const long hick = 8000000;
+            long sclk;
+            switch(cfg & 3)
+            {
+            case 1: sclk = HextHz; break;
+            case 2:
+            {
+                long l = (cfg >> 18) & 0xF, h = (cfg >> 29) & 3;
+                long mult = (h != 0 || l == 15) ? l + 16 * h + 1 : l + 2;
+                long src;
+                if(((cfg >> 16) & 1) == 0) { src = hick / 2; }
+                else if(((cfg >> 17) & 1) != 0) { src = HextHz / (((misc3 >> 12) & 3) + 2); }
+                else { src = HextHz; }
+                sclk = src * mult;
+                break;
+            }
+            default: sclk = ((misc3 >> 9) & 1) != 0 && ((misc1 >> 25) & 1) != 0 ? hick * 6 : hick; break;
+            }
+            int[] ahbTab = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9 }, apbTab = { 0, 0, 0, 0, 1, 2, 3, 4 };
+            SclkHz = sclk;
+            AhbHz = sclk >> ahbTab[(cfg >> 4) & 0xF];
+            apb1Shift = apbTab[(cfg >> 8) & 7]; apb2Shift = apbTab[(cfg >> 11) & 7];
+            Apb1Hz = AhbHz >> apb1Shift; Apb2Hz = AhbHz >> apb2Shift;
+        }
+
+        private void Apply()
+        {
+            Compute();
+            var key = SclkHz * 31 + AhbHz * 7 + Apb1Hz * 3 + Apb2Hz;
+            if(key == applied) { return; }
+            applied = key;
+            long t1 = apb1Shift > 0 ? 2 * Apb1Hz : Apb1Hz, t2 = apb2Shift > 0 ? 2 * Apb2Hz : Apb2Hz;
+            Set("nvic", "Frequency", AhbHz);
+            Set("cpu", "PerformanceInMips", (uint)Math.Max(1, SclkHz / 1000000));   // about one instruction a cycle
+            foreach(var n in new[] { 2, 3, 4, 5, 6, 7, 12, 13, 14 }) { Set("timer" + n, "Frequency", t1); }
+            foreach(var n in new[] { 1, 8, 9, 10, 11 }) { Set("timer" + n, "Frequency", t2); }
+            Set("adc1", "TimerClockHz", (double)t1);
+            Set("dac", "TimerClockHz", (double)t1);
+            this.Log(LogLevel.Info, "clocks: sclk {0} ahb {1} apb1 {2} apb2 {3}", SclkHz, AhbHz, Apb1Hz, Apb2Hz);
+        }
+
+        // Peripherals of different kinds (Renode's NVIC and STM32_Timer, our models) all carry a writable property.
+        private void Set(string name, string prop, object value)
+        {
+            IPeripheral p;
+            if(!machine.TryGetByName("sysbus." + name, out p)) { return; }
+            var pi = p.GetType().GetProperty(prop);
+            if(pi == null || !pi.CanWrite)
+            {
+                if(warned.Add(name)) { this.Log(LogLevel.Warning, "{0} has no settable {1}", name, prop); }
+                return;
+            }
+            try { pi.SetValue(p, Convert.ChangeType(value, pi.PropertyType)); }
+            catch(Exception e) { if(warned.Add(name)) { this.Log(LogLevel.Warning, "{0}.{1}: {2}", name, prop, e.Message); } }
+        }
+
+        private readonly IMachine machine;
+        private readonly Dictionary<long, uint> regs = new Dictionary<long, uint>();
+        private readonly HashSet<string> warned = new HashSet<string>();
+        private int apb1Shift, apb2Shift;
+        private long applied;
+    }
+}

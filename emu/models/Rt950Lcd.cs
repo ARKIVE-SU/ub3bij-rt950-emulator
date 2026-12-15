@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: 0BSD
+// RT-950 Pro display: an ST7789V-type TFT controller on an 8-bit 8080 parallel bus, RGB565.
+// Our own model, written from the ST7789V datasheet (command set: CASET 0x2A, RASET 0x2B, RAMWR 0x2C,
+// RAMWRC 0x3C, MADCTL 0x36). Wiring (Ferrite firmware/src/board.rs): data PD8-PD15, WR# PD0, CS# PD1, D/C# PD3.
+//
+// GPIO inputs: 0..7 = data bits D0..D7, 8 = WR# (a byte is latched on its rising edge while CS# is low),
+//              9 = CS#, 10 = D/C# (low = command byte, high = parameter / pixel data).
+// Pixels: two data bytes each (high byte first) into a window set by CASET/RASET; the write position moves along a
+// row, then to the next row, and wraps to the window's first corner. RAMWR starts at the window's corner, RAMWRC
+// continues where the last write stopped. The image is kept in controller memory order (column = CASET axis,
+// row = RASET axis); MADCTL is recorded but does not change the addressing.
+//
+// Monitor commands:
+//   lcd Screenshot @file.ppm         the visible width x height as a binary PPM (run.py turns it into PNG)
+//   lcd Info                         window, write position, MADCTL, pixel count
+//   lcd WatchRect x0 y0 x1 y1 @f.txt  log every pixel written inside the rectangle (time, colour, PC, LR):
+//                                    finds the firmware code that draws something
+// Fast paths (called by run.py hooks instead of the firmware's own byte-by-byte loops; same result):
+//   DataBytes(address, length)       send that many data bytes from memory
+//   Repeat(colour, count)            send one RGB565 colour count times
+using System;
+using System.IO;
+using System.Text;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.CPU;
+
+namespace Antmicro.Renode.Peripherals.Miscellaneous
+{
+    public class Rt950Lcd : IDoubleWordPeripheral, IGPIOReceiver
+    {
+        public Rt950Lcd(IMachine machine, int width = 320, int height = 320)
+        {
+            this.machine = machine;
+            Width = width; Height = height;
+            memory = new ushort[Side * Side];
+            Reset();
+        }
+
+        public long Size => 0x10;
+        public int Width { get; }
+        public int Height { get; }
+        public long PixelWrites { get; private set; }
+        public long FastBytes { get; private set; }
+
+        public void Reset()
+        {
+            command = -1; argIndex = 0; highByte = -1; madctl = 0;
+            colStart = 0; colEnd = Side - 1; rowStart = 0; rowEnd = Side - 1;
+            col = 0; row = 0;
+        }
+
+        public uint ReadDoubleWord(long offset) { return offset == 0 ? (uint)PixelWrites : 0; }
+        public void WriteDoubleWord(long offset, uint value) { }
+
+        public void OnGPIO(int number, bool value)
+        {
+            if(number >= 0 && number < 8)
+            {
+                data = value ? (byte)(data | (1 << number)) : (byte)(data & ~(1 << number));
+                return;
+            }
+            switch(number)
+            {
+            case 8:
+                if(value && !wrHigh && !csHigh) { Latch(data); }
+                wrHigh = value;
+                break;
+            case 9: csHigh = value; break;
+            case 10: dataMode = value; break;
+            }
+        }
+
+        public void DataBytes(ulong address, int length)
+        {
+            var bytes = machine.SystemBus.ReadBytes(address, length);
+            var mode = dataMode;
+            dataMode = true;
+            foreach(var b in bytes) { Latch(b); }
+            dataMode = mode;
+            FastBytes += length;
+        }
+
+        public void Repeat(int colour, long count)
+        {
+            var mode = dataMode;
+            dataMode = true;
+            for(long i = 0; i < count; i++) { Latch((byte)(colour >> 8)); Latch((byte)colour); }
+            dataMode = mode;
+            FastBytes += 2 * count;
+        }
+
+        public void Screenshot(string path)
+        {
+            using(var f = File.Create(path))
+            {
+                var header = Encoding.ASCII.GetBytes(string.Format("P6\n{0} {1}\n255\n", Width, Height));
+                f.Write(header, 0, header.Length);
+                var line = new byte[Width * 3];
+                for(int y = 0; y < Height; y++)
+                {
+                    for(int x = 0; x < Width; x++)
+                    {
+                        var c = memory[y * Side + x];
+                        line[3 * x] = (byte)((c >> 11) * 255 / 31);
+                        line[3 * x + 1] = (byte)(((c >> 5) & 0x3F) * 255 / 63);
+                        line[3 * x + 2] = (byte)((c & 0x1F) * 255 / 31);
+                    }
+                    f.Write(line, 0, line.Length);
+                }
+            }
+        }
+
+        public string Info()
+        {
+            return string.Format("window x {0}-{1} y {2}-{3} cursor {4},{5} madctl 0x{6:X2} pixels {7}",
+                colStart, colEnd, rowStart, rowEnd, col, row, madctl, PixelWrites);
+        }
+
+        public void WatchRect(int x0, int y0, int x1, int y1, string path)
+        {
+            watch = new[] { x0, y0, x1, y1 };
+            watchPath = path;
+        }
+
+        // One byte from the bus: a command (D/C# low) or its data.
+        private void Latch(byte b)
+        {
+            if(!dataMode)
+            {
+                command = b; argIndex = 0; highByte = -1;
+                if(b == 0x2C) { col = colStart; row = rowStart; }
+                return;
+            }
+            switch(command)
+            {
+            case 0x2A: Address(ref colStart, ref colEnd, b); break;
+            case 0x2B: Address(ref rowStart, ref rowEnd, b); break;
+            case 0x36: madctl = b; break;
+            case 0x2C:
+            case 0x3C:
+                if(highByte < 0) { highByte = b; }
+                else { Store((ushort)((highByte << 8) | b)); highByte = -1; }
+                break;
+            }
+            argIndex++;
+        }
+
+        // CASET / RASET: start high, start low, end high, end low.
+        private void Address(ref int start, ref int end, byte b)
+        {
+            switch(argIndex)
+            {
+            case 0: start = (b << 8) | (start & 0xFF); break;
+            case 1: start = (start & 0xFF00) | b; break;
+            case 2: end = (b << 8) | (end & 0xFF); break;
+            case 3: end = (end & 0xFF00) | b; break;
+            }
+        }
+
+        private void Store(ushort colour)
+        {
+            if(watchPath != null && col >= watch[0] && col <= watch[2] && row >= watch[1] && row <= watch[3]) { Log(colour); }
+            if(col >= 0 && col < Side && row >= 0 && row < Side) { memory[row * Side + col] = colour; }
+            PixelWrites++;
+            if(++col > colEnd)
+            {
+                col = colStart;
+                if(++row > rowEnd) { row = rowStart; }
+            }
+        }
+
+        private void Log(ushort colour)
+        {
+            ulong pc = 0, lr = 0;
+            foreach(var cpu in machine.SystemBus.GetCPUs())
+            {
+                pc = cpu.PC.RawValue;
+                var regs = cpu as ICPUWithRegisters;
+                if(regs != null) { lr = regs.GetRegister(14).RawValue; }
+                break;
+            }
+            File.AppendAllText(watchPath, string.Format("{0} {1},{2} colour 0x{3:X4} pc 0x{4:X8} lr 0x{5:X8}\n",
+                machine.ElapsedVirtualTime.TimeElapsed, col, row, colour, pc, lr));
+        }
+
+        private const int Side = 512;   // controller memory kept square and large enough for any window
+        private readonly IMachine machine;
+        private readonly ushort[] memory;
+        private byte data;
+        // Lines start low, like the GPIO pins after reset: the port reports only changes, and some firmwares keep
+        // CS# low for good (Hiram, PocketFox), so a "high" start would never see them select the display.
+        private bool wrHigh, csHigh, dataMode;
+        private int command, argIndex, highByte, madctl;
+        private int colStart, colEnd, rowStart, rowEnd, col, row;
+        private int[] watch = new int[4];
+        private string watchPath;
+    }
+}

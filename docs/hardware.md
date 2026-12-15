@@ -1,0 +1,82 @@
+# RT-950 Pro hardware, as the emulator sees it
+
+Facts collected from public sources — Ferrite's open-source board support (`firmware/src/board.rs` and drivers),
+JKI757's pinout and V0.27 analysis, Artery's reference manual and SVD, chip datasheets — and confirmed by running
+real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../PROVENANCE.md). Corrections welcome.
+
+## Chips
+
+| Part | Role | Emulator model |
+|---|---|---|
+| **Artery AT32F403AVGT7** — Cortex-M4F, up to 240 MHz, 1 MB flash, 96 KB RAM (224 KB with EOPB0) | MCU | Renode Cortex-M4F + our AT32 peripheral models |
+| **Beken BK4829** ×2 | VHF (chip 0) and UHF (chip 1) transceivers | `Bk4829.cs` |
+| **Skyworks SI4732** | AM / FM broadcast, shortwave (SSB with a patch) | `Si4732.cs` |
+| **ST7789V**-type controller, 240×320 TFT | Display, 8-bit 8080 parallel bus | `Rt950Lcd.cs` |
+| **Winbond W25Q128** (16 MB) | SPI NOR flash: settings, channels, calibration, stock fonts and splash | `W25qFlash.cs` |
+| Key matrix 4×4 + 4 grounded keys | Front panel | `Rt950Keypad.cs` |
+| Bluetooth module, GPS | On UARTs | not modelled yet |
+
+## Memory map (MCU)
+
+| Address | What |
+|---|---|
+| 0x08000000–0x08002FFF | Stock bootloader (12 KB) |
+| 0x08003000– | Application (what firmware files contain) |
+| 0x20000000 | SRAM, 96 KB, or 224 KB when the user system data's EOPB0 byte says so |
+| 0x1FFFF000 | Factory information: flash size, 96-bit UID; 0x1FFFF800 user system data (option bytes) |
+| 0xE0042000 | DEBUG IDCODE (0x70050344 for AT32F403AVGT7; Ferrite checks it) |
+
+## Pins and buses
+
+| Function | Pins | Notes |
+|---|---|---|
+| Display data | PD8–PD15 | 8-bit bus |
+| Display WR# / CS# / D/C# | PD0 / PD1 / PD3 | byte latched on WR# rising |
+| Key matrix rows | PC0–PC3 | driven by firmware |
+| Key matrix columns | PD7, PD6, PD5, PD4 | read, pulled up |
+| PTT | PE3 | active low |
+| Side keys | PE5, PA12 | active low |
+| Other key / detect inputs | PE2, PE6, PB4/PB5 (encoder), PC7, PC8, PC15 | idle high in the model |
+| Power switch sense | PE0 | low = on |
+| BK4829 3-wire bus | SCK PE10, SDA PE11 (both ways), CS# PE8 (VHF) / PE15 (UHF) | 8-bit address (bit 7 = read) + 16-bit data, MSB first |
+| SI4732 I²C (bit-banged) | SCL PB6, SDA PB7, RST# PA6 | address 0x11 |
+| SPI flash | SPI2 (PB13/14/15), CS# PB12 | |
+| Battery | PA1 = ADC1 channel 1 | mV ≈ (raw >> 4) × 48.2 |
+| Receive audio (BK4829 EARO) | PA2 = ADC1 channel 2 | sampled with TMR4 CH4 trigger → DMA1 channel 1 |
+| Transmit audio → BK4829 mic | PA4 = DAC1 | TMR6-paced, DMA2 channel 3; PC12 high routes it |
+| PA drive level | PA5 = DAC2 | static value |
+| Backlight | TMR8 PWM, ≈31.7 kHz | |
+| Programming cable / console | UART4 | PocketFox console 115200 8N1 |
+
+## SPI flash layout (stock V0.27)
+
+Measured by tracing the stock firmware's reads in the emulator; details in
+[docs/ru/06-stock-spi-map.md](ru/06-stock-spi-map.md) (Russian).
+
+| Address | Content |
+|---|---|
+| 0x000000–0x012FFF | Channels, settings, state |
+| 0x00F000 | Factory calibration (PA curves, battery gauge, tuning block) |
+| 0x090000 | Splash, 240×320 RGB565 |
+| 0x15C000 | ASCII font, 39 bytes per character |
+| 0x1CCF00 | Large digits, 19×26 RGB565 little-endian, 988 bytes each |
+
+## Clocks
+
+The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM registers the firmware writes
+(PLL source and multiplier, AHB/APB dividers). Stock, Ferrite, Hiram and nicAI950 run at **120 MHz**; PocketFox at
+**240 MHz** (HEXT 8 MHz / 2 × 60).
+
+## BK4829 registers the models answer
+
+| Register | Meaning | Model |
+|---|---|---|
+| REG_00 | Chip ID | 0x4829 |
+| REG_38/39 | Frequency, 10 Hz units | read to know where the receiver listens |
+| REG_30 | Mode; bit 1 = transmit chain on (receive = 0xBFF1) | transmit detection |
+| REG_67 | RSSI, dBm = value / 2 − 160 | from the air |
+| REG_65 | Noise | falls as the signal rises |
+| REG_63 | Glitch count | 0 on a carrier, 40 on noise |
+| REG_0C bit 1 | Squelch open | level vs the REG_78 threshold |
+| REG_78 | Squelch thresholds (open in bits 15:8) | read |
+| others | — | plain storage |

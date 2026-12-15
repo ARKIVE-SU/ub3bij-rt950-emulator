@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Regression check: run every firmware for a fixed scenario and compare the final screen with a reference.
+
+    python emu/regress.py                 # run all cases, compare with tests/reference/<case>.png
+    python emu/regress.py --save          # (re)make the references from this version
+    python emu/regress.py stock hiram     # only these cases
+    python emu/regress.py --jobs 3        # run up to 3 emulators at once
+
+Firmware images are not part of this repository: put each one in work/<dir>/mcu.bin (tools/fwunpack.py makes it from
+a vendor .BTF / release file; spi.img next to it is optional). Cases whose image is missing are skipped.
+A case passes when the screen is identical pixel for pixel. Exit code 1 if any case differs.
+"""
+import argparse
+import io
+import os
+import shutil
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import run  # noqa: E402
+
+# case: (work/<dir> with mcu.bin, virtual seconds, extra --then steps)
+CASES = {
+    "stock":     ("RT_950Pro_V0.27_260203", 3, []),
+    "radmod":    ("RT950_R5_RadMod_V1.0Alpha2", 3, []),
+    "ferrite":   ("ferrite-0.9.14", 5, []),
+    "hiram":     ("hiram-tx", 6, ['0|keypad Press "HASH" 150', "1|"]),
+    "rad950":    ("rad950-ferrite-0.9.8-1e26f14-tx-FROM-SOURCE-unsigned", 5, []),
+    "nicai950":  ("nicai950", 5, []),
+    "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
+}
+
+
+def png_equal(a, b):
+    from PIL import Image, ImageChops
+    ia, ib = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
+    if ia.size != ib.size:
+        return False, "size %s vs %s" % (ia.size, ib.size)
+    box = ImageChops.difference(ia, ib).getbbox()
+    return box is None, ("differs in %s" % (box,)) if box else "identical"
+
+
+def run_case(name, refdir, save):
+    d, secs, then = CASES[name]
+    image = os.path.join(ROOT, "work", d, "mcu.bin")
+    if not os.path.exists(image):
+        return name, None, "skipped (no %s)" % os.path.relpath(image, ROOT)
+    argv = [image, "--name", "regress-" + name, "--seconds", str(secs)]
+    for t in then:
+        argv += ["--then", t]
+    run.main(argv)
+    shot = os.path.join(HERE, "out", "regress-" + name, "lcd.png")
+    ref = os.path.join(refdir, name + ".png")
+    if save:
+        shutil.copyfile(shot, ref)
+        return name, True, "reference saved"
+    if not os.path.exists(ref):
+        return name, None, "no reference (run with --save first)"
+    ok, why = png_equal(shot, ref)
+    return name, ok, why
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cases", nargs="*", help="cases to run (default: all): " + ", ".join(CASES))
+    ap.add_argument("--save", action="store_true", help="store the screens as the new references")
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--ref", default=os.path.join(ROOT, "tests", "reference"))
+    a = ap.parse_args()
+    os.makedirs(a.ref, exist_ok=True)
+    names = a.cases or list(CASES)
+    # run.py's progress output is dropped. sys.stdout is swapped once around the whole pool: swapping it per thread
+    # (contextlib.redirect_stdout) races and could leave the summary below printed into nowhere.
+    real, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        with ThreadPoolExecutor(a.jobs) as ex:
+            results = list(ex.map(lambda n: run_case(n, a.ref, a.save), names))
+    finally:
+        sys.stdout = real
+    bad = 0
+    for name, ok, why in results:
+        mark = "PASS" if ok else ("SKIP" if ok is None else "FAIL")
+        bad += ok is False
+        print("%-10s %s  %s" % (name, mark, why))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

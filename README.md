@@ -1,0 +1,156 @@
+<p align="center"><img src="docs/media/hero.png" alt="UB3BIJ RT-950 Pro Emulator: Hiram, PocketFox, Ferrite running in the emulator" width="100%"></p>
+
+<h1 align="center">UB3BIJ · RT-950 Pro Emulator</h1>
+
+<p align="center">
+<b>Run unmodified Radtel RT-950 Pro firmware on a PC.</b><br>
+See the screen, press the keys, put signals on the air, feed it audio, record what it transmits.<br>
+<i>No radio, no flashing, no RF emitted.</i>
+</p>
+
+<p align="center">
+<img alt="status" src="https://img.shields.io/badge/status-work%20in%20progress-e5473a">
+<img alt="license" src="https://img.shields.io/badge/license-0BSD-d9b06a">
+<img alt="docs license" src="https://img.shields.io/badge/docs-CC0-d9b06a">
+<img alt="Renode" src="https://img.shields.io/badge/built%20on-Renode%201.17.1-6fe39a">
+<img alt="platform" src="https://img.shields.io/badge/Windows%20%7C%20Linux-f4ecdf">
+</p>
+
+<p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
+
+---
+
+> [!WARNING]
+> **Work in progress.** This emulator is young (first published December 2026) and is developed in the open.
+> It already boots seven different firmwares and decodes real FT8 off-air recordings, but much of the radio is
+> modelled only as far as the firmwares need it. Read [What works](#what-works) before you rely on it.
+> New pieces are published here as they are finished.
+
+## What this is
+
+The **Radtel RT-950 Pro** is a handheld transceiver built around an **Artery AT32F403A** (Cortex-M4F, 1 MB flash,
+up to 224 KB RAM), two **Beken BK4829** RF transceivers, a **Skyworks SI4732** broadcast/HF receiver, an **ST7789V**
+colour display and a **W25Q128** SPI flash. A small but busy community writes firmware for it: the stock Radtel
+firmware, [Ferrite](https://github.com/FerriteFW/ferrite), [Hiram / RAD950](https://rad950.org), PocketFox (FT8),
+nicFW / nicAI950, RadMod and others.
+
+This project is a **whole-machine emulator** of that radio for [Renode](https://renode.io). It loads the **same
+binary file you would flash** (a `.btf` / `.ffw` release, unpacked with `tools/fwunpack.py`) and runs it on a
+simulated RT-950 Pro: the CPU executes the firmware's real instructions, and every chip the firmware talks to is a
+model that answers the way the hardware does.
+
+## Who it is for
+
+| You are… | What the emulator gives you |
+|---|---|
+| **A firmware developer** (Ferrite, Hiram, PocketFox, nicFW, your own) | Boot your build without flashing a radio. Reproduce a crash at boot and step through it with GDB, find which code draws a pixel, check a UI change on every firmware version in one command. Exercise transmit logic with **no RF leaving the room**. |
+| **An AI coding agent**, or someone driving one | A closed loop without hardware: build → run headless → read the screen as a PNG, the UART log, the transmit audio as WAV → change → repeat. See [For AI agents](docs/for-agents.md) for an honest account of what this does and does not give you. |
+| **A tester / CI** | `emu/regress.py` runs every firmware through a scripted scenario and compares the screen pixel for pixel. |
+| **A reverse engineer** | Trace every peripheral access, every SPI flash command, every BK4829 register write; map a firmware's resources (see [the stock SPI map](docs/ru/06-stock-spi-map.md)). |
+| **A radio amateur** | Try a firmware's menus before you flash it, show a firmware on a big screen, learn how the radio works inside. |
+
+It is **not** a replacement for a real radio: the RF chips are behavioural models (they report signal strength and
+squelch, they do not demodulate), and it runs slower than real time. See [Limitations](#limitations).
+
+## What works
+
+Tested firmwares (December 2026). "Reaches" means the firmware's own code runs to that screen on the emulated radio.
+
+| Firmware | State in the emulator |
+|---|---|
+| **Hiram** (RAD950-Mode, TX build) | Setup wizard → main screen with three VFOs; keys and side keys; the **S-meter rises** for a carrier put "on the air"; **PTT transmits** (region US) and the transmit audio is captured; menus; key beeps recorded as WAV. |
+| **PocketFox 0.9.5** (FT8) | Boots at 240 MHz with 224 KB RAM; **decodes real FT8 recordings** (4 of the 5 stations in an ft8_lib test file; it misses the −16 dB one); clock set through its console. Shows "no SSB patch" (the SI4732 patch is not emulated). |
+| **Ferrite 0.9.14** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
+| **RAD950** | Setup wizard. |
+| **nicAI950** | Main screen; battery reads 7.59 V. |
+| **Stock V0.27** | Main screen and menus with keys. Fonts and icons live in the radio's SPI flash, which is not public: without a dump from your own radio they show as boxes (or stand-in digits from `tools/make_stock_fonts.py`). |
+| **RadMod V1.0 Alpha2** | Same as stock. |
+
+Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
+flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
+SPI flash, display, key matrix, side keys and PTT, two BK4829 (register file, RSSI, noise, squelch, transmit state,
+a shared "air" with the carriers you place), SI4732 (command set, always ready), watchdog.
+
+## Quick start
+
+```bash
+# 1. Renode 1.17.1: unpack the portable build into tools-bin/renode_1.17.1-portable/ (or set RENODE=/path/to/renode)
+# 2. Python 3.10+ with Pillow (screenshots); numpy and scipy for the audio tools
+pip install pillow numpy scipy
+# 3. a firmware file you are allowed to use, e.g. a Ferrite or Hiram release
+python tools/fwunpack.py hiram-tx.ffw                    # -> work/hiram-tx/mcu.bin, spi.img
+# 4. run it for 6 virtual seconds, press #, take a screenshot
+python emu/run.py work/hiram-tx/mcu.bin --seconds 6 --then '0|keypad Press "HASH" 150' --then "1|shot"
+# 5. or play with it in the browser
+python emu/webui.py work/hiram-tx/mcu.bin                # then open http://127.0.0.1:8950
+```
+
+Full instructions: **[Getting started](docs/getting-started.md)** · everything you can do: **[User guide](docs/user-guide.md)**.
+
+## Highlights
+
+- **Unmodified binaries.** No firmware patches, no symbol files needed. Speed-ups ("fast paths") find firmware
+  routines by their machine code and do the same work in the model; `--exact` turns them off.
+- **The air.** `bk0 Signal 146520000 -73` puts a carrier on 146.520 MHz at −73 dBm; both receivers see it, with the
+  right fall-off off channel. The web panel has a box for it.
+- **Audio both ways.** `adc1 Stream @rx.wav` feeds any WAV into the receive-audio ADC (filtered and resampled to the
+  rate the firmware samples at); every DAC playback (transmit audio, beeps) is saved as `play_<n>.wav`.
+- **FT8 end to end.** `emu/ft8gen.py "CQ UB3BIJ KO85" out.wav` makes a valid FT8 signal; PocketFox decodes it.
+- **Clock tree from the registers.** A firmware that runs the core at 240 MHz gets its timers, SysTick and CPU speed
+  scaled to match, with no per-firmware settings.
+- **Regression in one command.** `python emu/regress.py` (the references are made from your own firmware files).
+
+## Limitations
+
+The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
+
+- **Speed:** roughly 5–20× slower than real time on a desktop PC, depending on the firmware (a 15-second FT8 slot
+  of PocketFox takes about a minute and a half).
+- **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
+  and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
+- **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
+- **Missing:** the Bluetooth module, GPS, USB, the SI4732 SSB patch, real RDS, battery charging, the stock
+  bootloader's update mode (the bootloader itself can be loaded with `--boot`).
+- **Stock resources:** the stock firmware's fonts and icons are in the radio's SPI flash. They are Radtel's and are
+  not distributed here; read them from your own radio (for example with a read-only flash backup tool).
+- **No firmware is included.** Bring your own files, under their own licenses.
+
+## Documentation
+
+| Document | What is in it |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, get a firmware file, first run, first screenshot |
+| [User guide](docs/user-guide.md) | `run.py`, the web panel, every monitor command, audio, the air, FT8, regression |
+| [For AI agents](docs/for-agents.md) | How an agent can use the emulator to develop firmware, honestly: what it can verify and what it cannot |
+| [How it works](docs/architecture.md) | Renode, the platform file, each model, fast paths, clocks, timing |
+| [Hardware map](docs/hardware.md) | RT-950 Pro chips, pins and buses as the emulator wires them |
+| [References](docs/references.md) | Datasheets, firmware projects and community knowledge this work stands on |
+| [Roadmap](docs/roadmap.md) | What is next: an MCP server for agents, two linked radios, speed |
+| [Provenance](PROVENANCE.md) | Where every idea and fact came from |
+| [Журнал работ (RU)](docs/ru/05-zhurnal.md) | Day-by-day development log, in Russian |
+
+## License
+
+Everything written for this project is released under the **[0BSD license](LICENSE)** (code) and
+**[CC0 1.0](LICENSES/CC0-1.0.txt)** (documentation and pictures made by the project): use it for anything, with or
+without credit. Exceptions, each marked in the file itself:
+
+- `emu/ft8gen.py` is a port of [ft8_lib](https://github.com/kgoba/ft8_lib) and stays under its **MIT** license.
+- `ref/at32f403a.svd` is Artery's device description as shipped in the
+  [at32f4xx-pac](https://github.com/kossnikita/at32f4xx-pac) crate (MIT / Apache-2.0).
+- Screenshots show **third-party firmware** (Hiram, Ferrite, PocketFox, Radtel stock, …). What those screens show
+  belongs to the firmware authors; they are here only to document what the emulator runs.
+
+Firmware names are used only to say what the emulator runs; this project is not affiliated with Radtel or with any
+firmware project.
+
+## Thanks
+
+To the people whose public work made this possible: the [Renode](https://renode.io) team at Antmicro;
+Alex Harvey VA7IF and the [Ferrite](https://github.com/FerriteFW/ferrite) project, whose open source told us how the
+hardware is wired; [JKI757](https://github.com/JKI757/radtel-950-pro) for the pinout and the V0.27 analysis;
+theint3rn, whose [D168UV-EMU](https://github.com/theint3rn/D168UV-EMU) showed that an AT32F403A radio can be emulated
+in Renode; Matt Murphy NQ6N and the RAD950 / Hiram project; SQ5FOX for PocketFox; Kārlis Goba for ft8_lib;
+nicsure for nicFW and the BK4829 register table. Details in [PROVENANCE.md](PROVENANCE.md).
+
+<p align="center"><sub>Made at the UB3BIJ station, KO85, Moscow · <a href="https://ub3bij.ru">ub3bij.ru</a> · 73 & 88</sub></p>

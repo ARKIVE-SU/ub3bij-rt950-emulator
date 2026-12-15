@@ -1,0 +1,53 @@
+# Provenance
+
+Where every part of this repository came from, and under what terms. Kept so anyone can check that the project's
+own code is free to use under [0BSD](LICENSE).
+
+**Rule:** the code in this repository was written for this project. Other projects were used as sources of **facts**
+(register addresses, pin assignments, protocol formats, chip behaviour) and of **ideas**; each one is credited below.
+The only third-party code included is `emu/ft8gen.py` (MIT, marked in the file). Earlier private versions of this
+emulator contained GPL-3.0 files from theint3rn's emulators; they were replaced by our own implementations before
+publication and are not in this repository's history.
+
+## Our code
+
+| File | Written from | Credits for facts / ideas |
+|---|---|---|
+| `emu/rt950.repl` | Artery SVD (addresses, IRQ numbers), AT32F403A reference manual | Pin wiring: FerriteFW/ferrite `firmware/src/board.rs`. The approach of describing an AT32F403A radio in Renode: theint3rn's D168UV-EMU / D890UV-EMU |
+| `emu/run.py` | — | Layout of a Renode-driven run script: theint3rn's emulators. Chip ID 0x70050344: Ferrite `chipid.rs` |
+| `emu/webui.py` | — | Idea of a browser panel driving Renode's monitor over TCP in time slices: theint3rn's emulators |
+| `emu/regress.py` | — | — |
+| `emu/models/At32Crm.cs` | AT32F403A RM ch. 4 | PLL formula cross-checked with ArteryTek's firmware library `crm_clocks_freq_get` (Apache-2.0, facts only) |
+| `emu/models/At32Timer.cs` | RM ch. 14 | Behaviour Ferrite's `hal/time_driver.rs` relies on |
+| `emu/models/At32GpioPort.cs` | RM ch. 7; extends Renode's `STM32F1GPIOPort` (MIT) | — |
+| `emu/models/At32Dma.cs` | RM ch. 9 | — |
+| `emu/models/At32Adc.cs` | RM ch. 19 | Audio input pin and TMR4/DMA1 pacing: PocketFox (facts) |
+| `emu/models/At32Dac.cs` | RM ch. 20 | Idea of capturing DAC output to a file: theint3rn's D890UV-EMU |
+| `emu/models/At32Flash.cs` | RM ch. 5 | User system data / EOPB0 format: PocketFox `agent-docs/ram-224k.md` (facts) |
+| `emu/models/Dwt.cs` | ARMv7-M architecture manual | Idea of advancing CYCCNT on each read: theint3rn's D890UV-EMU |
+| `emu/models/Rt950Lcd.cs` | ST7789V datasheet | Wiring: Ferrite `board.rs` |
+| `emu/models/Rt950Keypad.cs` | — | Matrix layout: Ferrite `crates/ferrite-core/src/keys.rs` (facts) |
+| `emu/models/Rt950Board.cs` | — | Pin roles: Ferrite `board.rs`, JKI757's pinout |
+| `emu/models/Bk4829.cs` | Our own state machine | 3-wire protocol and register meanings: Ferrite `drivers/bk4829/src/wire.rs`|
+| `emu/models/Si4732.cs` | Skyworks AN332 | Response values as in Ferrite's SI4732 test mock (facts) |
+| `emu/models/W25qFlash.cs` | Winbond W25Q128JV datasheet | — |
+| `tools/fwunpack.py` | — | BTF container format: Ferrite `tools/btf.py`, nicsure's 950Crypt / Hex2BTF950 (facts) |
+| `tools/make_calibration.py` | — | Calibration sector layout: Ferrite `crates/ferrite-core/src/txcal.rs` (facts) |
+| `tools/make_stock_fonts.py`, `tools/spiprobe.py` | Our measurements of the stock firmware in the emulator | — |
+| Documentation, pictures | — | — |
+
+Ferrite is licensed PolyForm Noncommercial 1.0.0. No Ferrite code is included; only facts about the hardware that
+Ferrite documents are used.
+
+## Third-party code and data
+
+| File | Source | License |
+|---|---|---|
+| `emu/ft8gen.py` | Python port of [kgoba/ft8_lib](https://github.com/kgoba/ft8_lib) (commit 9fec6ca): message packing, CRC, LDPC encoder; generator and parity tables embedded | MIT — notice in the file |
+| `ref/at32f403a.svd` | Artery's SVD, as shipped in the `at32f4xx-pac` crate 0.3.0 | MIT / Apache-2.0 (crate); register descriptions by ArteryTek |
+
+## Not included
+
+Firmware images (stock, Ferrite, Hiram, RAD950, nicAI950, PocketFox, RadMod), SPI flash dumps from radios, the stock
+bootloader, and manufacturers' PDF datasheets are **not** in this repository. Get firmware from its authors; links to
+documents are in [docs/references.md](docs/references.md).

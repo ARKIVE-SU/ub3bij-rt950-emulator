@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: 0BSD
+// AT32F403A ADC1/2/3 (STM32F1 register layout, RM_AT32F403A_407 ch. 18). Our own model.
+// Calibration (ADCALINIT bit3, ADCAL bit2) and conversions finish at once; software triggers
+// (OCSWTRG bit22, PCSWTRG bit21) set the end-of-conversion flags. Data registers return Value.
+// Per-channel values: the preempted group's channel is PSQ4 (0x38 bits 19:15, single conversion), the ordinary
+// group's first is OSQ3 (0x34 bits 4:0). Defaults: ch1 = PA1 battery 7.8 V (Ferrite txcal.rs: mV = (raw>>4)*48.2),
+// ch16 = temperature sensor ~25 C, ch17 = internal reference 1.2 V. Others: Value.
+// Monitor: adc1 Channel 1 0xA20 / adc1 BatteryMv 8100 / adc1 Value 0x800
+// Audio in (receive audio, the BK4829s' EARO on PA2 = channel 2; PocketFox may use channel 3): adc1 Stream @file.wav
+//   [loop]. Ferrite/PocketFox capture with the ordinary group triggered by TMR4 CH4 and DMA1 channel 1 reading ODT
+//   (Ferrite hal/audio.rs, PocketFox drivers/capture.c). Once a millisecond this model works out how many
+//   conversions TMR4 asked for (its DIV/PR registers) and pulses DmaRequest that many times; each DMA read of ODT
+//   gets the next sample of the WAV (16-bit PCM, any rate, mono or first channel; low-passed and resampled to
+//   the ADC's rate, see Audio()), 2048 +- 2047.
+//   Without a stream the audio channels read mid-scale (silence). adc1 StreamStop / adc1 StreamStatus.
+using System;
+using System.Collections.Generic;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
+
+namespace Antmicro.Renode.Peripherals.Analog
+{
+    public class At32Adc : IDoubleWordPeripheral
+    {
+        public At32Adc(IMachine machine)
+        {
+            this.machine = machine;
+            DmaRequest = new GPIO();
+            Reset();
+            machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_adc"));
+        }
+        public GPIO DmaRequest { get; private set; }
+        public long Tmr4Base { get; set; } = 0x40000800;
+        public double TimerClockHz { get; set; } = 120000000;
+        public double Gain { get; set; } = 1.0;
+        public long Conversions { get; private set; }
+
+        public long Size => 0x400;
+        public uint Value { get; set; } = 0x800;   // mid-scale until board models feed real numbers
+
+        public void Reset()
+        {
+            regs.Clear();
+            chans[1] = 0xA20; chans[16] = 0x6EE; chans[17] = 0x5D1;
+        }
+
+        public void Channel(int ch, int value) { chans[ch & 31] = (uint)value & 0xFFF; }
+        public void BatteryMv(int mv) { chans[1] = (uint)(mv * 10 / 482) << 4; }
+
+        private uint Conv(int ch)
+        {
+            if(ch == 2 || ch == 3) { return Audio(); }
+            uint v; return chans.TryGetValue(ch, out v) ? v : Value;
+        }
+
+        // ---- audio stream ----
+        public void Stream(string path) { Stream(path, false); }
+        public void Stream(string path, bool loop)
+        {
+            using(var br = new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
+            {
+                br.ReadBytes(12);
+                int ch = 1, bits = 16; srcRate = 48000; short[] data = null;
+                while(br.BaseStream.Position + 8 <= br.BaseStream.Length)
+                {
+                    var id = new string(br.ReadChars(4)); var len = br.ReadInt32();
+                    if(id == "fmt ") { br.ReadInt16(); ch = br.ReadInt16(); srcRate = br.ReadInt32(); br.ReadBytes(6); bits = br.ReadInt16(); br.ReadBytes(len - 16); }
+                    else if(id == "data")
+                    {
+                        if(bits != 16) { throw new ArgumentException("16-bit PCM WAV only"); }
+                        int n = len / 2 / ch; data = new short[n];
+                        for(int i = 0; i < n; i++) { data[i] = br.ReadInt16(); for(int k = 1; k < ch; k++) { br.ReadInt16(); } }
+                        break;
+                    }
+                    else { br.ReadBytes(len + (len & 1)); }
+                }
+                if(data == null) { throw new ArgumentException("no data chunk"); }
+                pcm = data; pos = 0; streamLoop = loop; streamName = path; filt = null; filtFor = 0;
+            }
+        }
+        public void StreamStop() { pcm = null; }
+        public string StreamStatus()
+        {
+            return pcm == null ? string.Format("no stream; conversions {0}", Conversions)
+                : string.Format("{0}: {1} of {2} samples at {3} Hz, adc rate {4:F0} Hz, conversions {5}", streamName, (long)pos, pcm.Length, srcRate, adcRate, Conversions);
+        }
+
+        // The stream at the ADC's rate: when the ADC samples slower than the file, the file is first low-passed
+        // (windowed sinc, 0.45 x the ADC rate; the radio's audio path filters too), so nothing above the ADC's
+        // Nyquist folds back in. Then linear interpolation between file samples.
+        private uint Audio()
+        {
+            if(pcm == null || pcm.Length == 0) { return 2048; }
+            var rate = adcRate > 0 ? adcRate : 48000;
+            if(rate < srcRate * 0.99 && Math.Abs(filtFor - rate) > 1) { Filter(rate); }
+            else if(rate >= srcRate * 0.99 && filt != null) { filt = null; filtFor = 0; }
+            var i = (long)pos;
+            if(i >= pcm.Length) { if(streamLoop) { pos = 0; i = 0; } else { pcm = null; filt = null; filtFor = 0; return 2048; } }
+            var f = pos - i;
+            var j = i + 1 < pcm.Length ? i + 1 : i;
+            double a = filt != null ? filt[i] : pcm[i], b = filt != null ? filt[j] : pcm[j];
+            var v = 2048 + (int)Math.Round((a + (b - a) * f) / 16.0 * Gain);
+            pos += srcRate / rate;
+            return (uint)Math.Max(0, Math.Min(4095, v));
+        }
+
+        private void Filter(double rate)
+        {
+            const int half = 48;
+            var fc = 0.45 * rate / srcRate;      // cycles per file sample
+            var h = new double[2 * half + 1];
+            double sum = 0;
+            for(int k = -half; k <= half; k++)
+            {
+                var sinc = k == 0 ? 2 * fc : Math.Sin(2 * Math.PI * fc * k) / (Math.PI * k);
+                var w = 0.42 + 0.5 * Math.Cos(Math.PI * k / half) + 0.08 * Math.Cos(2 * Math.PI * k / half);   // Blackman
+                h[k + half] = sinc * w; sum += h[k + half];
+            }
+            var y = new double[pcm.Length];
+            for(int n = 0; n < pcm.Length; n++)
+            {
+                double acc2 = 0;
+                int k0 = Math.Max(-half, n - pcm.Length + 1), k1 = Math.Min(half, n);
+                for(int k = k0; k <= k1; k++) { acc2 += h[k + half] * pcm[n - k]; }
+                y[n] = acc2 / sum;
+            }
+            filt = y; filtFor = rate;
+        }
+        private double[] filt;
+        private double filtFor;
+
+        // Ordinary group on TMR4 CH4 with DMA: CTRL2 (0x08) ADON b0, OCDMAEN b8, OCTEN b20, OCTESEL b19:17 = 101.
+        private void Tick()
+        {
+            var c2 = Get(0x08);
+            if((c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0 || ((c2 >> 17) & 7) != 5) { return; }
+            var b = (ulong)Tmr4Base;
+            if((machine.SystemBus.ReadDoubleWord(b) & 1) == 0) { return; }
+            var div = machine.SystemBus.ReadDoubleWord(b + 0x28) & 0xFFFF;
+            var pr = machine.SystemBus.ReadDoubleWord(b + 0x2C) & 0xFFFF;
+            adcRate = TimerClockHz / ((div + 1.0) * (pr + 1.0));
+            acc += adcRate / 1000;
+            var n = (int)acc; acc -= n;
+            for(int i = 0; i < n; i++) { DmaRequest.Set(true); DmaRequest.Set(false); Conversions++; }
+        }
+
+        private readonly IMachine machine;
+        private short[] pcm;
+        private double pos, acc, adcRate;
+        private int srcRate;
+        private bool streamLoop;
+        private string streamName;
+
+        public uint ReadDoubleWord(long offset)
+        {
+            if(offset == 0x4C) { Set(0x00, Get(0x00) & ~(1u << 1)); return Conv((int)(Get(0x34) & 0x1F)); }   // ODT: clears OCCE
+            if(offset >= 0x3C && offset <= 0x48) { return Conv((int)((Get(0x38) >> 15) & 0x1F)); }                     // PDT1..4
+            return Get(offset);
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            switch(offset)
+            {
+            case 0x00: Set(0x00, Get(0x00) & value); break;                            // STS: write 0 to clear
+            case 0x08:
+            {
+                var sts = Get(0x00);
+                if((value & (1u << 22)) != 0) { sts |= (1u << 1) | (1u << 4); }
+                if((value & (1u << 21)) != 0) { sts |= (1u << 2) | (1u << 3) | (1u << 1); }
+                Set(0x00, sts);
+                Set(0x08, value & ~((1u << 2) | (1u << 3) | (1u << 21) | (1u << 22)));
+                break;
+            }
+            default: Set(offset, value); break;
+            }
+        }
+
+        private uint Get(long o) { uint v; regs.TryGetValue(o, out v); return v; }
+        private void Set(long o, uint v) { regs[o] = v; }
+        private readonly Dictionary<long, uint> regs = new Dictionary<long, uint>();
+        private readonly Dictionary<int, uint> chans = new Dictionary<int, uint>();
+    }
+}

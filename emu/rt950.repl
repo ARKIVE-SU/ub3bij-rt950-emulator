@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: 0BSD
+// RT-950 Pro platform for Renode: Artery AT32F403AVGT7 (Cortex-M4F) and the radio's board.
+// Our own description. Addresses and interrupt numbers: Artery's SVD file (ref/at32f403a.svd) and the AT32F403A/407
+// reference manual (memory map, vector table, DMA request table). Board wiring: Ferrite firmware/src/board.rs and
+// JKI757's RT-950 pinout notes (facts). Clocks start at the reset values; models/At32Crm.cs sets SysTick, timers and
+// the CPU's speed from what the firmware programs (120 MHz for most firmwares, 240 MHz for PocketFox).
+
+// ---- memory ----
+// 1 MB flash (bank 1 0x08000000, bank 2 0x08080000); the first 16 KB also appear at 0 (boot from main flash)
+flash: Memory.MappedMemory @ sysbus 0x08000000
+    size: 0x100000
+
+flashAlias: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x4000
+
+// 224 KB SRAM: 96 KB by default, up to 224 KB when the user system data's EOPB0 asks for it (PocketFox does)
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x38000
+
+// external memory controller window (no memory fitted on the RT-950; kept so stray accesses do not fault)
+xmc: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x1000000
+
+// ---- core ----
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 8000000    // HICK at reset; At32Crm updates it
+    IRQ -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    nvic: nvic
+
+// shared interrupt lines (vector table): EXINT9_5 = 23, EXINT15_10 = 40, DMA2 channels 4 and 5 = 59
+nvicInput23: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 5
+    -> nvic@23
+
+nvicInput40: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 6
+    -> nvic@40
+
+nvicInput59: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 2
+    -> nvic@59
+
+// ---- DMA (our At32Dma.cs). Inputs = peripheral requests, 1-based channel numbers (RM DMA request table) ----
+dma1: DMA.At32Dma @ sysbus <0x40020000, +0x400>
+    numberOfChannels: 7
+    [0-6] -> nvic@[11-17]
+
+dma2: DMA.At32Dma @ sysbus <0x40020400, +0x400>
+    numberOfChannels: 5
+    [0-2] -> nvic@[56-58]
+    [3-4] -> nvicInput59@[0-1]
+
+// ---- external interrupts and pin mapping ----
+exti: IRQControllers.STM32F4_EXTI @ sysbus 0x40010400
+    numberOfOutputLines: 19
+    [0-4] -> nvic@[6-10]
+    [5-9] -> nvicInput23@[0-4]
+    [10-15] -> nvicInput40@[0-5]
+
+// GPIO: our At32GpioPort.cs. invertedAFPins: pins whose alternate-function input the radio's firmwares read back
+gpioPortA: GPIOPort.At32GpioPort @ sysbus <0x40010800, +0x400>
+    invertedAFPins: [[7, 1]]
+
+gpioPortB: GPIOPort.At32GpioPort @ sysbus <0x40010C00, +0x400>
+    invertedAFPins: [[13, 1], [14, 1], [15, 1], [0, 1], [1, 1]]
+
+gpioPortC: GPIOPort.At32GpioPort @ sysbus <0x40011000, +0x400>
+
+gpioPortD: GPIOPort.At32GpioPort @ sysbus <0x40011400, +0x400>
+
+gpioPortE: GPIOPort.At32GpioPort @ sysbus <0x40011800, +0x400>
+    invertedAFPins: [[8, 1], [10, 1], [12, 1]]
+
+gpioPortF: GPIOPort.At32GpioPort @ sysbus <0x40011C00, +0x400>
+
+gpioPortG: GPIOPort.At32GpioPort @ sysbus <0x40012000, +0x400>
+
+// IOMUX (Renode's F1 AFIO): routes each port's pins to EXINT lines
+afio: GPIOPort.STM32F1AFIO @ sysbus 0x40010000
+    gpioPorts: [gpioPortA, gpioPortB, gpioPortC, gpioPortD, gpioPortE, gpioPortF, gpioPortG]
+    [0-15] -> exti@[0-15]
+
+// ---- serial ----
+// UART4 is the programming-cable port (PocketFox console, 115200 8N1); run.py logs every UART to out/<name>/usartN.txt
+usart1: UART.STM32_UART @ sysbus <0x40013800, +0x100>
+    -> nvic@37
+    DMARequest -> dma1@4 | dma1@5
+
+usart2: UART.STM32_UART @ sysbus <0x40004400, +0x100>
+    -> nvic@38
+    DMARequest -> dma1@6 | dma1@7
+
+usart3: UART.STM32_UART @ sysbus <0x40004800, +0x100>
+    -> nvic@39
+    DMARequest -> dma1@2 | dma1@3
+
+usart4: UART.STM32_UART @ sysbus <0x40004C00, +0x100>
+    -> nvic@52
+    DMARequest -> dma2@3 | dma2@5
+
+usart5: UART.STM32_UART @ sysbus <0x40005000, +0x100>
+    -> nvic@53
+
+i2c1: I2C.STM32F1_I2C @ sysbus 0x40005400
+    EventInterrupt -> nvic@31
+    ErrorInterrupt -> nvic@32
+    TxDMARequest -> dma1@6
+    RxDMARequest -> dma1@7
+
+i2c2: I2C.STM32F1_I2C @ sysbus 0x40005800
+    EventInterrupt -> nvic@33
+    ErrorInterrupt -> nvic@34
+    TxDMARequest -> dma1@4
+    RxDMARequest -> dma1@5
+
+spi1: SPI.STM32SPI @ sysbus 0x40013000
+    series: STM32Series.F4
+    IRQ -> nvic@35
+
+// ---- timers (Renode's STM32_Timer; TMR3 and TMR8 are our At32Timer.cs). Clocks set by At32Crm ----
+timer1: Timers.STM32_Timer @ sysbus 0x40012C00
+    BreakInterrupt -> nvic@24
+    UpdateInterrupt -> nvic@25 | dma1@5
+    TriggerInterrupt -> nvic@26 | dma1@4
+    CommutationInterrupt -> nvic@26 | dma1@4
+    CaptureCompareInterrupt -> nvic@27 | dma1@2
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer2: Timers.STM32_Timer @ sysbus 0x40000000
+    IRQ -> nvic@28
+    UpdateInterrupt -> dma1@2
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+// TMR3: Ferrite/Hiram keep time with it (Renode's STM32_Timer lost counter writes and ignored OVFS)
+timer3: Timers.At32Timer @ sysbus <0x40000400, +0x400>
+    IRQ -> nvic@29
+    frequency: 120000000
+
+// TMR4: channel 4 paces the audio ADC (PocketFox); CH1/CH2/CH3 and update requests per the DMA table
+timer4: Timers.STM32_Timer @ sysbus 0x40000800
+    IRQ -> nvic@30
+    UpdateInterrupt -> dma1@7
+    [0-2] -> dma1@[1, 4, 5]
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer5: Timers.STM32_Timer @ sysbus 0x40000C00
+    IRQ -> nvic@50
+    TriggerInterrupt -> dma2@1
+    UpdateInterrupt -> dma2@2
+    [0-2] -> dma2@[5, 4, 2]
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+// TMR6: paces the DAC (transmit audio, beeps) through DMA2 channel 3
+timer6: Timers.STM32_Timer @ sysbus 0x40001000
+    IRQ -> nvic@54
+    UpdateInterrupt -> dma2@3
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer7: Timers.STM32_Timer @ sysbus 0x40001400
+    IRQ -> nvic@55
+    UpdateInterrupt -> dma2@4
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+// TMR8: the screen light's PWM (31.7 kHz); At32Timer runs it lazily when no interrupt is enabled
+timer8: Timers.At32Timer @ sysbus <0x40013400, +0x400>
+    IRQ -> nvic@44
+    frequency: 120000000
+
+timer9: Timers.STM32_Timer @ sysbus 0x40014C00
+    IRQ -> nvic@24
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer10: Timers.STM32_Timer @ sysbus 0x40015000
+    IRQ -> nvic@25
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer11: Timers.STM32_Timer @ sysbus 0x40015400
+    IRQ -> nvic@26
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer12: Timers.STM32_Timer @ sysbus 0x40001800
+    IRQ -> nvic@43
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer13: Timers.STM32_Timer @ sysbus 0x40001C00
+    IRQ -> nvic@44
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+timer14: Timers.STM32_Timer @ sysbus 0x40002000
+    IRQ -> nvic@45
+    frequency: 120000000
+    initialLimit: 0xFFFF
+
+// ---- clocks, flash, analog ----
+// CRM: our At32Crm.cs (clock tree -> SysTick, timers, ADC/DAC pacing, CPU speed)
+crm: Miscellaneous.At32Crm @ sysbus <0x40021000, +0x400>
+
+// flash controller: our At32Flash.cs (unlock, sector/bank/user-system-data erase, USD register)
+flashCtrl: Miscellaneous.At32Flash @ sysbus <0x40022000, +0x400>
+
+// DAC: our At32Dac.cs (DAC1 = transmit audio into the BK4829 mic input, saved as WAV; DAC2 = PA drive level)
+dac: Analog.At32Dac @ sysbus <0x40007400, +0x400>
+
+// ADC: our At32Adc.cs. ADC1 channel 1 = battery, channel 2 = receive audio (adc1 Stream @file.wav)
+adc1: Analog.At32Adc @ sysbus <0x40012400, +0x400>
+    DmaRequest -> dma1@1
+
+adc2: Analog.At32Adc @ sysbus <0x40012800, +0x400>
+
+adc3: Analog.At32Adc @ sysbus <0x40013C00, +0x400>
+
+// DWT cycle counter: firmwares busy-wait on CYCCNT (0xE0001004); our Dwt.cs
+dwt: Miscellaneous.Dwt @ sysbus <0xE0001000, +0x1000>
+
+// watchdog (WDT 0x40003000): accepts kicks, never bites
+wdt: Memory.MappedMemory @ sysbus 0x40003000
+    size: 0x400
+
+// factory information block (flash size, 96-bit UID, user system data) and DEBUG IDCODE; run.py writes the values
+sysInfo: Memory.MappedMemory @ sysbus 0x1FFFF000
+    size: 0x1000
+
+dbgMcu: Memory.MappedMemory @ sysbus 0xE0042000
+    size: 0x1000
+
+// ---- external SPI flash: W25Q128 on SPI2, CS# PB12; our W25qFlash.cs (W25Q128JV datasheet) ----
+spi2: SPI.STM32SPI @ sysbus 0x40003800
+    series: STM32Series.F4
+    IRQ -> nvic@36
+
+// its contents, mapped out of the way so run.py can load spi.img into them
+spiFlashMem: Memory.MappedMemory @ sysbus 0x70000000
+    size: 0x1000000
+
+spiFlash: SPI.W25qFlash @ spi2
+    underlyingMemory: spiFlashMem
+    manufacturerId: 0xEF
+    memoryType: 0x40
+    capacityCode: 0x18
+
+gpioPortB:
+    12 -> spiFlash@0
+
+// ---- display: ST7789V, 8080 8-bit; data PD8-PD15, WR PD0, CS PD1, D/C PD3 (Ferrite board.rs; JKI757 display.md) ----
+lcd: Miscellaneous.Rt950Lcd @ sysbus <0x5FFF0200, +0x10>
+    width: 320
+    height: 320
+
+gpioPortD:
+    [8-15] -> lcd@[0-7]
+    0 -> lcd@8
+    1 -> lcd@9
+    3 -> lcd@10
+
+// ---- idle input levels (keys and detects are active-low with pull-ups; Ferrite board.rs, JKI757 pinout.md):
+// (key sense PD4-PD7 is driven by the keypad model) direct keys PE5 / PA12, PTT A PE3, PTT B PE2, PTT PE6, encoder PB4/PB5,
+// detects PC7 / PC8 / PC15 high; PE0 power switch low = on
+board: Miscellaneous.Rt950Board @ sysbus <0x5FFF0100, +0x10>
+    levels: "E5=1,A12=1,E3=1,E2=1,E6=1,B4=1,B5=1,C7=1,C8=1,C15=1,E0=0"
+
+// ---- key matrix: rows PC0-PC3, columns PD7/PD6/PD5/PD4 (models/Rt950Keypad.cs) ----
+keypad: Miscellaneous.Rt950Keypad @ sysbus <0x5FFF0400, +0x10>
+    Col0 -> gpioPortD@7
+    Col1 -> gpioPortD@6
+    Col2 -> gpioPortD@5
+    Col3 -> gpioPortD@4
+
+gpioPortC:
+    [0-3] -> keypad@[0-3]
+
+// Two BK4829 on a shared 3-wire bus: SCK PE10, SDA PE11, CS# PE8 (VHF) / PE15 (UHF). Own model Bk4829.cs.
+bk0: Miscellaneous.Bk4829 @ sysbus <0x5FFF0500, +0x10>
+    Sda -> gpioPortE@11
+
+bk1: Miscellaneous.Bk4829 @ sysbus <0x5FFF0510, +0x10>
+
+gpioPortE:
+    8 -> bk0@0
+    15 -> bk1@0
+    10 -> bk0@1 | bk1@1
+    11 -> bk0@2 | bk1@2
+
+// SI4732 broadcast receiver: bit-banged I2C SCL PB6, SDA PB7, reset PA6, address 0x11. Own model Si4732.cs.
+si: Miscellaneous.Si4732 @ sysbus <0x5FFF0600, +0x10>
+    Sda -> gpioPortB@7
+
+gpioPortB:
+    7 -> si@0
+    6 -> si@1
+
+gpioPortA:
+    6 -> si@2

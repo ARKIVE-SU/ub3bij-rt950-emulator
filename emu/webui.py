@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Interactive front panel for the emulated RT-950 Pro, in a web browser.
+
+    python emu/webui.py work/ferrite-0.9.14/mcu.bin --spi work/ferrite-0.9.14/spi-cal.img
+    python emu/webui.py work/RT_950Pro_V0.27_260203/mcu.bin --spi work/RT_950Pro_V0.27_260203/spi-fonts.img
+    then open http://127.0.0.1:8950
+
+Renode runs with its monitor on TCP (run.py --serve). A worker thread runs the emulator in short slices of virtual
+time; between slices it applies key presses/releases (mouse or PC keyboard) and takes an LCD screenshot.
+Keys are held while the button is held, so long presses work.
+PC keyboard: 0-9 * #, Enter = MENU, Esc/Backspace = EXIT, arrows = UP/DOWN/LEFT/RIGHT, V = V/M, S = SLOT (A/B/C),
+Space = PTT, F1/F2 = side keys.
+Our own code; the idea (Renode's monitor over TCP, run in slices, screenshot between them) credits theint3rn's D168UV-EMU.
+"""
+import argparse, json, os, queue, re, socket, struct, sys, threading, time, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import run  # noqa: E402
+
+PROMPT = re.compile(rb"\((?:rt950|monitor)\) ?$")
+MATRIX = ["MENU", "UP", "DOWN", "LEFT", "RIGHT", "SLOT", "EXIT", "VM", "STAR", "HASH",
+          "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+PINS = {"PTT": "E3", "SIDE1": "E5", "SIDE2": "A12"}   # active low (Ferrite board.rs)
+
+
+class Monitor:
+    """One persistent connection to Renode's monitor (it serves its first client well)."""
+
+    def __init__(self, port):
+        t0 = time.time()
+        while True:
+            try:
+                self.s = socket.create_connection(("127.0.0.1", port), timeout=3600)
+                break
+            except OSError:
+                if time.time() - t0 > 300:
+                    raise
+                time.sleep(1)
+        self.buf = b""
+        time.sleep(0.3)
+        self.s.send(b"\n")
+        self._until_prompt()
+
+    def _until_prompt(self):
+        while True:
+            clean = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", self.buf).rstrip(b"\r\n ")
+            if PROMPT.search(clean.split(b"\n")[-1][-40:] + b" "):
+                out, self.buf = clean, b""
+                return out.decode(errors="replace")
+            d = self.s.recv(65536)
+            if not d:
+                raise SystemExit("monitor closed")
+            while b"\xff" in d:   # refuse telnet negotiation
+                i = d.index(b"\xff")
+                if i + 2 < len(d) and d[i + 1] in (251, 252, 253, 254):
+                    self.s.send(bytes([255, 254 if d[i + 1] in (251, 252) else 252, d[i + 2]]))
+                    d = d[:i] + d[i + 3:]
+                else:
+                    d = d[:i] + d[i + 1:]
+            self.buf += d
+
+    def do(self, line):
+        self.s.send(line.encode() + b"\n")
+        out = self._until_prompt().replace("\r", "")
+        return "\n".join(x for x in out.split("\n") if x.strip() and x.strip() != line.strip()
+                         and not PROMPT.search((x + " ").encode()))
+
+
+def ppm_to_png(data, w_crop=240, scale=2):
+    parts = data.split(b"\n", 3)
+    w, h = map(int, parts[1].split())
+    px = parts[3]
+    w2 = min(w, w_crop)   # the panel is 240 x 320; the controller's memory is wider
+    rows = []
+    for y in range(h):
+        line = px[y * w * 3:y * w * 3 + w2 * 3]
+        if scale > 1:
+            line = b"".join(line[i:i + 3] * scale for i in range(0, len(line), 3))
+        rows.extend([b"\0" + line] * scale)
+
+    def chunk(t, b):
+        return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w2 * scale, h * scale, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + chunk(b"IEND", b""))
+
+
+class Emu:
+    def __init__(self, mon, out, slice_s):
+        self.mon, self.out, self.slice = mon, out, slice_s
+        self.q = queue.Queue()
+        self.png = b""
+        self.frame = 0
+        self.vtime = 0.0
+        self.speed = 0.0
+        self.radio = ""
+        self.lock = threading.Lock()
+        self.ppm = os.path.join(out, "ui_lcd.ppm").replace("\\", "/")
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def key(self, name, down):
+        self.q.put((name, down))
+
+    def apply(self, name, down):
+        if name == "CMD":                      # a monitor command queued by /signal
+            self.mon.do(down)
+        elif name in MATRIX and down == "tap":    # a short press, 150 ms of virtual time (/key?d=2)
+            self.mon.do('keypad Press "%s" 150' % name)
+        elif name in MATRIX:
+            self.mon.do('keypad Hold "%s" %s' % (name, "true" if down else "false"))
+        elif name in PINS:
+            self.mon.do('board Set "%s" %s' % (PINS[name], "false" if down else "true"))
+
+    def loop(self):
+        while True:
+            while not self.q.empty():
+                self.apply(*self.q.get())
+            t0 = time.time()
+            self.mon.do('emulation RunFor "%s"' % self.slice)
+            dt = time.time() - t0
+            self.vtime += self.slice
+            self.speed = self.slice / dt if dt > 0 else 0
+            self.mon.do("lcd Screenshot @%s" % self.ppm)
+            self.radio = self.mon.do("bk0 Radio").strip().strip('"')
+            try:
+                png = ppm_to_png(open(self.ppm, "rb").read())
+                with self.lock:
+                    self.png, self.frame = png, self.frame + 1
+            except Exception:
+                pass
+
+
+PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>RT-950 Pro emulator</title><style>
+body{background:#1b1d21;color:#ddd;font:14px system-ui,sans-serif;display:flex;gap:28px;padding:20px}
+.radio{background:#2a2d33;border-radius:18px;padding:18px;box-shadow:0 6px 24px #0008}
+img{display:block;border:3px solid #111;border-radius:6px;image-rendering:pixelated;background:#000}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+button{background:#3a3e46;color:#eee;border:0;border-radius:8px;padding:12px 6px;font-size:15px;cursor:pointer;user-select:none}
+button:active,button.on{background:#6a8cff;color:#fff}
+.side{display:flex;gap:8px;margin-top:10px}.side button{flex:1;background:#4a3a3a}
+.info{max-width:340px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
+</style></head><body><div class="radio"><img id="lcd" width="480" height="640">
+<div class="keys" id="keys"></div><div class="side" id="side"></div></div>
+<div class="info"><h3>RT-950 Pro emulator</h3><div id="st">starting…</div><div id="rb">receiving</div><p>Hold a button with the mouse, or use the
+PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M,
+<code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
+<h4>On the air</h4><p>A carrier the receiver hears (both chips):<br>
+<input id="hz" value="146.520" size="9"> MHz <input id="dbm" value="-70" size="4"> dBm<br>
+<button onclick="sig(1)">Transmit carrier</button> <button onclick="sig(0)">Clear the air</button></p>
+<h4>Receive audio</h4><p>A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):<br>
+<input id="wav" size="34" placeholder="F:/path/to/file.wav"><br>
+<button onclick="wav(1)">Play into radio</button> <button onclick="wav(0)">Stop</button></p></div>
+<script>
+const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
+["1","1"],["2","2"],["3","3"],["STAR","*"],["4","4"],["5","5"],["6","6"],["0","0"],["7","7"],["8","8"],["9","9"],["HASH","#"]];
+const S=[["SIDE1","SIDE 1"],["PTT","PTT"],["SIDE2","SIDE 2"]];
+function sig(on){const hz=Math.round(parseFloat(document.getElementById('hz').value)*1e6);
+ fetch('/signal?hz='+(on?hz:0)+'&dbm='+encodeURIComponent(document.getElementById('dbm').value),{method:'POST'})}
+document.querySelectorAll('input').forEach(i=>i.onkeydown=e=>e.stopPropagation());
+// a quick click is a tap (150 ms of virtual time); held past 400 ms it is held until released (long press)
+const T={};function post(k,d){fetch('/key?k='+k+'&d='+d,{method:'POST'})}
+function wav(on){fetch('/audio?'+(on?'path='+encodeURIComponent(document.getElementById('wav').value):'stop=1'),{method:'POST'})}
+function send(k,d){if(k=='PTT'||k=='SIDE1'||k=='SIDE2'){post(k,d?1:0);return}
+ if(d){T[k]=setTimeout(()=>{T[k]='held';post(k,1)},400)}
+ else{if(T[k]==='held')post(k,0);else{clearTimeout(T[k]);post(k,2)}delete T[k]}}
+function mk(box,list){for(const [k,t] of list){const b=document.createElement('button');b.textContent=t;b.id='k_'+k;
+ b.onmousedown=()=>{b.classList.add('on');send(k,1)};b.onmouseup=b.onmouseleave=()=>{if(b.classList.contains('on')){b.classList.remove('on');send(k,0)}};
+ document.getElementById(box).appendChild(b)}}
+mk('keys',L);mk('side',S);
+const KB={'Enter':'MENU','Escape':'EXIT','Backspace':'EXIT','ArrowUp':'UP','ArrowDown':'DOWN','ArrowLeft':'LEFT','ArrowRight':'RIGHT',
+'v':'VM','s':'SLOT','*':'STAR','#':'HASH',' ':'PTT','F1':'SIDE1','F2':'SIDE2'};for(let i=0;i<10;i++)KB[''+i]=''+i;
+const held={};document.onkeydown=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();if(held[k])return;held[k]=1;
+ document.getElementById('k_'+k)?.classList.add('on');send(k,1)};
+document.onkeyup=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();delete held[k];document.getElementById('k_'+k)?.classList.remove('on');send(k,0)};
+let last=-1;async function tick(){try{const s=await (await fetch('/state')).json();
+ document.getElementById('st').textContent='virtual time '+s.vtime.toFixed(1)+' s, speed '+(s.speed*100).toFixed(0)+'% of real time';
+ const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
+ rb.textContent=tx?'TRANSMITTING '+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' MHz':'receiving';rb.className=tx?'tx':'';
+ if(s.frame!=last){last=s.frame;document.getElementById('lcd').src='/lcd.png?'+s.frame}}catch(e){}setTimeout(tick,300)}tick();
+</script></body></html>"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image")
+    ap.add_argument("--spi")
+    ap.add_argument("--name", default="webui")
+    ap.add_argument("--port", type=int, default=8950, help="web page port")
+    ap.add_argument("--monitor", type=int, default=1350, help="Renode monitor TCP port")
+    ap.add_argument("--slice", type=float, default=0.1, help="virtual seconds per frame")
+    a = ap.parse_args()
+
+    argv = [a.image, "--name", a.name, "--serve", str(a.monitor)] + (["--spi", a.spi] if a.spi else [])
+    proc = run.main(argv)
+    out = os.path.join(HERE, "out", a.name)
+    mon = Monitor(a.monitor)
+    emu = Emu(mon, out, a.slice)
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *x):
+            pass
+
+        def _send(self, code, ctype, body):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/":
+                self._send(200, "text/html; charset=utf-8", PAGE.encode())
+            elif self.path.startswith("/lcd.png"):
+                with emu.lock:
+                    self._send(200, "image/png", emu.png)
+            elif self.path == "/state":
+                self._send(200, "application/json",
+                           json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame, "radio": emu.radio}).encode())
+            else:
+                self._send(404, "text/plain", b"not found")
+
+        def do_POST(self):
+            if self.path.startswith("/audio?"):
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                path = q.get("path", [""])[0].replace("\\", "/")
+                if path and os.path.isfile(path):
+                    emu.key("CMD", "adc1 Stream @%s" % path)
+                    self._send(200, "text/plain", b"ok")
+                elif "stop" in q:
+                    emu.key("CMD", "adc1 StreamStop")
+                    self._send(200, "text/plain", b"ok")
+                else:
+                    self._send(400, "text/plain", b"no such file")
+                return
+            m = re.match(r"/signal\?hz=(\d+)&dbm=(-?\d+(?:\.\d+)?)$", self.path)
+            if m:
+                hz, dbm = int(m.group(1)), float(m.group(2))
+                emu.key("CMD", "bk0 Signal %d %s" % (hz, dbm) if hz else "bk0 Clear")
+                self._send(200, "text/plain", b"ok")
+                return
+            m = re.match(r"/key\?k=(\w+)&d=([012])", self.path)
+            if m and (m.group(1) in MATRIX or m.group(1) in PINS):
+                emu.key(m.group(1), "tap" if m.group(2) == "2" else m.group(2) == "1")
+                self._send(200, "text/plain", b"ok")
+            else:
+                self._send(400, "text/plain", b"bad key")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    print("open http://127.0.0.1:%d  (Ctrl+C to stop)" % a.port)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            mon.do("quit")
+        except Exception:
+            pass
+        proc.terminate()
+
+
+if __name__ == "__main__":
+    main()

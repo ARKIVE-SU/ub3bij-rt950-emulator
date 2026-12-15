@@ -1,0 +1,17 @@
+# firmware images and radio dumps never go into the repo
+*.btf
+*.BTF
+*.ffw
+*.bin
+*.img
+firmware/
+dumps/
+build/
+qemu-src/
+work/
+__pycache__/
+tools-bin/
+ref/dl/
+emu/out/
+third_party/
+tests/reference/

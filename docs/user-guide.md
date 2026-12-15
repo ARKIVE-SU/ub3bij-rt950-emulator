@@ -1,0 +1,216 @@
+# User guide
+
+Everything the emulator can do today, and how to ask for it. Commands in `code` are either shell commands or
+**Renode monitor commands**: those go after `--then "SECONDS|"` in `run.py`, into `--extra`, or into the monitor of a
+running emulator (the web panel uses the same commands).
+
+Contents: [run.py](#runpy) · [web panel](#web-panel) · [keys](#keys-and-buttons) · [the air](#the-air-signals-for-the-receivers) ·
+[audio in](#audio-in-receive) · [audio out](#audio-out-transmit-and-beeps) · [serial ports](#serial-ports) ·
+[battery](#battery-and-analog-inputs) · [FT8 with PocketFox](#ft8-with-pocketfox) · [debugging](#debugging) ·
+[regression](#regression) · [speed](#speed) · [all monitor commands](#monitor-command-reference)
+
+---
+
+## run.py
+
+```
+python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--spi FILE] [--name NAME]
+                        [--boot] [--exact] [--trace] [--serve PORT]
+```
+
+| Option | Meaning |
+|---|---|
+| `IMAGE` | `work/<fw>/mcu.bin` from `tools/fwunpack.py` (loaded at 0x08003000, where the bootloader puts applications) |
+| `--seconds S` | Virtual seconds to run first (default 2) |
+| `--then "S\|CMD"` | Then run S more virtual seconds and execute monitor command CMD. `CMD` = `shot` takes a screenshot (`shotN.png`). Repeat as needed; they run in order |
+| `--extra CMD` | A monitor command before the start (e.g. `adc1 BatteryMv 7000`, `logLevel -1 spi2.spiFlash`) |
+| `--spi FILE` | SPI flash image (default: `spi.img` next to the image) |
+| `--name NAME` | Output folder `emu/out/NAME/` (default: the firmware's folder name) |
+| `--boot` | Also load the stock bootloader (`work/bootloader.bin` or the path in `RT950_BOOTLOADER`; not included) and start from 0x08000000 like the real radio |
+| `--exact` | No fast paths: every byte goes through the modelled buses. Slower; use it to rule the fast paths out |
+| `--trace` | Log every peripheral access to `renode.log` (large) |
+| `--serve PORT` | Interactive: start Renode with its monitor on TCP PORT and return (the web panel uses this) |
+
+Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.wav`, `renode.log`, `state.txt`,
+`run.resc`. Python callers can use `run.main([...])` with the same arguments.
+
+## Web panel
+
+```
+python emu/webui.py IMAGE [--spi FILE] [--port 8950] [--monitor 1350] [--slice 0.1]
+```
+
+Open http://127.0.0.1:8950. The emulator runs in slices of `--slice` virtual seconds; between slices the panel
+applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys and PTT, a
+**TRANSMITTING** badge with the frequency while the firmware transmits, an **On the air** box (MHz, dBm) and a
+**Receive audio** box (path of a WAV file).
+
+PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT; `V` = V/M;
+`S` = SLOT (A/B/C); Space = PTT; F1 / F2 = side keys. A click shorter than 0.4 s is a short press; holding longer is a
+long press; PTT and the side keys follow the button exactly.
+
+## Keys and buttons
+
+The key matrix (model `keypad`, our `Rt950Keypad.cs`, layout from Ferrite's `keys.rs`):
+
+```
+keypad Press "MENU" 150        press for 150 ms of virtual time
+keypad Hold "5" true           hold until released: keypad Hold "5" false
+keypad Keys                    list the names
+```
+
+Names: `MENU EXIT UP DOWN LEFT RIGHT VM SLOT STAR HASH 0 1 2 3 4 5 6 7 8 9`.
+
+Lines outside the matrix (model `board`, `Rt950Board.cs`): PTT = PE3, side key 1 = PE5, side key 2 = PA12, all
+active-low.
+
+```
+board Set "E3" false           PTT down (transmit)
+board Set "E3" true            PTT up
+board Press "E5" 1500          side key 1 held for 1.5 s
+board Levels                   every driven pin
+```
+
+## The air: signals for the receivers
+
+Both BK4829 models share one "air": a list of carriers (frequency, level). Each receiver reports, for the frequency the
+firmware tuned it to (REG_38/39), the strongest carrier within 12.5 kHz (30 dB weaker when more than 6.25 kHz off),
+else a −128 dBm noise floor. From that it answers RSSI (REG_67), noise (REG_65), glitch (REG_63) and squelch open
+(REG_0C bit 1, against the firmware's threshold in REG_78).
+
+```
+bk0 Signal 146520000 -73       carrier at 146.520 MHz, -73 dBm (S9)
+bk0 Remove 146520000
+bk0 Clear                      empty air
+bk0 Air                        list carriers
+bk0 Level                      what chip 0 hears now (dBm)
+bk0 Radio                      "TX 146520000" while either chip transmits, else "RX"
+bk0 Peek 0x30                  read a register   ·   bk0 Poke 0x30 0xBFF1   write one
+bk0 Trace true                 log every register access   ·   bk0 Stats
+```
+
+`bk0` is the VHF chip (CS# PE8), `bk1` the UHF chip (CS# PE15); the air is shared, so `Signal` on either is the same.
+What the models do **not** do: demodulate, produce audio, model fading or interference. The firmware's receive audio
+comes from [audio in](#audio-in-receive).
+
+## Audio in (receive)
+
+On the radio the BK4829's audio output (EARO) reaches the MCU on PA2 = ADC1 channel 2. Firmwares that process audio
+(PocketFox for FT8, Ferrite/Hiram for tones) sample it with ADC1, triggered by TMR4, through DMA1 channel 1.
+
+```
+adc1 Stream @F:/path/to/file.wav           play a WAV into channels 2 and 3 (once)
+adc1 Stream @file.wav true                 ... in a loop
+adc1 StreamStatus                          position, file rate, the rate the firmware samples at
+adc1 StreamStop
+```
+
+Any 16-bit PCM WAV, any sample rate, mono (or the first channel is used). The model reads the firmware's own timer
+settings to know its sampling rate, low-passes the file below that rate's Nyquist frequency and resamples it, so a
+12 kHz WSJT-X recording feeds PocketFox's 6.4 kHz capture correctly. Full scale of the WAV ≈ full scale of the ADC
+(`adc1 Gain 0.5` to lower it).
+
+## Audio out (transmit and beeps)
+
+DAC1 (PA4) is the MCU's transmit audio into the BK4829 microphone input, and the source of key beeps. Every
+playback (DAC1 enabled with DMA, or the triangle generator for beeps) is written to `emu/out/<name>/play_<n>.wav`
+(16-bit, 48 kHz), closed when it stops.
+
+```
+dac Capture @file.wav    record DAC1 into this file from now   ·   dac Stop   ·   dac Status
+```
+
+## Serial ports
+
+Every UART's output goes to `emu/out/<name>/usartN.txt`. Input: `sysbus.usart4 WriteChar 65` sends one byte
+(here "A"). PocketFox's console is on UART4 (the programming cable port), 115200 8N1:
+
+```python
+def say(s):   # monitor commands that type a line into PocketFox's console
+    return ["0|sysbus.usart4 WriteChar %d" % ord(c) for c in s + "\r"]
+```
+
+## Battery and analog inputs
+
+```
+adc1 BatteryMv 7400            battery voltage the firmware measures (ADC1 channel 1)
+adc1 Channel 16 0x6EE          any channel's raw 12-bit value
+```
+
+## FT8 with PocketFox
+
+PocketFox decodes FT8 from ADC1. Two things matter:
+
+1. **Its clock.** FT8 is slotted on UTC 15-second boundaries. Set it through the console: `time <unix ms>`.
+   PocketFox plans its first slot at power-on, before you can set the time, so start the audio **one slot later**.
+2. **The audio.** Any FT8 recording (e.g. the test files of [ft8_lib](https://github.com/kgoba/ft8_lib/tree/master/test/wav))
+   or a signal made with `emu/ft8gen.py`:
+
+```bash
+python emu/ft8gen.py "CQ UB3BIJ KO85" ft8.wav --hz 1000 --slots 2
+```
+
+A complete run (Python, using `run.main`):
+
+```python
+import sys; sys.path.insert(0, "emu"); import run
+say = lambda s: ["0|sysbus.usart4 WriteChar %d" % ord(c) for c in s + "\r"]
+T0 = 1765800000000                                     # a multiple of 15000 ms
+then = ["3|"] + say("time %d" % T0) + ["15|adc1 Stream @F:/path/ft8.wav", "17|shot", "16|shot"]
+run.main(["work/pocketfox-rt950pro-0.9.5/mcu.bin", "--name", "ft8", "--seconds", "0.1"]
+         + sum([["--then", t] for t in then], []))
+```
+
+Decodes appear on screen and as `D` lines in `emu/out/ft8/usart4.txt`:
+
+```
+D 12:00:30  -3 +1.0 1290 CQ R7IW LN35
+S 12:00:30 dec 4 cand 27 ms 329 ...
+```
+
+## Debugging
+
+- **What the firmware touched that no model answers:** `emu/out/<name>/renode.log`, "Unhandled read/write" lines.
+- **Every access to one device:** `--extra "sysbus LogPeripheralAccess sysbus.dma1 true"`.
+- **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`.
+- **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
+  in that rectangle; look the PC up in your firmware's map file.
+- **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,
+  `target remote :3333`. Renode's GDB stub supports breakpoints, watchpoints and stepping.
+- **Where it is now:** `state.txt` has the final PC and SP; Renode's `cpu PC`, `cpu GetRegister 14` work in `--then`.
+
+## Regression
+
+```bash
+python emu/regress.py --save          # make references from this version (once, with your firmware files)
+python emu/regress.py                 # later: every case must give the identical screen
+```
+
+Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu/regress.py`; cases whose
+`work/<dir>/mcu.bin` is missing are skipped.
+
+## Speed
+
+Virtual time is not wall time. On a 2020s desktop: stock firmware ≈ 13 s of wall time per virtual second; Hiram ≈
+18 s; PocketFox decoding FT8 at 240 MHz ≈ 6–7 s. What helps: the fast paths (on by default), shorter `--seconds`,
+fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skips its wizard).
+
+## Monitor command reference
+
+| Device | Commands |
+|---|---|
+| `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
+| `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
+| `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` |
+| `si` (SI4732) | `Status` · `Trace true` · `Rssi n` · `Snr n` |
+| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
+| `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
+| `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
+| `dma1`, `dma2` | `Status` · `Transfers` |
+| `timer3`, `timer8` | `Lazy` · `Frequency` |
+| `flashCtrl` | `Erases` |
+| `dwt` | `Step n` · `Reads` |
+| `spi2.spiFlash` | `Stats` |
+| `sysbus.usartN` | `WriteChar n` |
+| Renode itself | `cpu PC` · `cpu GetRegister n` · `machine StartGdbServer 3333` · `sysbus ReadDoubleWord addr` · `logLevel` · see [Renode docs](https://renode.readthedocs.io) |
