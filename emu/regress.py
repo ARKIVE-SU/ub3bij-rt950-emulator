@@ -32,7 +32,26 @@ CASES = {
     "rad950":    ("rad950-ferrite-0.9.8-1e26f14-tx-FROM-SOURCE-unsigned", 5, []),
     "nicai950":  ("nicai950", 5, []),
     "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
+    "pocketfox-ssb": ("pocketfox-ssb", 5, []),   # with a dummy SSB patch: FT8 screen instead of "no SSB patch"
 }
+
+# cases whose image is made from another one: dir -> (source dir, tools/ script)
+MADE = {"pocketfox-ssb": ("pocketfox-rt950pro-0.9.5", "make_dummy_ssbpatch.py")}
+
+
+def prepare(d):
+    if d not in MADE:
+        return
+    src, tool = MADE[d]
+    out = os.path.join(ROOT, "work", d, "mcu.bin")
+    image = os.path.join(ROOT, "work", src, "mcu.bin")
+    if os.path.exists(out) or not os.path.exists(image):
+        return
+    import subprocess
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", tool), image, out], check=True, capture_output=True)
+    spi = os.path.join(ROOT, "work", src, "spi.img")
+    if os.path.exists(spi):
+        shutil.copyfile(spi, os.path.join(ROOT, "work", d, "spi.img"))
 
 
 def png_equal(a, b):
@@ -46,6 +65,7 @@ def png_equal(a, b):
 
 def run_case(name, refdir, save):
     d, secs, then = CASES[name]
+    prepare(d)
     image = os.path.join(ROOT, "work", d, "mcu.bin")
     if not os.path.exists(image):
         return name, None, "skipped (no %s)" % os.path.relpath(image, ROOT)

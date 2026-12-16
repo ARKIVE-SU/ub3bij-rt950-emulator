@@ -13,7 +13,7 @@ This is a work in progress, published early so others can use it and help. Order
 ## Later
 
 - UART-attached devices: Bluetooth module, GPS (NMEA from a file).
-- SI4732 SSB patch download and RDS.
+- SI4732 RDS data. (SSB patch download: done, 16.12.2026.)
 - Programming-cable protocol on UART4, so CPS / CHIRP-style tools can talk to the emulated radio.
 - Bootloader update path (flash a `.btf` through the emulated stock bootloader).
 - A Linux / macOS one-command setup and a container image.

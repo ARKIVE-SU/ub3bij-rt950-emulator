@@ -77,6 +77,14 @@ The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM reg
 | REG_67 | RSSI, dBm = value / 2 − 160 | from the air |
 | REG_65 | Noise | falls as the signal rises |
 | REG_63 | Glitch count | 0 on a carrier, 40 on noise |
-| REG_0C bit 1 | Squelch open | level vs the REG_78 threshold |
-| REG_78 | Squelch thresholds (open in bits 15:8) | read |
+| REG_0C | bit 0 interrupt pending, bit 1 squelch open, bit 10 CTCSS found | from the air |
+| REG_78, REG_4D/4E/4F | Squelch open / close thresholds: RSSI, noise, glitch | read; squelch has hysteresis |
+| REG_3F / REG_02 | Interrupt enables / flags (squelch found 3, lost 2, CTCSS found 7, lost 6); writing REG_02 clears | events |
+| REG_07 | CTCSS tone (CTC1 = Hz × 20.64888) | compared with the carrier's tone |
+| REG_68 | CTCSS scan result | the carrier's tone |
+| REG_32 bit 0, REG_0D/0E | Frequency scan on / strongest carrier found (10 Hz) | from the air |
+| REG_00 write bit 15 | Soft reset | power-on values (BK4819 V3 register list) |
 | others | — | plain storage |
+
+Register meanings follow Beken's BK4819 V3 register list (the BK4829 is the same family); the firmwares' own writes
+(interrupt enables 0x07FE, squelch thresholds, CTCSS words) match it.

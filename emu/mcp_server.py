@@ -192,10 +192,10 @@ def radio() -> str:
 
 
 @mcp.tool()
-def signal(mhz: float, dbm: float = -73.0) -> str:
-    """Put a carrier on the air at mhz with level dbm (-73 = S9, -121 = S1). Both receivers hear it when tuned
-    within 12.5 kHz. The firmware reacts after run_for."""
-    S.need().do("bk0 Signal %d %s" % (round(mhz * 1e6), dbm))
+def signal(mhz: float, dbm: float = -73.0, ctcss_hz: float = 0.0) -> str:
+    """Put a carrier on the air at mhz with level dbm (-73 = S9, -121 = S1), optionally with a CTCSS tone (Hz).
+    Both receivers hear it when tuned within 12.5 kHz. The firmware reacts after run_for."""
+    S.need().do("bk0 SignalTone %d %s %s" % (round(mhz * 1e6), dbm, ctcss_hz))
     return S.mon.do("bk0 Air").strip()
 
 

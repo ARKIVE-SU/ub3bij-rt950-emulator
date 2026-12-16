@@ -5,6 +5,10 @@
 // Ferrite's mock (drivers/si4732/tests/receiver.rs, PolyForm NC, facts).
 // GPIO inputs: 0 = SDA line, 1 = SCL, 2 = RST#. Output Sda -> gpioPortB@7 (low = slave pulls the line down).
 // The chip is always ready (CTS); tunes and seeks complete at once (STC). RDS FIFO empty.
+// SSB patch (AN332): POWER_UP with ARG1 bit 5 (PATCH) leaves the chip waiting for patch records, 8 bytes each:
+// 0x15 starts a block, 0x16 continues it, CTS after each. The model counts records and bytes; the patch content
+// is not run. After the first other command the chip counts as patched; GET_REV RESP4/5 then report a patch ID
+// (here: the 16-bit sum of the patch bytes, our choice). A record outside patch mode answers with ERR (bit 6).
 // Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20
 using System;
 using System.Collections.Generic;
@@ -31,20 +35,28 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public int Rssi { get; set; } = 25;
         public int Snr { get; set; } = 10;
         public int Commands { get; private set; }
+        public int PatchRecords { get; private set; }
+        public int PatchBytes { get; private set; }
+        public bool Patched { get; private set; }
 
         public void Reset()
         {
             sda = true; scl = true; phase = Phase.Idle; slaveLow = false;
             powered = false; func = -1; freq = 0; stc = false; reply = new byte[] { 0x80 };
+            ClearPatch();
         }
+
+        private void ClearPatch() { patchMode = false; Patched = false; PatchRecords = 0; PatchBytes = 0; patchSum = 0; }
 
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }
 
         public string Status()
         {
-            return string.Format("reset {0}, powered {1}, mode {2}, freq {3}, props {4}, commands {5}",
-                inReset, powered, func == 0 ? "FM" : func == 1 ? "AM" : func < 0 ? "-" : func.ToString(), freq, props.Count, Commands);
+            var mode = func == 0 ? "FM" : func == 1 ? (Patched && props.ContainsKey(0x0101) ? "SSB" : "AM") : func < 0 ? "-" : func.ToString();
+            return string.Format("reset {0}, powered {1}, mode {2}, freq {3}, props {4}, commands {5}, patch {6}",
+                inReset, powered, mode, freq, props.Count, Commands,
+                patchMode || Patched ? string.Format("{0} ({1} records, {2} bytes, id 0x{3:X4})", Patched ? "loaded" : "loading", PatchRecords, PatchBytes, patchSum) : "none");
         }
 
         public void OnGPIO(int number, bool value)
@@ -66,7 +78,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             case 2:
                 if(Trace) { this.Log(LogLevel.Info, "SI4732 RST# {0}", value); }
-                if(!value && !inReset) { inReset = true; powered = false; func = -1; phase = Phase.Idle; Drive(true); }
+                if(!value && !inReset) { inReset = true; powered = false; func = -1; phase = Phase.Idle; ClearPatch(); Drive(true); }
                 else if(value) { inReset = false; }
                 break;
             }
@@ -166,15 +178,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private void Execute(byte[] c)
         {
             byte s = 0x80;
+            if(c[0] == 0x15 || c[0] == 0x16) { PatchRecord(c); return; }
+            if(patchMode && PatchRecords > 0) { patchMode = false; Patched = true;
+                if(Trace) { this.Log(LogLevel.Info, "SI4732 patch loaded: {0} records, {1} bytes, id 0x{2:X4}", PatchRecords, PatchBytes, patchSum); } }
             switch(c[0])
             {
             case 0x01: // POWER_UP
                 powered = true; func = Arg(c, 1) & 0x0F; stc = false; props.Clear();
+                ClearPatch(); patchMode = (Arg(c, 1) & 0x20) != 0;
                 reply = new byte[] { s };
                 break;
-            case 0x10: // GET_REV: part 32 (Si4732), fw 6.0, patch 0, comp 3.0, chip rev C (as Ferrite's mock)
-                reply = new byte[] { s, 32, (byte)'6', (byte)'0', 0x00, 0x00, (byte)'3', (byte)'0', (byte)'C' };
+            case 0x10: // GET_REV: part 32 (Si4732), fw 6.0, patch ID, comp 3.0, chip rev C (as Ferrite's mock)
+            {
+                var id = Patched ? patchSum : 0;
+                reply = new byte[] { s, 32, (byte)'6', (byte)'0', (byte)(id >> 8), (byte)id, (byte)'3', (byte)'0', (byte)'C' };
                 break;
+            }
             case 0x11: // POWER_DOWN
                 powered = false; func = -1;
                 reply = new byte[] { s };
@@ -221,6 +240,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(Trace) { this.Log(LogLevel.Info, "SI4732 cmd {0} -> {1}", BitConverter.ToString(c), BitConverter.ToString(reply)); }
         }
 
+        // 0x15 PATCH_ARGS / 0x16 PATCH_DATA: one 8-byte record of the patch download
+        private void PatchRecord(byte[] c)
+        {
+            if(!patchMode || c.Length != 8)
+            {
+                reply = new byte[] { 0xC0 };   // CTS | ERR
+                this.Log(LogLevel.Warning, "SI4732 patch record 0x{0:X2} ({1} bytes) outside patch mode", c[0], c.Length);
+                return;
+            }
+            if(PatchRecords == 0 && c[0] != 0x15) { this.Log(LogLevel.Warning, "SI4732 patch starts with 0x{0:X2}, not 0x15", c[0]); }
+            PatchRecords++; PatchBytes += c.Length;
+            foreach(var b in c) { patchSum = (ushort)(patchSum + b); }
+            reply = new byte[] { 0x80 };
+            if(Trace && PatchRecords <= 2) { this.Log(LogLevel.Info, "SI4732 patch record {0}: {1}", PatchRecords, BitConverter.ToString(c)); }
+        }
+
         private static int Arg(byte[] c, int i) { return i < c.Length ? c[i] : 0; }
 
         private void Drive(bool level)
@@ -243,7 +278,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly Dictionary<int, ushort> props = new Dictionary<int, ushort>();
         private IGPIOReceiver port;
         private Phase phase;
-        private bool sda, scl, slaveLow, addrPhase, reading, masterAck, powered, stc, inReset = true;
+        private bool sda, scl, slaveLow, addrPhase, reading, masterAck, powered, stc, patchMode, inReset = true;
+        private ushort patchSum;
         private int bits, shift, sent, readIdx, func, freq;
         private byte cur;
         private byte[] reply;

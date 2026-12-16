@@ -61,7 +61,7 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 | Firmware | State in the emulator |
 |---|---|
 | **Hiram** (RAD950-Mode, TX build) | Setup wizard → main screen with three VFOs; keys and side keys; the **S-meter rises** for a carrier put "on the air"; **PTT transmits** (region US) and the transmit audio is captured; menus; key beeps recorded as WAV. |
-| **PocketFox 0.9.5** (FT8) | Boots at 240 MHz with 224 KB RAM; **decodes real FT8 recordings** (4 of the 5 stations in an ft8_lib test file; it misses the −16 dB one); clock set through its console. Shows "no SSB patch" (the SI4732 patch is not emulated). |
+| **PocketFox 0.9.5** (FT8) | Boots at 240 MHz with 224 KB RAM; **decodes real FT8 recordings** (4 of the 5 stations in an ft8_lib test file; it misses the −16 dB one); clock set through its console. Shows "no SSB patch" as shipped (the patch is not ours to give); with a dummy patch bundle (`tools/make_dummy_ssbpatch.py`) it loads the patch into the emulated SI4732 and opens its FT8 screen on 10 m. |
 | **Ferrite 0.9.14** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
@@ -71,7 +71,8 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
 flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
 SPI flash, display, key matrix, side keys and PTT, two BK4829 (register file, RSSI, noise, squelch, transmit state,
-a shared "air" with the carriers you place), SI4732 (command set, always ready), watchdog.
+squelch with hysteresis, interrupts, CTCSS detection, frequency scan; a shared "air" with the carriers you place),
+SI4732 (command set, SSB patch download, always ready), watchdog.
 
 ## Quick start
 
@@ -111,7 +112,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
-- **Missing:** the Bluetooth module, GPS, USB, the SI4732 SSB patch, real RDS, battery charging, the stock
+- **Missing:** the Bluetooth module, GPS, USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
   bootloader's update mode (the bootloader itself can be loaded with `--boot`).
 - **Stock resources:** the stock firmware's fonts and icons are in the radio's SPI flash. They are Radtel's and are
   not distributed here; read them from your own radio (for example with a read-only flash backup tool).

@@ -54,7 +54,7 @@ Be honest with your user about these; do not claim a change "works on the radio"
   peripherals complete at once (SPI transfers, ADC conversions, flash erase). Code that depends on real durations,
   race windows or interrupt latency is not tested by this.
 - **Analog and power.** No battery discharge, no supply sag on transmit, no thermal behaviour, no charging circuit.
-- **Missing devices.** Bluetooth module, GPS, USB, SI4732 SSB patch download, RDS data. Code paths for these run
+- **Missing devices.** Bluetooth module, GPS, USB, RDS data. The SI4732 takes an SSB patch download but does not run it. Code paths for these run
   against nothing (or against a minimal "always ready" stub for the SI4732).
 - **The stock firmware's resources.** Without a dump from a real radio, stock fonts/icons are absent.
 - **Speed.** Roughly 5–20× slower than real time. Plan scenarios in virtual seconds and keep them short.

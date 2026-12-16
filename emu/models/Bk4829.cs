@@ -5,16 +5,25 @@
 // Read: the chip drives data bit 15 right after the 8th rising edge and the next bit after each falling edge
 // (Ferrite drivers/bk4829/src/wire.rs, "BeforeFall" alignment).
 // GPIO inputs: 0 = CS#, 1 = SCK, 2 = SDA (MCU -> chip). Output Sda -> gpioPortE@11.
-// REG_00 reads 0x4829 (chip ID); all other registers are a plain 128 x 16-bit file for now.
+// REG_00 reads 0x4829 (chip ID); writing REG_00 with bit 15 set is a soft reset to the power-on values.
 //
-// Our own model. BK4829 framing and register meanings: facts from the Ferrite driver (drivers/bk4829).
+// Our own model. BK4829 framing: facts from the Ferrite driver (drivers/bk4829). Register meanings: the
+// BK4819 V3 register list (Beken, 2020-12-18; the BK4829 is the same family; facts, not copied text).
 // Monitor: bk0 Peek 0x30 / bk0 Poke 0x02 0x0123 / bk0 Trace true / bk0 Stats
-// The air (shared by both chips): bk0 Signal 146520000 -80  (a carrier, Hz and dBm) / bk0 Clear / bk0 Air
-// What the receiver reads (register meanings from Ferrite drivers/bk4829/src/lib.rs, facts):
-//   REG_67 RSSI, half dB: dBm = value / 2 - 160. The strongest carrier within 12.5 kHz of the tuned frequency
+// The air (shared by both chips): bk0 Signal 146520000 -80  (a carrier, Hz and dBm)
+//   bk0 SignalTone 146520000 -80 88.5  (the same with a CTCSS tone, Hz) / bk0 Clear / bk0 Air
+// What the receiver reads:
+//   REG_67 RSSI <8:0>, half dB: dBm = value / 2 - 160. The strongest carrier within 12.5 kHz of the tuned frequency
 //     (REG_39:REG_38, 10 Hz steps), less 30 dB from 6.25 kHz off; else the noise floor, -128 dBm.
-//   REG_65 noise (dB, bits 6:0) falls as the carrier rises; REG_63 glitches 0 on a carrier, 40 on noise.
-//   REG_0C bit 1 squelch open: a carrier at or above REG_78's open threshold (bits 15:8, same scale as REG_67).
+//   REG_65 ex-noise <6:0> (dB) falls as the carrier rises; REG_63 glitch <7:0>: 0 on a carrier, 40 on noise.
+//   Squelch (REG_0C<1>, 1 = link) with hysteresis. Opens when RSSI >= REG_78<15:8>, noise <= REG_4F<6:0> and
+//     glitch <= REG_4E<7:0>; closes when RSSI < REG_78<7:0>, noise > REG_4F<14:8> or glitch > the larger glitch
+//     threshold (REG_4D<7:0> / REG_4E<7:0>).
+//   Interrupts: an event sets its REG_02 flag when its REG_3F enable is set; REG_0C<0> = any flag pending; writing
+//     REG_02 clears them. Events: squelch found <3> / lost <2>, CTCSS found <7> / lost <6>.
+//   CTCSS: REG_07 (mode <13> = 0) holds CTC1 = Hz * 20.64888 (26 MHz crystal, REG_3C<7:6>); REG_0C<10> when the
+//     open carrier's tone is within 1% of it. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
+//   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -44,7 +53,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void Reset()
         {
             cs = true; sck = false; sda = false; phase = Phase.Done; count = 0; word = 0;
+            PowerOn();
+        }
+
+        // Power-on register values from the BK4819 V3 register list (fields assembled into whole registers).
+        private static readonly ushort[,] Defaults = {
+            {0x10, 0x0038}, {0x11, 0x025A}, {0x12, 0x037B}, {0x13, 0x03DE}, {0x14, 0x0000}, {0x19, 0x8000},
+            {0x1A, 0x5800}, {0x1F, 0x0008}, {0x24, 0x001E}, {0x28, 0x6B38}, {0x29, 0xAB40}, {0x2E, 0x0200},
+            {0x33, 0xFF00}, {0x36, 0x003F}, {0x37, 0x1F00}, {0x38, 0x3A98}, {0x39, 0x0271}, {0x3B, 0x5880},
+            {0x3C, 0x4F80}, {0x3D, 0x2AAB}, {0x3E, 0x8E6A}, {0x40, 0x14D0}, {0x43, 0x4040}, {0x44, 0x9009},
+            {0x45, 0x31A9}, {0x46, 0x0050}, {0x47, 0x2100}, {0x48, 0x03CF}, {0x4D, 0x0020}, {0x4E, 0x2E08},
+            {0x4F, 0x2F2E}, {0x52, 0x028F}, {0x54, 0x9009}, {0x55, 0x31A9}, {0x5A, 0x85CF}, {0x5B, 0xAB45},
+            {0x5C, 0x0040}, {0x5D, 0x0F00}, {0x5E, 0x0204}, {0x71, 0x8517}, {0x72, 0x2854}, {0x74, 0xF50B},
+            {0x75, 0xF50B}, {0x78, 0x4846}, {0x79, 0x4040}, {0x7A, 0x8000}, {0x7D, 0x0010}, {0x7E, 0x302E},
+        };
+
+        private void PowerOn()
+        {
             Array.Clear(regs, 0, regs.Length);
+            for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
+            squelchOpen = false; toneFound = false;
         }
 
         public uint ReadDoubleWord(long offset) { return 0; }
@@ -99,7 +127,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 word = (word << 1) | (sda ? 1u : 0u);
                 if(++count < 16) { return; }
-                if(reg != 0) { regs[reg] = (ushort)word; }   // REG_00 is the read-only chip ID
+                if(reg == 0) { if((word & 0x8000) != 0) { PowerOn(); } }   // REG_00: ID on read, soft reset bit 15
+                else if(reg == 0x02) { regs[0x02] = 0; }                    // writing REG_02 clears the interrupts
+                else { regs[reg] = (ushort)word; }
                 Writes++;
                 phase = Phase.Done;
                 if(Trace) { this.Log(LogLevel.Info, "BK write 0x{0:X2} = 0x{1:X4}", reg, word & 0xFFFF); }
@@ -119,16 +149,67 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
             case 0x00: return 0x4829;
             case 0x67: return (ushort)Math.Max(0, Math.Min(0x1FF, (int)Math.Round((Level() + 160) * 2)));
-            case 0x65: { var d = Level(); return (ushort)(d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor))); }
-            case 0x63: return (ushort)(Level() > NoiseFloor + 6 ? 0 : 40);
+            case 0x65: return (ushort)Noise();
+            case 0x63: return (ushort)Glitch();
+            case 0x02: Update(); return regs[0x02];
             case 0x0C:
             {
-                var raw = (int)Math.Round((Level() + 160) * 2);
-                var open = Level() > NoiseFloor + 6 && raw >= (regs[0x78] >> 8);
-                return (ushort)((regs[0x0C] & ~2) | (open ? 2 : 0));
+                Update();
+                var v = 0;
+                if(regs[0x02] != 0) { v |= 1; }
+                if(squelchOpen) { v |= 2; }
+                if(toneFound) { v |= 1 << 10; }
+                return (ushort)v;
+            }
+            case 0x68:
+            {
+                var t = Tone();
+                return (ushort)(t > 0 ? ((int)Math.Round(t * ToneFactor()) & 0x1FFF) : 0x8000);
+            }
+            case 0x0D: case 0x0E:
+            {
+                if((regs[0x32] & 1) == 0) { return regs[r]; }
+                var hz = Strongest();
+                if(hz < 0) { return (ushort)(r == 0x0D ? 0x8000 : 0); }
+                var w = hz / 10;
+                return (ushort)(r == 0x0D ? ((w >> 16) & 0x7FF) : (w & 0xFFFF));
             }
             default: return regs[r];
             }
+        }
+
+        // ---- receiver state: squelch with hysteresis, CTCSS, interrupts ----
+        private bool squelchOpen, toneFound;
+
+        private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
+        private int Noise() { var d = Level(); return d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor)); }
+        private int Glitch() { return Level() > NoiseFloor + 6 ? 0 : 40; }
+        private double ToneFactor() { var m = (regs[0x3C] >> 6) & 3; return (m == 1 || m == 3) ? 20.97152 : 20.64888; }
+
+        private void Update()
+        {
+            int rssi = Rssi(), noise = Noise(), glitch = Glitch();
+            var gOpen = regs[0x4E] & 0xFF;
+            var gClose = Math.Max(regs[0x4D] & 0xFF, gOpen);
+            bool open;
+            if(!squelchOpen) { open = rssi >= (regs[0x78] >> 8) && noise <= (regs[0x4F] & 0x7F) && glitch <= gOpen; }
+            else { open = !(rssi < (regs[0x78] & 0xFF) || noise > ((regs[0x4F] >> 8) & 0x7F) || glitch > gClose); }
+            if(open != squelchOpen) { squelchOpen = open; Raise(open ? 3 : 2); }
+
+            var found = false;
+            if(open && (regs[0x07] & 0x2000) == 0)
+            {
+                var want = (regs[0x07] & 0x1FFF) / ToneFactor();
+                var t = Tone();
+                found = want > 0 && t > 0 && Math.Abs(t - want) <= want * 0.01;
+            }
+            if(found != toneFound) { toneFound = found; Raise(found ? 7 : 6); }
+        }
+
+        private void Raise(int bit)
+        {
+            if((regs[0x3F] & (1 << bit)) != 0) { regs[0x02] |= (ushort)(1 << bit); }
+            if(Trace) { this.Log(LogLevel.Info, "BK event {0}", bit == 3 ? "squelch found" : bit == 2 ? "squelch lost" : bit == 7 ? "CTCSS found" : "CTCSS lost"); }
         }
 
         // ---- transmit: REG_30 bit 1 (the transmit chain; receive is 0xBFF1, bit 1 clear) ----
@@ -143,33 +224,57 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- the air ----
         private const double NoiseFloor = -128;
-        private static readonly System.Collections.Generic.Dictionary<long, double> air = new System.Collections.Generic.Dictionary<long, double>();
+        // A carrier on the air: level (dBm) and an optional CTCSS tone (Hz, 0 = none).
+        private struct Carrier { public double Dbm; public double Tone; }
+        private static readonly System.Collections.Generic.Dictionary<long, Carrier> air = new System.Collections.Generic.Dictionary<long, Carrier>();
         public long TunedHz => (((long)regs[0x39] << 16) | regs[0x38]) * 10;
-        public void Signal(long hz, double dbm) { lock(air) { air[hz] = dbm; } }
+        public void Signal(long hz, double dbm) { SignalTone(hz, dbm, 0); }
+        public void SignalTone(long hz, double dbm, double toneHz) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz }; } }
         public void Remove(long hz) { lock(air) { air.Remove(hz); } }
         public void Clear() { lock(air) { air.Clear(); } }
         public string Air()
         {
             var sb = new System.Text.StringBuilder();
-            lock(air) { foreach(var kv in air) { sb.AppendFormat("{0} Hz {1} dBm; ", kv.Key, kv.Value); } }
-            sb.AppendFormat("tuned {0} Hz, level {1} dBm", TunedHz, Level());
+            lock(air)
+            {
+                foreach(var kv in air)
+                {
+                    sb.AppendFormat("{0} Hz {1} dBm{2}; ", kv.Key, kv.Value.Dbm, kv.Value.Tone > 0 ? " tone " + kv.Value.Tone + " Hz" : "");
+                }
+            }
+            sb.AppendFormat("tuned {0} Hz, level {1} dBm, squelch {2}", TunedHz, Level(), squelchOpen ? "open" : "closed");
             return sb.ToString();
         }
-        public double Level()
+        public double Level() { double tone; return Receive(out tone); }
+
+        // The tone of the carrier the receiver hears (0 if none or no carrier).
+        private double Tone() { double tone; Receive(out tone); return tone; }
+
+        private double Receive(out double tone)
         {
             var f = TunedHz;
             var best = NoiseFloor;
+            tone = 0;
             lock(air)
             {
                 foreach(var kv in air)
                 {
                     var off = Math.Abs(kv.Key - f);
                     if(off > 12500) { continue; }
-                    var d = kv.Value - (off > 6250 ? 30 : 0);
-                    if(d > best) { best = d; }
+                    var d = kv.Value.Dbm - (off > 6250 ? 30 : 0);
+                    if(d > best) { best = d; tone = kv.Value.Tone; }
                 }
             }
             return best;
+        }
+
+        // The strongest carrier anywhere on the air, for the frequency scan (-1 if the air is empty).
+        private long Strongest()
+        {
+            long hz = -1;
+            var best = double.MinValue;
+            lock(air) { foreach(var kv in air) { if(kv.Value.Dbm > best) { best = kv.Value.Dbm; hz = kv.Key; } } }
+            return hz;
         }
 
         private void DriveSda(bool level)

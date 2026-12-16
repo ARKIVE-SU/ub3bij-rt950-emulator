@@ -29,8 +29,9 @@ publication and are not in this repository's history.
 | `emu/models/Rt950Lcd.cs` | ST7789V datasheet | Wiring: Ferrite `board.rs` |
 | `emu/models/Rt950Keypad.cs` | — | Matrix layout: Ferrite `crates/ferrite-core/src/keys.rs` (facts) |
 | `emu/models/Rt950Board.cs` | — | Pin roles: Ferrite `board.rs`, JKI757's pinout |
-| `emu/models/Bk4829.cs` | Our own state machine | 3-wire protocol and register meanings: Ferrite `drivers/bk4829/src/wire.rs`|
-| `emu/models/Si4732.cs` | Skyworks AN332 | Response values as in Ferrite's SI4732 test mock (facts) |
+| `emu/models/Bk4829.cs` | Our own state machine; Beken BK4819 V3 register list (power-on values, squelch, interrupts, CTCSS, scan) | 3-wire protocol: Ferrite `drivers/bk4829/src/wire.rs` |
+| `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records) | Response values as in Ferrite's SI4732 test mock (facts) |
+| `tools/make_dummy_ssbpatch.py` | — | Bundle layout PFXSSB01: PocketFox `src/drivers/ssbpatch.c` (facts); contains no Silicon Labs code |
 | `emu/models/W25qFlash.cs` | Winbond W25Q128JV datasheet | — |
 | `tools/fwunpack.py` | — | BTF container format: Ferrite `tools/btf.py`, nicsure's 950Crypt / Hex2BTF950 (facts) |
 | `tools/make_calibration.py` | — | Calibration sector layout: Ferrite `crates/ferrite-core/src/txcal.rs` (facts) |

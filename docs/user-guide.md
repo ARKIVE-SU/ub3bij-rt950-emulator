@@ -90,6 +90,7 @@ else a −128 dBm noise floor. From that it answers RSSI (REG_67), noise (REG_65
 
 ```
 bk0 Signal 146520000 -73       carrier at 146.520 MHz, -73 dBm (S9)
+bk0 SignalTone 146520000 -73 88.5   the same with a CTCSS tone of 88.5 Hz
 bk0 Remove 146520000
 bk0 Clear                      empty air
 bk0 Air                        list carriers
@@ -212,8 +213,8 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
 | `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` |
-| `si` (SI4732) | `Status` · `Trace true` · `Rssi n` · `Snr n` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` |
+| `si` (SI4732) | `Status` (also shows the SSB patch: records, bytes, id) · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |

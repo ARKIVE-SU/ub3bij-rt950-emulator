@@ -14,7 +14,7 @@ source.
 | SI4732 programming guide AN332 (Skyworks) | [PDF](https://www.skyworksinc.com/-/media/skyworks/sL/documents/public/application-notes/aN332.pdf) |
 | W25Q128JV datasheet (Winbond) | [winbond.com](https://www.winbond.com/hq/product/code-storage-flash-memory/serial-nor-flash/) |
 | ST7789V datasheet (Sitronix) | widely mirrored; search "ST7789V datasheet" |
-| BK4829 | no public datasheet; register meanings come from open firmware (below) and the BK4819 work of the UV-K5 community |
+| BK4829 | no public datasheet. Its sibling BK4819 has public Beken documents (datasheet, V3 register list, application note), mirrored in [amnemonic/Quansheng_UV-K5_Firmware/hardware](https://github.com/amnemonic/Quansheng_UV-K5_Firmware/tree/main/hardware); the model follows the register list |
 
 ## The radio and its firmware
 
