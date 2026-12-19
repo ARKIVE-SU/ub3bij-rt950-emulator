@@ -15,6 +15,7 @@ Verifies:
   8. Clean-room portable bundle builder (make_bundle.py) contents & exclusion check.
   9. Declarative scenario JSON validation (emu/scenario.py --validate-only).
  10. KISS TNC framing and AX.25 UI codec round-trip (tools/kiss_probe.py).
+ 11. BTF firmware packer round-trip (tools/fwpack.py <-> tools/fwunpack.py).
 """
 import glob
 import os
@@ -168,6 +169,23 @@ def main():
     assert ax_dec and ax_dec["tnc2"] == "UB3BIJ-7>APZ950,WIDE1-1,WIDE2-1:!5545.00N/03737.00E>KISS test", (
         "AX.25 decode mismatch: %r" % (ax_dec,))
     print("OK  kiss_probe.py KISS escaping (256 bytes, multi-frame) & AX.25 UI round-trip")
+
+    # 11. BTF packer round-trip
+    import struct
+    import fwpack  # noqa: E402
+    import fwunpack  # noqa: E402
+    synth = bytearray(4096)
+    struct.pack_into("<II", synth, 0, 0x20018000, 0x08003401)
+    for off in range(0x400, 4096):
+        synth[off] = off & 0xFF
+    synth_bytes = bytes(synth)
+    expected = synth_bytes[:0x3E0] + b"RT-950      " + synth_bytes[0x3EC:]
+    for key in (b"\x00" * 16, bytes(range(16)), bytes.fromhex("A55A01FE123456789ABCDEF000FF55AA")):
+        btf = fwpack.image_to_btf(synth_bytes, key=key, stamp_tag=True)
+        unpacked, got_key = fwunpack.btf_to_image(btf)
+        assert got_key == key and unpacked == expected, "BTF round-trip failed for key %s" % key.hex()
+        assert fwunpack.describe(unpacked)["problems"] == [], "BTF header check failed"
+    print("OK  fwpack.py <-> fwunpack.py round-trip (3 keys x 4096 bytes)")
 
     print("ALL SMOKE CHECKS PASSED")
 

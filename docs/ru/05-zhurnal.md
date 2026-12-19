@@ -239,3 +239,14 @@
 - **`emu/mcp_server.py`:** добавлены `adc_tone`, `adc_tone_stop`, `accessory`, `audio_route`.
 - Все 21 Python-файл прошёл `check_smoke.py` (`make_bundle.py`: 81 чистый файл), живой тест `stage11-live` пройден,
   регрессия **8/8** попиксельно совпала.
+
+### Этап 12 — упаковщик `.btf`, детектор «железных граблей» и LED/подсветка в Web UI
+
+- **`tools/fwpack.py`:** чистый (0BSD, stdlib Python) упаковщик сырых `.bin` (`0x08003000`) обратно в `.btf`
+  (пара к `fwunpack.py`, с `--stamp-tag`, `--key` и проверкой round-trip).
+- **`tools/hw_lint.py`:** статический + живой анализатор безопасности перед прошивкой реальной рации (заголовок,
+  `SP`/reset, удержание питания `PA11`, вывод на экран, регистры PA/LDO/XTAL `BK4829`, необработанные адреса).
+  Проверен на Hiram: **`0 FAIL, 1 WARN`**.
+- **`Rt950Board.cs` + `emu/webui.py` + `emu/mcp_server.py`:** `board Indicators` (`RED`, `GREEN`, ШИМ подсветки
+  `BL%`/`KEYBL%`), светодиоды TX/RX и индикатор яркости в браузере (Hiram: `BL=35% / KEYBL=36%`, PocketFox: `GREEN=1 BL=100%`).
+- Все 23 Python-файла прошли `check_smoke.py` (`make_bundle.py`: 83 чистых файла), регрессия **8/8** попиксельно совпала.

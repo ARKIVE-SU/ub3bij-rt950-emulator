@@ -113,6 +113,7 @@ class Emu:
         self.speed = 0.0
         self.radio = ""
         self.power = ""
+        self.indicators = ""
         self.lock = threading.Lock()
         self.uart4_external = uart4_external
         self.uart4_buf = bytearray()
@@ -214,6 +215,7 @@ class Emu:
             self.mon.do("lcd Screenshot @%s" % self.ppm)
             self.radio = self.mon.do("bk0 Radio").strip().strip('"')
             self.power = self.mon.do("board Power").strip().strip('"')
+            self.indicators = self.mon.do("board Indicators").strip().strip('"')
             try:
                 png = ppm_to_png(open(self.ppm, "rb").read())
                 with self.lock:
@@ -225,7 +227,12 @@ class Emu:
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>RT-950 Pro emulator</title><style>
 body{background:#1b1d21;color:#ddd;font:14px system-ui,sans-serif;display:flex;gap:28px;padding:20px}
 .radio{background:#2a2d33;border-radius:18px;padding:18px;box-shadow:0 6px 24px #0008}
-img{display:block;border:3px solid #111;border-radius:6px;image-rendering:pixelated;background:#000}
+.leds{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12px;color:#9aa}
+.ledgrp{display:flex;align-items:center;gap:12px}.ledrow{display:flex;align-items:center;gap:5px}
+.led{width:11px;height:11px;border-radius:50%;background:#3a3d42;box-shadow:inset 0 1px 2px #0008;display:inline-block}
+.led.r.on{background:#ff3b30;box-shadow:0 0 8px #ff3b30,0 0 14px #ff3b3088}
+.led.g.on{background:#34c759;box-shadow:0 0 8px #34c759,0 0 14px #34c75988}
+img{display:block;border:3px solid #111;border-radius:6px;image-rendering:pixelated;background:#000;transition:opacity .2s}
 .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
 button{background:#3a3e46;color:#eee;border:0;border-radius:8px;padding:12px 6px;font-size:15px;cursor:pointer;user-select:none}
 button:active,button.on{background:#6a8cff;color:#fff}
@@ -234,7 +241,9 @@ button:active,button.on{background:#6a8cff;color:#fff}
 .info{max-width:420px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
 #u4log{max-height:140px;overflow:auto;background:#111;color:#9ee6a0;padding:8px;border-radius:6px;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;margin:6px 0}
 details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}summary{cursor:pointer;font-weight:bold}
-</style></head><body><div class="radio"><img id="lcd" width="480" height="640">
+</style></head><body><div class="radio">
+<div class="leds"><div class="ledgrp"><span class="ledrow"><span class="led r" id="ledR"></span><span data-i18n="ledTx">TX</span></span><span class="ledrow"><span class="led g" id="ledG"></span><span data-i18n="ledRx">RX</span></span></div><span id="blPct">BL --%</span></div>
+<img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div>
 <div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
 <div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
@@ -309,7 +318,7 @@ const I18N={
   aoutH:"Transmit / beep audio",autoPlay:"Auto-play new sounds",
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
-  knobL:"↺ -1",knobR:"↻ +1",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
   airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",dcsLbl:"DCS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
@@ -318,7 +327,7 @@ const I18N={
   aoutH:"Звук передачи / писк",autoPlay:"Автовоспроизведение новых звуков",
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
-  knobL:"↺ -1",knobR:"↻ +1",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
 const _qp=new URLSearchParams(location.search).get('lang');
@@ -334,6 +343,11 @@ let last=-1,lastU4='',lastAudio='';async function tick(){try{const s=await (awai
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
  if(s.power)document.getElementById('pw').textContent=s.power;
+ if(s.indicators){const m=/RED=(\d) GREEN=(\d) BL=(\d+) KEYBL=(\d+)/.exec(s.indicators);
+  if(m){document.getElementById('ledR').classList.toggle('on',m[1]==='1');
+   document.getElementById('ledG').classList.toggle('on',m[2]==='1');
+   const bl=parseInt(m[3],10);document.getElementById('blPct').textContent=t.blLbl+' '+bl+'% / K '+m[4]+'%';
+   document.getElementById('lcd').style.opacity=(bl===0)?'0.55':'1'}}
  if(Array.isArray(s.audio_out)&&s.audio_out.length>0){const newest=s.audio_out[s.audio_out.length-1];
   if(newest!==lastAudio){lastAudio=newest;document.getElementById('acnt').textContent='('+newest+', '+s.audio_out.length+')';
    const ap=document.getElementById('aplay');ap.src='/audio-out/'+newest;if(document.getElementById('autoPlay').checked)ap.play().catch(()=>{})}}
@@ -392,7 +406,7 @@ def main():
             elif path_only == "/state":
                 self._send(200, "application/json",
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
-                                       "radio": emu.radio, "power": emu.power,
+                                       "radio": emu.radio, "power": emu.power, "indicators": emu.indicators,
                                        "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
             elif path_only == "/audio-out":
                 self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())

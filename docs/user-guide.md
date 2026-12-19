@@ -48,7 +48,7 @@ python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--host
 
 Open http://127.0.0.1:8950 (pass `--host 0.0.0.0` in Docker or on a LAN). The emulator runs in slices of `--slice`
 virtual seconds; between slices the panel applies your key presses and refreshes the screen. Shown: the screen, the
-keypad, side keys, PTT, rotary encoder buttons (`↺ -1` / `↻ +1`), a **TRANSMITTING** badge with the frequency while the
+keypad, side keys, PTT, rotary encoder buttons (`↺ -1` / `↻ +1`), **TX/RX LEDs and PWM backlight readout** (`RED`/`GREEN`, `BL%` / `K%`), a **TRANSMITTING** badge with the frequency while the
 firmware transmits, live power pin telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm,
 CTCSS Hz, DCS code), a **GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a live **Transmit / beep
 audio** player (`/audio-out/play_<n>.wav`, optional auto-play), a **live UART4 console** (with command input and clear),
@@ -105,6 +105,22 @@ to enter `UPDATE` mode, probes the bootloader (`0x0A`, `0x02`), and optionally w
 
 ```bash
 python tools/flash_btf.py --port 9950 --monitor 1350 --btf firmware.btf --quit
+```
+
+To pack your own raw application binary (`0x08003000`) into a `.btf` file (inverse of `fwunpack.py`, with header &
+round-trip verification):
+
+```bash
+python tools/fwpack.py build/mcu.bin build/firmware.btf [--stamp-tag] [--key 32_HEX_CHARS]
+```
+
+## Hardware safety linter (`tools/hw_lint.py`)
+
+Run static + live checks to catch real-radio pitfalls before flashing (header/SP/reset vector, CPU fault state,
+`PA11` `PWR_HOLD`, display activity, `BK4829` TX PA bias & LDO/XTAL bits, unhandled peripheral addresses):
+
+```bash
+python tools/hw_lint.py work/hiram-tx/mcu.bin --seconds 3 [--json]
 ```
 
 On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start-webui.bat` to unpack and open the Web UI in
@@ -300,7 +316,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 |---|---|
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
-| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Levels` · `Power` |
+| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
 | `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |

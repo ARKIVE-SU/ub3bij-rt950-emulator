@@ -81,9 +81,12 @@ Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ethe
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `adc1 Tone`/`Tone2` synthesizes live
 tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`
 frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
-`run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/make_bundle.py` builds a clean portable ZIP
-(`tools/make_bundle.py`, `Dockerfile`); `emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`);
-`webui.py` has a RU/EN toggle, `--host`, live audio playback (`/audio-out`), rotary encoder knob (`[`/`]`), live UART4 console, and DCS/DTMF/RDS/VOX controls.
+`run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/fwpack.py` packs raw `.bin` images into `.btf`;
+`tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O);
+`tools/make_bundle.py` builds a clean portable ZIP (`Dockerfile` runs the emulator in a container);
+`emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`);
+`webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, live audio playback (`/audio-out`),
+rotary encoder knob (`[`/`]`), live UART4 console, and DCS/DTMF/RDS/VOX controls.
 
 ## Quick start
 

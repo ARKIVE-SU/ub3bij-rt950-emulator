@@ -16,6 +16,7 @@
 //   board KnobClear              clear queued rotary encoder transitions
 //   board Accessory true         plug/unplug speaker-mic detect on PC15 (active-low)
 //   board AudioRoute             read ACC_DET(PC15), PE1, PB8, PC12
+//   board Indicators             read RED(PC13), GREEN(PC14), BL% (TMR8/PC6), KEYBL% (TMR2/PB3)
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -92,6 +93,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             return string.Format("ACC_DET(PC15)={0} PE1={1} PB8={2} PC12={3}",
                 ReadPin("C", 15), ReadPin("E", 1), ReadPin("B", 8), ReadPin("C", 12));
+        }
+
+        public string Indicators()
+        {
+            int red = ReadPin("C", 13);
+            int green = ReadPin("C", 14);
+            int bl = ReadPwmDutyPct(0x40013400UL, 0x34UL, "C", 6);
+            int kbl = ReadPwmDutyPct(0x40000000UL, 0x38UL, "B", 3);
+            return string.Format("RED={0} GREEN={1} BL={2} KEYBL={3}", red, green, bl, kbl);
+        }
+
+        private int ReadPwmDutyPct(ulong timerBase, ulong ccOffset, string gpioPort, int gpioPin)
+        {
+            uint ctrl1 = machine.SystemBus.ReadDoubleWord(timerBase);
+            uint pr = machine.SystemBus.ReadDoubleWord(timerBase + 0x2C) & 0xFFFF;
+            uint cc = machine.SystemBus.ReadDoubleWord(timerBase + ccOffset) & 0xFFFF;
+            if((ctrl1 & 1) != 0 && pr > 0 && cc > 0)
+            {
+                return Math.Min(100, (int)Math.Round(100.0 * cc / (pr + 1.0)));
+            }
+            return ReadPin(gpioPort, gpioPin) > 0 ? 100 : 0;
         }
 
         // Half-cycle Gray-code quadrature matching the RT-950 Pro EC11 encoder (PB4=A, PB5=B, 2 transitions/detent).

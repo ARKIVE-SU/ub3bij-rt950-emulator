@@ -22,14 +22,15 @@ This is a work in progress, published early so others can use it and help. Order
 - **SPI flash** profiles (`w25q128` 16 MB and `--flash zbit4m` 4 MB, JEDEC `5E 40 16`).
 - **UART peripherals & bridges:** GPS NMEA-0183 (`USART3`, `PA8`), Bluetooth (`USART1`, `PB9`), TCP bridges (`--uart4-port`, `--bt-port`) and `tools/cps_probe.py` (read, multi-block `--dump`, `--write-file`; verified live against Stock V0.27).
 - FT8 decoded by PocketFox from real recordings; FT8 signal generator; clean-room **APRS 1200-baud AFSK WAV generator** (`tools/aprsgen.py`); **tone/DTMF generator & WAV analyzer** (`tools/tonegen.py`, `tools/wavinfo.py`).
-- Bilingual **RU/EN** web panel (`emu/webui.py`) with `--host`, live **browser audio player** (`/audio-out`), rotary knob, live **UART4 console**, DTMF/RDS/VOX/DCS controls, CTCSS, GPS, power telemetry, audio, keys.
+- Bilingual **RU/EN** web panel (`emu/webui.py`) with `--host`, **TX/RX LEDs & PWM backlight readout**, live **browser audio player** (`/audio-out`), rotary knob, live **UART4 console**, DTMF/RDS/VOX/DCS controls, CTCSS, GPS, power telemetry, audio, keys.
 - **Container & portable bundle:** `Dockerfile` (Renode 1.17.1 + Python 3.11) and `tools/make_bundle.py` (audited clean-room ZIP builder, optional `--renode-dir`).
 - **Auto-closing DAC WAVs** (`At32Dac.cs` closes triangle-mode `play_<n>.wav` after 200 ms `TMR6` idle).
 - **Bootloader update tool** (`tools/flash_btf.py`, verified live against `--boot` with erase + reset), one-click launchers (`start-webui.bat`, `start-webui.sh`).
 - Built-in profiler (`run.py --profile`), clean-room smoke suite (`tools/check_smoke.py`), hygiene/privacy auditor (`tools/audit_clean.py`), CI template (`tools/ci_check.yml`).
 - **Live ADC1 tone synthesizer** (`adc1 Tone`, `Tone2`, `ToneStop`) without needing a WAV file.
 - **KISS TNC & AX.25 UI probe** (`tools/kiss_probe.py`) over `--uart4-port` or `--bt-port`.
+- **`.btf` firmware packer** (`tools/fwpack.py`, verified round-trip with `fwunpack.py`) and **hardware safety linter** (`tools/hw_lint.py`).
 - **Declarative JSON scenario runner** (`emu/scenario.py` + `tests/scenarios/*.json`) with radio, register, power, UART, and WAV audio assertions.
 - Regression (8/8 pixel-identical); transmit audio capture; `At32GpioPort` input-pin warning cleanup.
-- MCP server for AI agents (`emu/mcp_server.py`) with `knob`, `signal_dcs`, `mic_level`, `analyze_audio`, `si_station`, `adc_tone`, `accessory`, `audio_route`, GPS, Bluetooth, power, RDS, `signal_audio`, DTMF, and FSK tools.
+- MCP server for AI agents (`emu/mcp_server.py`) with `knob`, `indicators`, `signal_dcs`, `mic_level`, `analyze_audio`, `si_station`, `adc_tone`, `accessory`, `audio_route`, GPS, Bluetooth, power, RDS, `signal_audio`, DTMF, and FSK tools.
 - All code our own, 0BSD (the FT8 generator is an MIT port of ft8_lib).

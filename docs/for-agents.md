@@ -38,7 +38,9 @@ likes, with nothing at risk.
 
 Runs are **repeatable**: the same image and the same `--then` script give the same screens, which makes A/B checks
 and bisecting reliable. For automated CI/agent checks with assertions (radio, tuned Hz, registers, power pins, live
-UART output, WAV audio analysis), use `emu/scenario.py` with JSON files in `tests/scenarios/`.
+UART output, WAV audio analysis), use `emu/scenario.py` with JSON files in `tests/scenarios/`. Before flashing real
+hardware, run `tools/hw_lint.py` to check header validity, `PA11` power latch, `BK4829` TX/PA registers, and unhandled
+I/O; pack raw binaries into `.btf` with `tools/fwpack.py`.
 
 ## What it cannot tell you (read this)
 
@@ -118,6 +120,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `audio_out()` | The transmit audio / beep WAVs recorded so far |
 | `gps_fix(lat, lon, alt?, force_power?)` | Enable NMEA-0183 GPS output on `USART3` (`$GPGGA`/`$GPVTG`/`$GPZDA`) |
 | `power_status()` | Read `PWR_HOLD (PA11)`, `BT_PWR (PB9)`, `GPS_PWR_N (PA8)`, `SW (PE0)` |
+| `indicators()` | Read `RED(PC13)`, `GREEN(PC14)`, `BL%(TMR8/PC6)`, `KEYBL%(TMR2/PB3)` |
 | `bt_status()`, `bt_inject(text?, hex_bytes?, force_power?)` | Inspect/inject bytes into the Bluetooth UART (`USART1`, `PB9`) |
 | `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
 | `si_station(freq, rssi?, snr?, ps?, rt?)`, `si_stations_clear()` | Register virtual SI4732 broadcast stations (FM: 10 kHz, AM/SW: kHz) for seek & auto-RDS |

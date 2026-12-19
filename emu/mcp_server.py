@@ -305,6 +305,12 @@ def audio_route() -> str:
 
 
 @mcp.tool()
+def indicators() -> str:
+    """Read front-panel LEDs and PWM backlight duty: RED(PC13), GREEN(PC14), BL%(TMR8/PC6), KEYBL%(TMR2/PB3)."""
+    return S.need().do("board Indicators").strip().strip('"')
+
+
+@mcp.tool()
 def audio_out() -> str:
     """List the transmit-audio / beep recordings (play_<n>.wav, 48 kHz) the firmware produced so far."""
     S.need()
