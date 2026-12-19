@@ -339,3 +339,12 @@
 - Обновлён `docs/getting-started.md` (установка Renode одной командой).
 - **Проверки:** `setup_renode.py --check` (`OK`), локальный сухой прогон CI на `hello-rt950` (сборка → `preflight.py`
   → `hello_starter.json`), `check_smoke.py` (27 Python-файлов, **97 чистых файлов**), регрессия **8/8** попиксельно совпала.
+
+### Этап 19 — сравнение трасс `BK4829` «железо ↔ эмулятор» (`tools/trace_diff.py`)
+
+- **`tools/trace_diff.py`:** чистый (0BSD, stdlib) инструмент экспорта в CSV и сравнения трасс `BK4829` между
+  логами `renode.log` и захватами с логического анализатора (CSV/JSON), с фильтрами `--chip`, `--writes-only`,
+  `--ignore-regs`, отчётами Markdown/JSON и `--fail-on-diff`.
+- **Проверки:** живой round-trip на трассе стоковой V0.27 (630 записей `BK4829`, `identical=True`, `rc=0`) и
+  обнаружение подменённого `REG_37` (`0x9D1F` → `0x9F1F`, `rc=1`, точный hunk), `check_smoke.py` (28 Python-файлов,
+  **98 чистых файлов**), регрессия **8/8** попиксельно совпала.

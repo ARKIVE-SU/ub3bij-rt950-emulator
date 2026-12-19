@@ -18,6 +18,7 @@ Verifies:
  11. BTF firmware packer round-trip (tools/fwpack.py <-> tools/fwunpack.py).
  12. Pre-flight firmware checker static mode & HTML report (tools/preflight.py).
  13. Renode setup helper & firmware CI template (tools/setup_renode.py, tools/ci_firmware_template.yml).
+ 14. BK4829 trace exporter & diff tool (tools/trace_diff.py).
 """
 import glob
 import os
@@ -220,6 +221,36 @@ def main():
     ci_txt = open(ci_tpl, "r", encoding="utf-8").read()
     assert "setup_renode.py" in ci_txt and "preflight.py" in ci_txt, "incomplete CI template"
     print("OK  setup_renode.py URLs & ci_firmware_template.yml verified")
+
+    # 14. BK4829 trace exporter & diff tool
+    import json
+    import trace_diff  # noqa: E402
+    with tempfile.TemporaryDirectory() as tmp:
+        rlog = os.path.join(tmp, "renode.log")
+        csvp = os.path.join(tmp, "trace.csv")
+        jsnp = os.path.join(tmp, "trace_mut.json")
+        open(rlog, "w", encoding="utf-8").write(
+            "[00:00:01.0] [INFO] bk0: BK write 0x37 = 0x9D1F\n"
+            "[00:00:01.1] [INFO] bk0: BK read  0x00 = 0x4829\n"
+            "[00:00:01.2] [INFO] bk1: BK write 0x30 = 0xBFF1\n"
+        )
+        ev_a = trace_diff.load_trace(rlog, writes_only=True)
+        assert len(ev_a) == 2, "unexpected event count: %r" % (ev_a,)
+        trace_diff.export_csv(ev_a, csvp)
+        ev_b = trace_diff.load_trace(csvp, writes_only=True)
+        assert trace_diff.compare_traces(ev_a, ev_b)["identical"], "CSV round-trip mismatch"
+        mut = [
+            {"chip": "bk0", "op": "write", "reg": "0x37", "value": "0x9F1F"},
+            {"chip": "bk1", "op": "write", "reg": "0x30", "value": "0xBFF1"},
+        ]
+        open(jsnp, "w", encoding="utf-8").write(json.dumps(mut))
+        ev_m = trace_diff.load_trace(jsnp, writes_only=True)
+        df = trace_diff.compare_traces(ev_a, ev_m)
+        assert not df["identical"] and len(df["register_diffs"]) == 1, "expected 1 reg diff: %r" % (df,)
+        ev_ai = trace_diff.load_trace(rlog, writes_only=True, ignore_regs={0x37})
+        ev_mi = trace_diff.load_trace(jsnp, writes_only=True, ignore_regs={0x37})
+        assert trace_diff.compare_traces(ev_ai, ev_mi)["identical"], "ignore_regs failed"
+    print("OK  trace_diff.py Renode/CSV/JSON round-trip, diff & ignore-regs verified")
 
     print("ALL SMOKE CHECKS PASSED")
 

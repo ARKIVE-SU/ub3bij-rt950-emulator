@@ -291,6 +291,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **Every access to one device:** `--extra "sysbus LogPeripheralAccess sysbus.dma1 true"`.
 - **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`.
 - **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json`.
+- **Compare BK4829 traces (hardware CSV/JSON vs `renode.log`):** `python tools/trace_diff.py hardware.csv emu/out/<run>/renode.log --writes-only --ignore-regs 0x67,0x65,0x63,0x02,0x0C --markdown work/diff.md`.
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.
 - **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,
