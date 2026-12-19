@@ -40,7 +40,8 @@ Runs are **repeatable**: the same image and the same `--then` script give the sa
 and bisecting reliable. For automated CI/agent checks with assertions (radio, tuned Hz, registers, power pins, live
 UART output, WAV audio analysis), use `emu/scenario.py` with JSON files in `tests/scenarios/`. Before flashing real
 hardware, run `tools/hw_lint.py` to check header validity, `PA11` power latch, `BK4829` TX/PA registers, and unhandled
-I/O; pack raw binaries into `.btf` with `tools/fwpack.py`.
+I/O; pack raw binaries into `.btf` with `tools/fwpack.py`. If starting a new firmware from scratch, copy
+`examples/hello-rt950/` (zero-SDK 0BSD C template with linker script, `BK4829` ID read, `ST7789V` UI, `UART4`, and PTT).
 
 ## What it cannot tell you (read this)
 

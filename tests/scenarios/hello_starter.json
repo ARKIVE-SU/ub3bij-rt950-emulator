@@ -1,0 +1,16 @@
+{
+  "name": "Hello RT-950 Pro 0BSD starter firmware",
+  "steps": [
+    { "op": "run_for", "seconds": 0.5 },
+    { "op": "assert_power", "contains": "PWR_HOLD(PA11)=1" },
+    { "op": "assert_uart_contains", "port": 4, "text": "Hello RT-950 Pro" },
+    { "op": "assert_uart_contains", "port": 4, "text": "0x4829" },
+    { "op": "hold", "key": "PTT", "down": true },
+    { "op": "run_for", "seconds": 0.2 },
+    { "op": "assert_uart_contains", "port": 4, "text": "PTT DOWN" },
+    { "op": "hold", "key": "PTT", "down": false },
+    { "op": "run_for", "seconds": 0.2 },
+    { "op": "assert_uart_contains", "port": 4, "text": "PTT UP" },
+    { "op": "screenshot", "out": "hello.png" }
+  ]
+}

@@ -37,7 +37,11 @@ CANDIDATE_TTFS = [
 
 def main():
     # 1. Syntax check
-    py_files = sorted(glob.glob(os.path.join(ROOT, "emu", "*.py")) + glob.glob(os.path.join(ROOT, "tools", "*.py")))
+    py_files = sorted(
+        glob.glob(os.path.join(ROOT, "emu", "*.py"))
+        + glob.glob(os.path.join(ROOT, "tools", "*.py"))
+        + glob.glob(os.path.join(ROOT, "examples", "*", "*.py"))
+    )
     assert py_files, "no Python files found"
     for fp in py_files:
         py_compile.compile(fp, doraise=True)

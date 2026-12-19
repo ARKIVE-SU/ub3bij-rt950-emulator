@@ -75,6 +75,7 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
             shutil.copyfile(sp, os.path.join(stage, fn))
     _copy_tree(src_root, stage, "emu", skip_out=True)
     _copy_tree(src_root, stage, "tools")
+    _copy_tree(src_root, stage, "examples")
     _copy_tree(src_root, stage, "docs", filter_docs=True)
     _copy_tree(src_root, stage, "LICENSES")
     scen_src = os.path.join(src_root, "tests", "scenarios")

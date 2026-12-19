@@ -121,7 +121,18 @@ to include portable Renode):
 python tools/make_bundle.py --out rt950-emulator-portable.zip
 ```
 
-## 8. Next
+## 8. Build your own firmware from scratch
+
+A tiny zero-SDK 0BSD bare-metal C starter firmware is included in `examples/hello-rt950/` (latches `PA11`, reads
+`BK4829 #0 ID == 0x4829`, draws an `ST7789V` status screen, logs to `UART4`, and reacts to `PTT`):
+
+```bash
+python examples/hello-rt950/build.py
+python tools/hw_lint.py work/hello-rt950/mcu.bin --seconds 0.5
+python emu/scenario.py tests/scenarios/hello_starter.json --image work/hello-rt950/mcu.bin
+```
+
+## 9. Next
 
 - Everything the emulator can do: **[User guide](user-guide.md)**
 - Using it from an AI agent: **[For AI agents](for-agents.md)**

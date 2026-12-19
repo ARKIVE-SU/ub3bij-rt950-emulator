@@ -250,3 +250,13 @@
 - **`Rt950Board.cs` + `emu/webui.py` + `emu/mcp_server.py`:** `board Indicators` (`RED`, `GREEN`, ШИМ подсветки
   `BL%`/`KEYBL%`), светодиоды TX/RX и индикатор яркости в браузере (Hiram: `BL=35% / KEYBL=36%`, PocketFox: `GREEN=1 BL=100%`).
 - Все 23 Python-файла прошли `check_smoke.py` (`make_bundle.py`: 83 чистых файла), регрессия **8/8** попиксельно совпала.
+
+### Этап 13 — стартовая прошивка «Hello RT-950 Pro» (`examples/hello-rt950/`)
+
+- Создан минимальный чистый (0BSD, без внешних SDK) шаблон bare-metal прошивки на C (`rt950.ld`, `main.c`,
+  `build.py`, `README.md`): удерживает `PA11`, включает подсветку `PC6` и LED `PC14`, выводит в `UART4`,
+  читает `BK4829 #0 REG_00` (`AfterFall` → `0x4829`), рисует цветной экран `ST7789V` и реагирует на `PTT` (`PE3`).
+- Сборка `arm-none-eabi-gcc` (`-Wall -Wextra -Werror`) прошла с первой попытки: **`mcu.bin` 2 984 Б**, `hello.btf` **4 096 Б**.
+- `hw_lint.py` показал **`0 FAIL, 0 WARN`** (0 необработанных обращений к периферии, `113 232` записей пикселей).
+- Новый сценарий `tests/scenarios/hello_starter.json` пройден (**5/5** проверок: `PA11=1`, `Hello RT-950 Pro`, `0x4829`, `PTT DOWN`, `PTT UP`).
+- Все 24 Python-файла прошли `check_smoke.py` (`make_bundle.py`: 88 чистых файлов), регрессия **8/8** попиксельно совпала.

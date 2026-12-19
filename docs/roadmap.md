@@ -29,6 +29,7 @@ This is a work in progress, published early so others can use it and help. Order
 - Built-in profiler (`run.py --profile`), clean-room smoke suite (`tools/check_smoke.py`), hygiene/privacy auditor (`tools/audit_clean.py`), CI template (`tools/ci_check.yml`).
 - **Live ADC1 tone synthesizer** (`adc1 Tone`, `Tone2`, `ToneStop`) without needing a WAV file.
 - **KISS TNC & AX.25 UI probe** (`tools/kiss_probe.py`) over `--uart4-port` or `--bt-port`.
+- **Starter firmware template** (`examples/hello-rt950/`: zero-SDK 0BSD bare-metal C, compiles to ~3 KB, packs with `fwpack.py`, passes `hw_lint.py` with `0 FAIL, 0 WARN`, verified by `tests/scenarios/hello_starter.json`).
 - **`.btf` firmware packer** (`tools/fwpack.py`, verified round-trip with `fwunpack.py`) and **hardware safety linter** (`tools/hw_lint.py`).
 - **Declarative JSON scenario runner** (`emu/scenario.py` + `tests/scenarios/*.json`) with radio, register, power, UART, and WAV audio assertions.
 - Regression (8/8 pixel-identical); transmit audio capture; `At32GpioPort` input-pin warning cleanup.
