@@ -75,11 +75,11 @@ and RAD950), key matrix, side keys and PTT, power/enable pin telemetry (`board P
 GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART (`USART1`, `PB9`, `--bt-port`),
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
-squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
+squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
 SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, always ready), watchdog.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `tools/aprsgen.py` generates clean-room
-1200-baud AFSK APRS WAV packets; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
+1200-baud AFSK APRS WAV packets; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
 `run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py`
 checks SPDX headers and clean-room hygiene; `webui.py` has a RU/EN toggle, rotary encoder knob (`[`/`]`), live UART4 console, and DTMF/RDS controls.
 

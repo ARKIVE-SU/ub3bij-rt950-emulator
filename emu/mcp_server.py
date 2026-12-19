@@ -367,6 +367,36 @@ def fsk_tx_read(chip: str = "bk0") -> str:
 
 
 @mcp.tool()
+def signal_dcs(mhz: float, dcs: str, dbm: float = -73.0) -> str:
+    """Put a carrier with a CDCSS/DCS code (e.g. '023N', '023I', or '0x16B813') on the air."""
+    S.need().do('bk0 SignalDcs %d %s "%s"' % (round(mhz * 1e6), dbm, dcs.replace('"', "")))
+    return S.mon.do("bk0 Air").strip()
+
+
+@mcp.tool()
+def mic_level(amplitude: int, chip: str = "bk0") -> str:
+    """Set BK4829 voice amplitude (REG_64) to trigger/clear VOX against REG_46/REG_79 when REG_31<2> is enabled."""
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    m = S.need()
+    m.do("%s MicLevel %d" % (chip, int(amplitude)))
+    return "%s REG_64=%s REG_0C=%s REG_02=%s" % (
+        chip, m.do("%s Peek 0x64" % chip).strip(), m.do("%s Peek 0x0C" % chip).strip(), m.do("%s Peek 0x02" % chip).strip()
+    )
+
+
+@mcp.tool()
+def analyze_audio(wav: str) -> str:
+    """Analyze a 16-bit PCM WAV (duration, peak/RMS dBFS, dominant Hz, bursts, decoded DTMF) as JSON."""
+    import json
+    tools_dir = os.path.join(os.path.dirname(HERE), "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import wavinfo  # noqa: E402
+    return json.dumps(wavinfo.analyze_wav(os.path.abspath(wav)), indent=2)
+
+
+@mcp.tool()
 def monitor(command: str) -> str:
     """Escape hatch: any Renode monitor command (see docs/user-guide.md, 'Monitor command reference'),
     e.g. 'sysbus ReadDoubleWord 0x20000000' or 'cpu GetRegister 14'."""

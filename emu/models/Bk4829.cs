@@ -29,6 +29,8 @@
 //   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
 //   DTMF / FSK FIFO: bk0 SendDtmf "123#" / bk0 DtmfClear (REG_0B<11:8>, REG_02<11>);
 //     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
+//   CDCSS (DCS) & VOX: bk0 SignalDcs 146520000 -73 "023N" (REG_08, REG_69/6A, REG_0C<15:14>, REG_02<9:8>);
+//     bk0 MicLevel 200 (REG_64, REG_31<2>, REG_46/REG_79, REG_0C<2>, REG_02<5:4>).
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -78,6 +80,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
             squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
+            cdcssHi = 0; cdcssLo = 0; dcsPosFound = false; dcsNegFound = false; micLevel = 0; voxActive = false;
             dtmfQueue.Clear(); lastDtmfCode = 0;
             fskRxFifo.Clear(); fskTxFifo.Clear(); fskSyncPos = false; fskCrcOk = false;
         }
@@ -91,6 +94,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var r = reg & 0x7F;
             regs[r] = value;
             if(r == 0x07 && (value & 0xE000) == 0) { ctc1 = (ushort)(value & 0x1FFF); }
+            else if(r == 0x08)
+            {
+                if((value & 0x8000) != 0) { cdcssHi = (ushort)(value & 0x0FFF); }
+                else { cdcssLo = (ushort)(value & 0x0FFF); }
+            }
         }
         public string Stats() { return string.Format("reads {0}, writes {1}", Reads, Writes); }
 
@@ -149,6 +157,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     regs[reg] = (ushort)word;
                     if(reg == 0x07 && (word & 0xE000) == 0) { ctc1 = (ushort)(word & 0x1FFF); }
+                    else if(reg == 0x08)
+                    {
+                        if((word & 0x8000) != 0) { cdcssHi = (ushort)(word & 0x0FFF); }
+                        else { cdcssLo = (ushort)(word & 0x0FFF); }
+                    }
                     else if(reg == 0x59)
                     {
                         if((word & 0x8000) != 0) { fskTxFifo.Clear(); }
@@ -180,6 +193,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x00: return 0x4829;
             case 0x67: return (ushort)Math.Max(0, Math.Min(0x1FF, (int)Math.Round((Level() + 160) * 2)));
             case 0x65: return (ushort)Noise();
+            case 0x64: return micLevel;
             case 0x63: return (ushort)Glitch();
             case 0x02: Update(); return regs[0x02];
             case 0x0B:
@@ -197,13 +211,24 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 var v = 0;
                 if(regs[0x02] != 0) { v |= 1; }
                 if(squelchOpen) { v |= 2; }
+                if(voxActive) { v |= 1 << 2; }
                 if(toneFound) { v |= 1 << 10; }
+                if(dcsPosFound) { v |= 1 << 14; }
+                if(dcsNegFound) { v |= 1 << 15; }
                 return (ushort)v;
             }
             case 0x68:
             {
                 var t = Tone();
                 return (ushort)(t > 0 ? ((int)Math.Round(t * ToneFactor()) & 0x1FFF) : 0x8000);
+            }
+            case 0x69: case 0x6A:
+            {
+                double unusedT; string unusedW; uint dw; bool dneg;
+                ReceiveCarrier(out unusedT, out unusedW, out dw, out dneg);
+                if(dw == 0) { return (ushort)(r == 0x69 ? 0x8000 : 0); }
+                var onAir = dneg ? (~dw & 0x7FFFFFu) : dw;
+                return (ushort)(r == 0x69 ? ((onAir >> 12) & 0x0FFF) : (onAir & 0x0FFF));
             }
             case 0x0D: case 0x0E:
             {
@@ -217,9 +242,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        // ---- receiver state: squelch with hysteresis, CTCSS, interrupts ----
+        // ---- receiver state: squelch with hysteresis, CTCSS, CDCSS, VOX, interrupts ----
         private bool squelchOpen, toneFound;
         private ushort ctc1;
+        private ushort cdcssHi, cdcssLo;
+        private bool dcsPosFound, dcsNegFound;
+        private ushort micLevel;
+        private bool voxActive;
         private string activeAirWav;
         private readonly System.Collections.Generic.Queue<byte> dtmfQueue = new System.Collections.Generic.Queue<byte>();
         private byte lastDtmfCode;
@@ -329,8 +358,41 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(found != toneFound) { toneFound = found; Raise(found ? 7 : 6); }
 
             // Gate carrier-attached WAV audio into adc1 on squelch (and matching CTCSS when enabled).
-            double unusedTone; string wav;
-            Receive(out unusedTone, out wav);
+            double unusedTone; string wav; uint dcsWord; bool dcsNeg;
+            ReceiveCarrier(out unusedTone, out wav, out dcsWord, out dcsNeg);
+
+            // CDCSS (DCS) detection when REG_51<12> = 0 and REG_08 holds a 23-bit Golay codeword.
+            uint programmed = (((uint)cdcssHi << 12) | cdcssLo) & 0x7FFFFFu;
+            bool dcsMode = programmed != 0 && (regs[0x51] & 0x1000) == 0;
+            bool pos = false, neg = false;
+            if(squelchOpen && dcsMode && dcsWord != 0)
+            {
+                uint invProg = (~programmed) & 0x7FFFFFu;
+                if(!dcsNeg && dcsWord == programmed) { pos = true; }
+                else if(dcsNeg && dcsWord == programmed) { neg = true; }
+                else if(!dcsNeg && dcsWord == invProg) { neg = true; }
+                else if(dcsNeg && dcsWord == invProg) { pos = true; }
+            }
+            bool wasDcs = dcsPosFound || dcsNegFound;
+            bool nowDcs = pos || neg;
+            dcsPosFound = pos;
+            dcsNegFound = neg;
+            if(nowDcs != wasDcs) { Raise(nowDcs ? 9 : 8); }
+
+            // VOX detection (REG_31<2> enable, REG_46<10:0> open, REG_79<10:0> close).
+            if((regs[0x31] & 4) != 0)
+            {
+                int vOpen = regs[0x46] & 0x7FF;
+                int vClose = regs[0x79] & 0x7FF;
+                bool vox = !voxActive ? (micLevel > 0 && micLevel >= vOpen) : (micLevel > 0 && micLevel >= vClose);
+                if(vox != voxActive) { voxActive = vox; Raise(vox ? 5 : 4); }
+            }
+            else if(voxActive)
+            {
+                voxActive = false;
+                Raise(4);
+            }
+
             if(squelchOpen && !string.IsNullOrEmpty(wav) && (!ctcssRequired || toneFound))
             {
                 if(activeAirWav != wav) { StartAirAudio(wav); }
@@ -375,8 +437,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 case 1: name = "FSK RX sync"; break;
                 case 2: name = "squelch lost"; break;
                 case 3: name = "squelch found"; break;
+                case 4: name = "VOX lost"; break;
+                case 5: name = "VOX found"; break;
                 case 6: name = "CTCSS lost"; break;
                 case 7: name = "CTCSS found"; break;
+                case 8: name = "CDCSS lost"; break;
+                case 9: name = "CDCSS found"; break;
                 case 11: name = "DTMF/5Tone found"; break;
                 case 12: name = "FSK FIFO almost full"; break;
                 case 13: name = "FSK RX finished"; break;
@@ -417,13 +483,52 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- the air ----
         private const double NoiseFloor = -128;
-        // A carrier on the air: level (dBm), optional CTCSS tone (Hz, 0 = none), optional receive WAV path.
-        private struct Carrier { public double Dbm; public double Tone; public string Wav; }
+        // A carrier on the air: level (dBm), optional CTCSS tone (Hz, 0 = none), optional receive WAV path, optional DCS.
+        private struct Carrier { public double Dbm; public double Tone; public string Wav; public uint DcsWord; public bool DcsNeg; }
         private static readonly System.Collections.Generic.Dictionary<long, Carrier> air = new System.Collections.Generic.Dictionary<long, Carrier>();
         public long TunedHz => (((long)regs[0x39] << 16) | regs[0x38]) * 10;
         public void Signal(long hz, double dbm) { SignalTone(hz, dbm, 0); }
         public void SignalTone(long hz, double dbm, double toneHz) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz, Wav = null }; } }
         public void SignalAudio(long hz, double dbm, double toneHz, string wavPath) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz, Wav = wavPath }; } }
+        public void SignalDcs(long hz, double dbm, string dcs)
+        {
+            uint w; bool neg;
+            if(!ParseDcs(dcs, out w, out neg)) { throw new ArgumentException("bad DCS code: " + dcs); }
+            lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = 0, Wav = null, DcsWord = w, DcsNeg = neg }; }
+            Update();
+        }
+        public void MicLevel(int amplitude)
+        {
+            micLevel = (ushort)Math.Max(0, Math.Min(0xFFFF, amplitude));
+            Update();
+        }
+        private static uint EncodeDcs23(int octalCode)
+        {
+            uint data = 0x800u | ((uint)octalCode & 0x1FFu);
+            uint r = data << 11;
+            for(int i = 22; i >= 11; i--)
+            {
+                if(((r >> i) & 1u) != 0) { r ^= 0xC75u << (i - 11); }
+            }
+            return (data | (r << 12)) & 0x7FFFFFu;
+        }
+        private static bool ParseDcs(string spec, out uint word, out bool neg)
+        {
+            word = 0; neg = false;
+            if(string.IsNullOrWhiteSpace(spec)) { return false; }
+            var s = spec.Trim().ToUpperInvariant();
+            if(s.StartsWith("D") && s.Length > 1) { s = s.Substring(1); }
+            if(s.EndsWith("I") || s.EndsWith("R")) { neg = true; s = s.Substring(0, s.Length - 1); }
+            else if(s.EndsWith("N")) { neg = false; s = s.Substring(0, s.Length - 1); }
+            if(s.StartsWith("0X"))
+            {
+                word = Convert.ToUInt32(s.Substring(2), 16) & 0x7FFFFFu;
+                return word != 0;
+            }
+            int octal = Convert.ToInt32(s, 8);
+            word = EncodeDcs23(octal);
+            return word != 0;
+        }
         public void Remove(long hz) { lock(air) { air.Remove(hz); } Update(); }
         public void Clear() { lock(air) { air.Clear(); } StopAirAudio(); }
         public string Air()
@@ -433,8 +538,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 foreach(var kv in air)
                 {
-                    sb.AppendFormat("{0} Hz {1} dBm{2}{3}; ", kv.Key, kv.Value.Dbm,
+                    sb.AppendFormat("{0} Hz {1} dBm{2}{3}{4}; ", kv.Key, kv.Value.Dbm,
                         kv.Value.Tone > 0 ? " tone " + kv.Value.Tone + " Hz" : "",
+                        kv.Value.DcsWord != 0 ? string.Format(" dcs 0x{0:X6}{1}", kv.Value.DcsWord, kv.Value.DcsNeg ? "I" : "N") : "",
                         !string.IsNullOrEmpty(kv.Value.Wav) ? " wav " + System.IO.Path.GetFileName(kv.Value.Wav) : "");
                 }
             }
@@ -454,10 +560,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private double Receive(out double tone, out string wav)
         {
+            uint dw; bool dn;
+            return ReceiveCarrier(out tone, out wav, out dw, out dn);
+        }
+
+        private double ReceiveCarrier(out double tone, out string wav, out uint dcsWord, out bool dcsNeg)
+        {
             var f = TunedHz;
             var best = NoiseFloor;
             tone = 0;
             wav = null;
+            dcsWord = 0;
+            dcsNeg = false;
             lock(air)
             {
                 foreach(var kv in air)
@@ -465,7 +579,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     var off = Math.Abs(kv.Key - f);
                     if(off > 12500) { continue; }
                     var d = kv.Value.Dbm - (off > 6250 ? 30 : 0);
-                    if(d > best) { best = d; tone = kv.Value.Tone; wav = kv.Value.Wav; }
+                    if(d > best) { best = d; tone = kv.Value.Tone; wav = kv.Value.Wav; dcsWord = kv.Value.DcsWord; dcsNeg = kv.Value.DcsNeg; }
                 }
             }
             return best;

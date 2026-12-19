@@ -194,3 +194,13 @@
 - **`tools/audit_clean.py`:** проверка SPDX-заголовков и строгий режим `--strict` (запрещённые бинарники и приватные пути/строки),
   встроена в `tools/check_smoke.py` и `tools/ci_check.yml`.
 - Все 16 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.
+
+### Этап 8 — CDCSS (DCS), VOX, `tonegen.py` и `wavinfo.py`
+
+- **`Bk4829.cs`:** добавлено кодирование/детекция **CDCSS (DCS)** Golay(23,12) (`bk0 SignalDcs hz dbm "023N"/"023I"`,
+  `REG_08`, скан `REG_69`/`REG_6A`, биты `REG_0C<15:14>`, прерывания `REG_02<9:8>`) и **VOX** (`bk0 MicLevel amp`,
+  `REG_64`, пороги `REG_46`/`REG_79`, `REG_0C<2>`, `REG_02<5:4>`). Проверено вживую на V0.27 (`D023N` = `0x763813`).
+- **`tools/tonegen.py` и `tools/wavinfo.py`:** чистые (0BSD, stdlib Python) генератор тонов/субтонов/DTMF и анализатор
+  записанных WAV (пик/RMS дБ, доминирующая частота по Goertzel с окном Ханна, фрагменты, декодер DTMF).
+- **`emu/mcp_server.py`:** добавлены `signal_dcs`, `mic_level`, `analyze_audio`.
+- Все 18 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.

@@ -77,6 +77,16 @@ Generate a clean-room Bell 202 1200-baud AFSK AX.25 UI packet WAV (pure Python s
 python tools/aprsgen.py aprs.wav --src UB3BIJ-7 --dst APZ950-0 --path WIDE1-1 --info "!5545.00N/03737.00E>RT-950 Pro Emu"
 ```
 
+## Tone/DTMF generator and WAV analyzer
+
+Two pure-stdlib tools for closed-loop audio testing (repeater bursts, sub-audio tones, DTMF, checking recorded `play_*.wav`):
+
+```bash
+python tools/tonegen.py burst.wav --freq 1750 --dur 0.5
+python tools/tonegen.py dtmf.wav --dtmf "123*0#A"
+python tools/wavinfo.py emu/out/hiram/play_1.wav [--json]
+```
+
 ## Flashing through the stock bootloader
 
 With `--boot --serve 1350 --uart4-port 9950`, `tools/flash_btf.py` holds the two side keys (`PA12` + `PE5`) during boot
@@ -277,7 +287,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalAudio hz dbm toneHz "file.wav"` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |

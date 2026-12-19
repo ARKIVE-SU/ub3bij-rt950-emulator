@@ -11,6 +11,7 @@ Verifies:
   4. Bootloader CRC-16/XMODEM & frame round-trip.
   5. APRS 1200-baud AFSK AX.25 / HDLC bit-stuffing & WAV generation.
   6. Clean-room SPDX license header audit across emu/ and tools/.
+  7. Audio tone/DTMF generation (tonegen.py) and analysis (wavinfo.py) round-trip.
 """
 import glob
 import os
@@ -116,6 +117,20 @@ def main():
     issues = audit_clean.audit(ROOT, strict=False)
     assert not issues, "SPDX audit failed: %s" % issues
     print("OK  audit_clean.py (SPDX headers verified across emu/ and tools/)")
+
+    # 7. Tone / DTMF generation and analysis round-trip
+    import tonegen  # noqa: E402
+    import wavinfo  # noqa: E402
+    with tempfile.TemporaryDirectory() as tmp:
+        t_wav = os.path.join(tmp, "tone1750.wav")
+        d_wav = os.path.join(tmp, "dtmf.wav")
+        tonegen.write_wav(t_wav, [0] * 1200 + tonegen.synth_tones([1750.0], 0.4, rate=12000) + [0] * 1200, rate=12000)
+        ti = wavinfo.analyze_wav(t_wav)
+        assert abs(ti["dominant_hz"] - 1750.0) <= 5.0 and len(ti["bursts"]) == 1, "tone analysis mismatch: %r" % (ti,)
+        tonegen.write_wav(d_wav, [0] * 600 + tonegen.synth_dtmf("123*0#A", rate=12000) + [0] * 600, rate=12000)
+        di = wavinfo.analyze_wav(d_wav)
+        assert di["dtmf"] == "123*0#A", "DTMF decode mismatch: %r" % (di,)
+    print("OK  tonegen.py + wavinfo.py round-trip (1750 Hz burst + DTMF '123*0#A')")
 
     print("ALL SMOKE CHECKS PASSED")
 

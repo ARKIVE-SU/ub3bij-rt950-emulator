@@ -119,6 +119,9 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
 | `send_dtmf(digits, chip?)` | Inject DTMF digits (`0-9`, `A-D`, `*`, `#`) into BK4829 `REG_0B<11:8>` and raise `REG_02<11>` |
 | `send_fsk(hex_bytes, chip?)`, `fsk_tx_read(chip?)` | Queue words into BK4829 FSK RX FIFO (`REG_5F`, sync/CRC/IRQs) and read TX words written to `REG_5F` |
+| `signal_dcs(mhz, dcs, dbm?)` | Put a carrier with a CDCSS/DCS code (e.g. `"023N"`, `"023I"`, or `"0x763813"`) on the air |
+| `mic_level(amplitude, chip?)` | Set BK4829 voice amplitude (`REG_64`) to drive VOX against `REG_46`/`REG_79` |
+| `analyze_audio(wav)` | Analyze a 16-bit PCM WAV (duration, peak/RMS dBFS, dominant Hz, bursts, decoded DTMF) as JSON |
 | `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
 | `registers(chip, regs)` | BK4829 registers |
 | `battery(mv)` | Battery voltage the firmware measures |
