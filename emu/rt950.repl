@@ -302,6 +302,7 @@ si: Miscellaneous.Si4732 @ sysbus <0x5FFF0600, +0x10>
 gpioPortB:
     7 -> si@0
     6 -> si@1
+    9 -> bt@0
 
 gpioPortA:
     6 -> si@2
@@ -309,3 +310,6 @@ gpioPortA:
 
 // GPS receiver: NMEA-0183 on USART3 (PB10/PB11, 9600 8N1), powered by PA8 (GPS_PWR_N, active-low). Own model Rt950Gps.cs.
 gps: Miscellaneous.Rt950Gps @ sysbus <0x5FFF0700, +0x10>
+
+// Bluetooth (BLE) module: transparent UART bridge on USART1 (PA9/PA10), powered by PB9 (BT_PWR_EN, active-high). Own model Rt950Bt.cs.
+bt: Miscellaneous.Rt950Bt @ sysbus <0x5FFF0800, +0x10>

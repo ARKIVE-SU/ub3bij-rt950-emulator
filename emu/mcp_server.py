@@ -286,6 +286,25 @@ def power_status() -> str:
 
 
 @mcp.tool()
+def bt_status() -> str:
+    """Report Bluetooth module (USART1, PB9) power state and injected byte count."""
+    return S.need().do("bt Status").strip().strip('"')
+
+
+@mcp.tool()
+def bt_inject(text: str = "", hex_bytes: str = "", force_power: bool = False) -> str:
+    """Inject bytes into the Bluetooth module's UART (USART1 RX). Provide text or hex_bytes (e.g. '06 52')."""
+    m = S.need()
+    if force_power:
+        m.do("bt ForcePower true")
+    if text:
+        m.do('bt Inject "%s"' % text.replace('"', '\\"'))
+    if hex_bytes:
+        m.do('bt InjectHex "%s"' % hex_bytes)
+    return m.do("bt Status").strip().strip('"')
+
+
+@mcp.tool()
 def monitor(command: str) -> str:
     """Escape hatch: any Renode monitor command (see docs/user-guide.md, 'Monitor command reference'),
     e.g. 'sysbus ReadDoubleWord 0x20000000' or 'cpu GetRegister 14'."""

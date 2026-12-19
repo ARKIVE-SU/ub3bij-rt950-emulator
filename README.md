@@ -72,7 +72,9 @@ Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own setting
 flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
 SPI flash (`w25q128` 16 MB or `--flash zbit4m` 4 MB, JEDEC `5E 40 16`), display (with fast paths for Ferrite, Hiram
 and RAD950), key matrix, side keys and PTT, power/enable pin telemetry (`board Power`: `PA11`, `PB9`, `PA8`, `PE0`),
-GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), two BK4829 (`AfterFall` read timing, register file, RSSI, noise,
+GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART (`USART1`, `PB9`, `--bt-port`),
+CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
+timing, register file, RSSI, noise,
 squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, frequency scan; shared "air"),
 SI4732 (command set, SSB patch download, configurable `PartNumber`, always ready), watchdog.
 
@@ -114,7 +116,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
-- **Missing:** the Bluetooth module, USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
+- **Missing:** USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
   bootloader's update mode (the bootloader itself can be loaded with `--boot`).
 - **Stock resources:** the stock firmware's fonts and icons are in the radio's SPI flash. They are Radtel's and are
   not distributed here; read them from your own radio (for example with a read-only flash backup tool).

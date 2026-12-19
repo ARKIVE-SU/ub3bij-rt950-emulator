@@ -15,7 +15,7 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | **Winbond W25Q128** (16 MB) or **Zbit 4 MB** (`--flash zbit4m`, JEDEC `5E 40 16`) | SPI NOR flash: settings, channels, calibration, stock fonts and splash | `W25qFlash.cs` |
 | Key matrix 4×4 + 4 grounded keys | Front panel | `Rt950Keypad.cs` |
 | GPS (NMEA-0183) | `USART3` (PB10/PB11, 9600 8N1), power `PA8` active-low | `Rt950Gps.cs` |
-| Bluetooth module | On `USART1` (PA9/PA10), power `PB9` active-high | not modelled yet |
+| Bluetooth module | On `USART1` (PA9/PA10, 115200 / 9600 KISS), power `PB9` active-high | `Rt950Bt.cs` |
 
 ## Memory map (MCU)
 
@@ -50,7 +50,8 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | Transmit audio → BK4829 mic | PA4 = DAC1 | TMR6-paced, DMA2 channel 3; PC12 high routes it |
 | PA drive level | PA5 = DAC2 | static value |
 | Backlight | TMR8 PWM, ≈31.7 kHz | |
-| Programming cable / console | UART4 | PocketFox console 115200 8N1 |
+| Programming cable / console | UART4 | PocketFox console 115200 8N1; CPS/KISS via `--uart4-port` and `tools/cps_probe.py` |
+| Bluetooth transparent UART | USART1 (PA9/PA10) | 115200 8N1 (9600 KISS); `--bt-port` or `Rt950Bt.cs` |
 | GPS NMEA input | USART3 (PB10/PB11) | 9600 8N1; `$GPGGA`, `$GPVTG`, `$GPZDA` from `Rt950Gps.cs` |
 
 ## SPI flash layout (stock V0.27)

@@ -106,6 +106,7 @@ class Emu:
         self.vtime = 0.0
         self.speed = 0.0
         self.radio = ""
+        self.power = ""
         self.lock = threading.Lock()
         self.ppm = os.path.join(out, "ui_lcd.ppm").replace("\\", "/")
         threading.Thread(target=self.loop, daemon=True).start()
@@ -134,6 +135,7 @@ class Emu:
             self.speed = self.slice / dt if dt > 0 else 0
             self.mon.do("lcd Screenshot @%s" % self.ppm)
             self.radio = self.mon.do("bk0 Radio").strip().strip('"')
+            self.power = self.mon.do("board Power").strip().strip('"')
             try:
                 png = ppm_to_png(open(self.ppm, "rb").read())
                 with self.lock:
@@ -153,21 +155,28 @@ button:active,button.on{background:#6a8cff;color:#fff}
 .info{max-width:340px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
 </style></head><body><div class="radio"><img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div></div>
-<div class="info"><h3>RT-950 Pro emulator</h3><div id="st">starting…</div><div id="rb">receiving</div><p>Hold a button with the mouse, or use the
+<div class="info"><h3>RT-950 Pro emulator</h3><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p>Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4>On the air</h4><p>A carrier the receiver hears (both chips):<br>
-<input id="hz" value="146.520" size="9"> MHz <input id="dbm" value="-70" size="4"> dBm<br>
+<input id="hz" value="146.520" size="8"> MHz <input id="dbm" value="-70" size="4"> dBm <input id="tone" value="0" size="5"> Hz CTCSS<br>
 <button onclick="sig(1)">Transmit carrier</button> <button onclick="sig(0)">Clear the air</button></p>
+<h4>GPS (USART3 NMEA)</h4><p>
+<input id="glat" value="55.7558" size="8"> lat <input id="glon" value="37.6173" size="8"> lon <input id="galt" value="150" size="4"> m<br>
+<button onclick="gps(1)">Set GPS fix</button> <button onclick="gps(0)">GPS off</button></p>
 <h4>Receive audio</h4><p>A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):<br>
-<input id="wav" size="34" placeholder="F:/path/to/file.wav"><br>
+<input id="wav" size="34" placeholder="/path/to/file.wav"><br>
 <button onclick="wav(1)">Play into radio</button> <button onclick="wav(0)">Stop</button></p></div>
 <script>
 const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
 ["1","1"],["2","2"],["3","3"],["STAR","*"],["4","4"],["5","5"],["6","6"],["0","0"],["7","7"],["8","8"],["9","9"],["HASH","#"]];
 const S=[["SIDE1","SIDE 1"],["PTT","PTT"],["SIDE2","SIDE 2"]];
 function sig(on){const hz=Math.round(parseFloat(document.getElementById('hz').value)*1e6);
- fetch('/signal?hz='+(on?hz:0)+'&dbm='+encodeURIComponent(document.getElementById('dbm').value),{method:'POST'})}
+ const tone=parseFloat(document.getElementById('tone').value)||0;
+ fetch('/signal?hz='+(on?hz:0)+'&dbm='+encodeURIComponent(document.getElementById('dbm').value)+'&tone='+encodeURIComponent(tone),{method:'POST'})}
+function gps(on){if(!on){fetch('/gps?off=1',{method:'POST'});return}
+ const lat=document.getElementById('glat').value,lon=document.getElementById('glon').value,alt=document.getElementById('galt').value;
+ fetch('/gps?lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon)+'&alt='+encodeURIComponent(alt)+'&force=1',{method:'POST'})}
 document.querySelectorAll('input').forEach(i=>i.onkeydown=e=>e.stopPropagation());
 // a quick click is a tap (150 ms of virtual time); held past 400 ms it is held until released (long press)
 const T={};function post(k,d){fetch('/key?k='+k+'&d='+d,{method:'POST'})}
@@ -188,6 +197,7 @@ let last=-1;async function tick(){try{const s=await (await fetch('/state')).json
  document.getElementById('st').textContent='virtual time '+s.vtime.toFixed(1)+' s, speed '+(s.speed*100).toFixed(0)+'% of real time';
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?'TRANSMITTING '+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' MHz':'receiving';rb.className=tx?'tx':'';
+ if(s.power)document.getElementById('pw').textContent=s.power;
  if(s.frame!=last){last=s.frame;document.getElementById('lcd').src='/lcd.png?'+s.frame}}catch(e){}setTimeout(tick,300)}tick();
 </script></body></html>"""
 
@@ -200,9 +210,21 @@ def main():
     ap.add_argument("--port", type=int, default=8950, help="web page port")
     ap.add_argument("--monitor", type=int, default=1350, help="Renode monitor TCP port")
     ap.add_argument("--slice", type=float, default=0.1, help="virtual seconds per frame")
+    ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128", help="SPI flash profile")
+    ap.add_argument("--boot", action="store_true", help="start from the stock bootloader at 0x08000000")
+    ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS) on TCP port")
+    ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth) on TCP port")
     a = ap.parse_args()
 
-    argv = [a.image, "--name", a.name, "--serve", str(a.monitor)] + (["--spi", a.spi] if a.spi else [])
+    argv = [a.image, "--name", a.name, "--serve", str(a.monitor), "--flash", a.flash]
+    if a.spi:
+        argv += ["--spi", a.spi]
+    if a.boot:
+        argv += ["--boot"]
+    if a.uart4_port:
+        argv += ["--uart4-port", str(a.uart4_port)]
+    if a.bt_port:
+        argv += ["--bt-port", str(a.bt_port)]
     proc = run.main(argv)
     out = os.path.join(HERE, "out", a.name)
     mon = Monitor(a.monitor)
@@ -227,7 +249,7 @@ def main():
                     self._send(200, "image/png", emu.png)
             elif self.path == "/state":
                 self._send(200, "application/json",
-                           json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame, "radio": emu.radio}).encode())
+                           json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame, "radio": emu.radio, "power": emu.power}).encode())
             else:
                 self._send(404, "text/plain", b"not found")
 
@@ -245,10 +267,35 @@ def main():
                 else:
                     self._send(400, "text/plain", b"no such file")
                 return
-            m = re.match(r"/signal\?hz=(\d+)&dbm=(-?\d+(?:\.\d+)?)$", self.path)
+            if self.path.startswith("/gps?"):
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                if "off" in q:
+                    emu.key("CMD", "gps Enabled false")
+                    self._send(200, "text/plain", b"ok")
+                    return
+                try:
+                    lat = float(q["lat"][0])
+                    lon = float(q["lon"][0])
+                    alt = float(q.get("alt", ["150"])[0])
+                except (KeyError, ValueError):
+                    self._send(400, "text/plain", b"bad gps params")
+                    return
+                emu.key("CMD", "gps Fix %s %s %s" % (lat, lon, alt))
+                if q.get("force", ["0"])[0] == "1":
+                    emu.key("CMD", "gps ForcePower true")
+                emu.key("CMD", "gps SendNow")
+                self._send(200, "text/plain", b"ok")
+                return
+            m = re.match(r"/signal\?hz=(\d+)&dbm=(-?\d+(?:\.\d+)?)(?:&tone=(\d+(?:\.\d+)?))?$", self.path)
             if m:
                 hz, dbm = int(m.group(1)), float(m.group(2))
-                emu.key("CMD", "bk0 Signal %d %s" % (hz, dbm) if hz else "bk0 Clear")
+                tone = float(m.group(3)) if m.group(3) else 0.0
+                if hz:
+                    cmd = "bk0 SignalTone %d %s %s" % (hz, dbm, tone) if tone > 0 else "bk0 Signal %d %s" % (hz, dbm)
+                else:
+                    cmd = "bk0 Clear"
+                emu.key("CMD", cmd)
                 self._send(200, "text/plain", b"ok")
                 return
             m = re.match(r"/key\?k=(\w+)&d=([012])", self.path)

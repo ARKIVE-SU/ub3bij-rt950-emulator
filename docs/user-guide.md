@@ -15,7 +15,8 @@ Contents: [run.py](#runpy) · [web panel](#web-panel) · [keys](#keys-and-button
 
 ```
 python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--spi FILE] [--name NAME]
-                        [--boot] [--exact] [--trace] [--serve PORT]
+                        [--flash w25q128|zbit4m] [--boot] [--exact] [--trace] [--serve PORT]
+                        [--uart4-port PORT] [--bt-port PORT]
 ```
 
 | Option | Meaning |
@@ -30,6 +31,9 @@ python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--sp
 | `--exact` | No fast paths: every byte goes through the modelled buses. Slower; use it to rule the fast paths out |
 | `--trace` | Log every peripheral access to `renode.log` (large) |
 | `--serve PORT` | Interactive: start Renode with its monitor on TCP PORT and return (the web panel uses this) |
+| `--flash PROFILE` | SPI flash chip profile: `w25q128` (16 MB, JEDEC `EF 40 18`, default) or `zbit4m` (4 MB, `5E 40 16`) |
+| `--uart4-port PORT` | Expose UART4 (CPS/CHIRP/KISS/console) as a TCP socket server on `127.0.0.1:PORT` |
+| `--bt-port PORT` | Expose USART1 (Bluetooth transparent UART) as a TCP socket server on `127.0.0.1:PORT` |
 
 Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.wav`, `renode.log`, `state.txt`,
 `run.resc`. Python callers can use `run.main([...])` with the same arguments.
@@ -37,13 +41,27 @@ Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.
 ## Web panel
 
 ```
-python emu/webui.py IMAGE [--spi FILE] [--port 8950] [--monitor 1350] [--slice 0.1]
+python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--port 8950] [--monitor 1350]
+                      [--uart4-port PORT] [--bt-port PORT] [--slice 0.1]
 ```
 
 Open http://127.0.0.1:8950. The emulator runs in slices of `--slice` virtual seconds; between slices the panel
 applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys and PTT, a
-**TRANSMITTING** badge with the frequency while the firmware transmits, an **On the air** box (MHz, dBm) and a
+**TRANSMITTING** badge with the frequency while the firmware transmits, live power pin telemetry (`PWR_HOLD`,
+`BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a **GPS (USART3 NMEA)** box, and a
 **Receive audio** box (path of a WAV file).
+
+## CPS over TCP
+
+Start the emulator with `--uart4-port 9950` (either in `webui.py` or `run.py --serve 1350`) and connect with
+`tools/cps_probe.py`:
+
+```bash
+python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200
+```
+
+It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
+selects session key 0, reads the requested 128-byte block, and closes the session cleanly.
 
 PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT; `V` = V/M;
 `S` = SLOT (A/B/C); Space = PTT; F1 / F2 = side keys. A click shorter than 0.4 s is a short press; holding longer is a
@@ -212,9 +230,11 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 |---|---|
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
-| `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` |
+| `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` · `Power` |
+| `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
+| `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
 | `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` |
-| `si` (SI4732) | `Status` (also shows the SSB patch: records, bytes, id) · `Trace true` · `Rssi n` · `Snr n` |
+| `si` (SI4732) | `Status` (also shows the SSB patch: records, bytes, id) · `PartNumber n` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |

@@ -21,7 +21,7 @@ RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1
 # --boot: the stock bootloader (not included; dump it from your radio). Default place: work/bootloader.bin.
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",
@@ -140,6 +140,8 @@ def main(argv=None):
     ap.add_argument("--then", action="append", default=[],
                     help='after the main run: "SECONDS|COMMAND" (COMMAND "shot" = screenshot), e.g. "0|keypad Press \\"MENU\\" 150"')
     ap.add_argument("--serve", type=int, default=0, help="interactive: start Renode with its monitor on this TCP port")
+    ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS/console) as a TCP socket server on this port")
+    ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth transparent UART) as a TCP socket server on this port")
     ap.add_argument("--exact", action="store_true", help="no firmware fast paths (hooks); slower")
     ap.add_argument("--trace", action="store_true", help="log every peripheral access (big)")
     a = ap.parse_args(argv)
@@ -173,6 +175,14 @@ def main(argv=None):
     if not a.exact:
         lines += fast_paths(a.image)
     lines += ["sysbus.%s CreateFileBackend @%s true" % (u, fwd(os.path.join(out, u + ".txt"))) for u in UARTS]
+    if a.uart4_port:
+        lines += ['emulation CreateServerSocketTerminal %d "uart4_tcp" false' % a.uart4_port,
+                  "connector Connect sysbus.usart4 uart4_tcp"]
+        print("TCP bridge: UART4 (CPS/console/KISS) on 127.0.0.1:%d" % a.uart4_port)
+    if a.bt_port:
+        lines += ['emulation CreateServerSocketTerminal %d "bt_tcp" false' % a.bt_port,
+                  "connector Connect sysbus.usart1 bt_tcp"]
+        print("TCP bridge: USART1 (Bluetooth) on 127.0.0.1:%d" % a.bt_port)
     lines.append('dac OutDir "%s"' % fwd(out))   # each DAC playback / tone -> out/play_<n>.wav
     lines += a.extra
     if a.serve:

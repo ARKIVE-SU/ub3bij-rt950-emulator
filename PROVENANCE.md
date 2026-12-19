@@ -29,6 +29,8 @@ publication and are not in this repository's history.
 | `emu/models/Rt950Lcd.cs` | ST7789V datasheet | Wiring: Ferrite `board.rs`; `DataPixels16` fast path for Hiram/RAD950 16-bit pixel loops |
 | `emu/models/Rt950Keypad.cs` | — | Matrix layout: Ferrite `crates/ferrite-core/src/keys.rs` (facts) |
 | `emu/models/Rt950Gps.cs` | Standard NMEA-0183 (`$GPGGA`, `$GPVTG`, `$GPZDA`) | `USART3` 9600 / `PA8` `GPS_PWR_N`: Ferrite `board.rs`, community hardware notes (facts) |
+| `emu/models/Rt950Bt.cs` | — | `USART1` (PA9/PA10) transparent UART bridge and `PB9` `BT_PWR_EN`: community notes (facts) |
+| `tools/cps_probe.py` | — | RT-950 Pro CPS UART framing (`PROGRAMBT9000U`, `F`, `M`, `S`, `R`, `E`): community notes (facts) |
 | `emu/models/Rt950Board.cs` | — | Pin roles: Ferrite `board.rs`, JKI757's pinout; `PA11` (`PWR_HOLD`) / `PB9` (`BT_PWR_EN`): Jason Martin (`jaymart1983`) |
 | `emu/models/Bk4829.cs` | Our own state machine; Beken BK4819 V3 register list (power-on values, squelch, interrupts, CTCSS, scan) | 3-wire protocol: Ferrite `drivers/bk4829/src/wire.rs`; `AfterFall` read-timing fix and dual-BK4829 confirmation: Jason Martin (`jaymart1983`) |
 | `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records) | Response values as in Ferrite's SI4732 test mock (facts); configurable `PartNumber` (`0x3F` seen on hardware by Jason Martin / `jaymart1983`) |
