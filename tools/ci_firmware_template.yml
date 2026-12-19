@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: 0BSD
+# Copy this file to .github/workflows/rt950-emu.yml in your RT-950 Pro firmware repository.
+# It builds your firmware, installs portable Renode 1.17.1, runs the pre-flight safety check
+# (bootloader tags 0x3E0/0x7E0, PA11 latch, LCD activity, BK4829 PA/LDOs, PTT release),
+# optionally runs a declarative scenario JSON, and uploads the standalone HTML report.
+name: RT-950 Pro Emulator CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    env:
+      # Replace these with your build outputs:
+      FIRMWARE_BTF: build/firmware.btf
+      MCU_BIN: build/mcu.bin
+      SCENARIO_JSON: ""   # e.g. tests/emu_smoke.json
+      BOOT_SECONDS: "3.0"
+      SPI_FLASH: "w25q128"  # or zbit4m
+    steps:
+      - name: Checkout firmware repository
+        uses: actions/checkout@v4
+
+      - name: Build firmware
+        run: |
+          echo "Replace this step with your firmware build command."
+          # Examples:
+          #   C (bare-metal):  python .rt950-emu/examples/hello-rt950/build.py
+          #   Rust (Ferrite):  cargo build --release
+          #   Custom Makefile: make
+
+      - name: Checkout UB3BIJ RT-950 Pro Emulator
+        uses: actions/checkout@v4
+        with:
+          repository: ARKIVE-SU/ub3bij-rt950-emulator
+          path: .rt950-emu
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install pillow numpy scipy
+
+      - name: Cache portable Renode 1.17.1
+        uses: actions/cache@v4
+        with:
+          path: .rt950-emu/tools-bin/renode_1.17.1-portable
+          key: renode-1.17.1-linux-portable
+
+      - name: Install portable Renode 1.17.1
+        run: python .rt950-emu/tools/setup_renode.py --install --platform linux
+
+      - name: Run pre-flight safety check
+        env:
+          RENODE: ${{ github.workspace }}/.rt950-emu/tools-bin/renode_1.17.1-portable/renode
+        run: |
+          python .rt950-emu/tools/preflight.py "$FIRMWARE_BTF" \
+            --flash "$SPI_FLASH" \
+            --seconds "$BOOT_SECONDS" \
+            --ptt \
+            --html preflight-report.html \
+            --json preflight-report.json
+
+      - name: Run optional emulator scenario
+        if: env.SCENARIO_JSON != ''
+        env:
+          RENODE: ${{ github.workspace }}/.rt950-emu/tools-bin/renode_1.17.1-portable/renode
+        run: |
+          python .rt950-emu/emu/scenario.py "$SCENARIO_JSON" --image "$MCU_BIN" --flash "$SPI_FLASH"
+
+      - name: Upload pre-flight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rt950-preflight-report
+          path: |
+            preflight-report.html
+            preflight-report.json

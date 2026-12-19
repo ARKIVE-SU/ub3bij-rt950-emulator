@@ -35,6 +35,7 @@ This is a work in progress, published early so others can use it and help. Order
 - **BK4829 selectivity, capture effect & audio telemetry:** `REG_43` narrow 12.5 kHz / wide 25 kHz filter (`RxBandwidth`), opt-in `Interference` (co-channel noise/glitch), `REG_6F` AF level, `TONE1`/`TONE2` (`REG_70..72`), PA power estimator (`TxPower`/`RadioPower`), and read-only `SpeakerState`.
 - **SI4732 audio & SSB telemetry:** volume/mute (`0x4000`/`0x4001`), SSB BFO/bandwidth (`0x0101`/`0x0102`), `StationAudio` WAV streaming into `adc1` gated by mute/volume/power.
 - **Dynamic battery & power latch:** opt-in `adc1 BatteryAuto` (drain + TX sag scaled by `REG_36`), `board PowerEnforce`/`PowerSwitch` (`PA11` latch halt).
+- **Turnkey CI kit for firmware authors** (`tools/setup_renode.py`, `tools/ci_firmware_template.yml`, `docs/ci-for-firmware-authors.md`): one-command portable Renode 1.17.1 setup and ready-to-copy GitHub Actions pre-flight workflow.
 - **Pre-flight firmware safety checker** (`tools/preflight.py`, `start-preflight.bat`/`.sh`): drag-and-drop `.btf`/`.ffw`/`.bin` web UI & CLI generating standalone RU/EN HTML reports with embedded LCD screenshots and PASS/WARN/FAIL verdict.
 - **Hardware map & bootloader safety:** CC0 EN/RU `docs/hardware-map.html`, `hw_lint.py --ptt` / `--screenshot`, and `0x7E0` stock bootloader tag validation across `fwunpack.py`/`fwpack.py`/`hello-rt950`.
 - Regression (8/8 pixel-identical); transmit audio capture; `At32GpioPort` input-pin warning cleanup.

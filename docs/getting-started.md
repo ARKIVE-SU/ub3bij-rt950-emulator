@@ -17,7 +17,14 @@ From nothing to a firmware running on the emulated RT-950 Pro, in about ten minu
 
 ## 2. Put Renode where the scripts look for it
 
-Unpack the portable Renode into `tools-bin/renode_1.17.1-portable/` inside this repository, so that
+The easiest way is the one-command installer:
+
+```bash
+python tools/setup_renode.py --install   # downloads official portable Renode 1.17.1 (Windows / Linux)
+python tools/setup_renode.py --check
+```
+
+Or manually unpack portable Renode into `tools-bin/renode_1.17.1-portable/` inside this repository, so that
 `tools-bin/renode_1.17.1-portable/renode.exe` exists. Or leave it anywhere and set the environment variable:
 
 ```bash

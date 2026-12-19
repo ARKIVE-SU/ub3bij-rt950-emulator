@@ -17,6 +17,7 @@ Verifies:
  10. KISS TNC framing and AX.25 UI codec round-trip (tools/kiss_probe.py).
  11. BTF firmware packer round-trip (tools/fwpack.py <-> tools/fwunpack.py).
  12. Pre-flight firmware checker static mode & HTML report (tools/preflight.py).
+ 13. Renode setup helper & firmware CI template (tools/setup_renode.py, tools/ci_firmware_template.yml).
 """
 import glob
 import os
@@ -208,6 +209,17 @@ def main():
     rep_bad = preflight.check_firmware(bad_btf, "bad.btf", static_only=True)
     assert rep_bad["verdict"] == "FAIL" and rep_bad["fails"] >= 1, "expected FAIL, got %r" % (rep_bad,)
     print("OK  preflight.py static PASS/FAIL & standalone HTML report verified")
+
+    # 13. Renode setup helper & firmware CI template
+    import setup_renode  # noqa: E402
+    for plat in ("windows", "linux"):
+        u = setup_renode.release_url(plat)
+        assert u.startswith("https://github.com/renode/renode/releases/download/v1.17.1/"), "bad URL: %s" % u
+    ci_tpl = os.path.join(ROOT, "tools", "ci_firmware_template.yml")
+    assert os.path.isfile(ci_tpl), "missing tools/ci_firmware_template.yml"
+    ci_txt = open(ci_tpl, "r", encoding="utf-8").read()
+    assert "setup_renode.py" in ci_txt and "preflight.py" in ci_txt, "incomplete CI template"
+    print("OK  setup_renode.py URLs & ci_firmware_template.yml verified")
 
     print("ALL SMOKE CHECKS PASSED")
 

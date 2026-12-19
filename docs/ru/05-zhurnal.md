@@ -328,3 +328,14 @@
 - **Проверки:** `hello.btf` CLI (`PREFLIGHT WARN: 0 FAIL, 1 WARN`), сломанный `.btf` без тега `0x7E0`
   (`PREFLIGHT FAIL`, код возврата `1`), живой HTTP API (`POST /api/check`), `check_smoke.py` (26 Python-файлов,
   **94 чистых файла**), регрессия **8/8** попиксельно совпала.
+
+### Этап 18 — готовый CI-комплект для авторов прошивок и автоустановка Renode
+
+- **`tools/setup_renode.py`:** чистый (0BSD, stdlib) установщик и поисковик портативной сборки **Renode 1.17.1**
+  для Windows и Linux (`--check`, `--install`, `--platform`, `--url-only`, `--force`).
+- **`tools/ci_firmware_template.yml` и `docs/ci-for-firmware-authors.md`:** готовый шаблон GitHub Actions для
+  внешних репозиториев прошивок (сборка → установка/кэш Renode → `preflight.py --ptt` → опциональный
+  `scenario.py` → загрузка `preflight-report.html`/`.json` артефактами).
+- Обновлён `docs/getting-started.md` (установка Renode одной командой).
+- **Проверки:** `setup_renode.py --check` (`OK`), локальный сухой прогон CI на `hello-rt950` (сборка → `preflight.py`
+  → `hello_starter.json`), `check_smoke.py` (27 Python-файлов, **97 чистых файлов**), регрессия **8/8** попиксельно совпала.

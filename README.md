@@ -18,7 +18,7 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 
 <p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Project page: ub3bij.ru/rt950</b></a></p>
 
-<p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/hardware-map.html">Hardware map</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
+<p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/ci-for-firmware-authors.md">CI for firmware authors</a> · <a href="docs/hardware-map.html">Hardware map</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 
 ---
 
@@ -84,6 +84,7 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/fwpack.py` packs raw `.bin` images into `.btf`;
 `tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O, optional `--ptt` active TX/release check and `--screenshot`);
 `tools/preflight.py` (`start-preflight.bat` / `start-preflight.sh`) provides a one-click drag-and-drop `.btf`/`.ffw`/`.bin` pre-flight checker with a standalone RU/EN HTML report and embedded LCD screenshot;
+`tools/setup_renode.py` installs portable Renode 1.17.1 in one command and `tools/ci_firmware_template.yml` adds automated pre-flight CI to any firmware repository (see [CI for firmware authors](docs/ci-for-firmware-authors.md));
 `tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass);
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, PTT);
 `docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
