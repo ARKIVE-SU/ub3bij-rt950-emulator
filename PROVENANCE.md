@@ -33,7 +33,8 @@ publication and are not in this repository's history.
 | `tools/cps_probe.py` | — | RT-950 Pro CPS UART framing (`PROGRAMBT9000U`, `F`, `M`, `S`, `R`, `E`): community notes (facts) |
 | `emu/models/Rt950Board.cs` | — | Pin roles: Ferrite `board.rs`, JKI757's pinout; `PA11` (`PWR_HOLD`) / `PB9` (`BT_PWR_EN`): Jason Martin (`jaymart1983`) |
 | `emu/models/Bk4829.cs` | Our own state machine; Beken BK4819 V3 register list (power-on values, squelch, interrupts, CTCSS, scan) | 3-wire protocol: Ferrite `drivers/bk4829/src/wire.rs`; `AfterFall` read-timing fix and dual-BK4829 confirmation: Jason Martin (`jaymart1983`) |
-| `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records) | Response values as in Ferrite's SI4732 test mock (facts); configurable `PartNumber` (`0x3F` seen on hardware by Jason Martin / `jaymart1983`) |
+| `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records; `FM_RDS_STATUS` 0A/2A groups) | Response values as in Ferrite's SI4732 test mock (facts); configurable `PartNumber` (`0x3F` seen on hardware by Jason Martin / `jaymart1983`) |
+| `emu/link_radios.py` | — | Two-session lockstep virtual ether (carrier, CTCSS, WAV forwarding) |
 | `tools/make_dummy_ssbpatch.py` | — | Bundle layout PFXSSB01: PocketFox `src/drivers/ssbpatch.c` (facts); contains no Silicon Labs code |
 | `emu/models/W25qFlash.cs` | Winbond W25Q128JV datasheet | Zbit 4 MB profile (`--flash zbit4m`, JEDEC `5E 40 16`): Jason Martin (`jaymart1983`) |
 | `tools/fwunpack.py` | — | BTF container format: Ferrite `tools/btf.py`, nicsure's 950Crypt / Hex2BTF950 (facts) |

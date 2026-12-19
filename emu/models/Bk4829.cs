@@ -225,10 +225,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- transmit: REG_30 bit 1 (the transmit chain; receive is 0xBFF1, bit 1 clear) ----
         public bool Transmitting => (regs[0x30] & 2) != 0;
+        // Configured transmit CTCSS tone (Hz, 0 if disabled).
+        public double TxToneHz => ((regs[0x51] & 0x9000) == 0x9000 && ctc1 != 0) ? Math.Round(ctc1 / ToneFactor(), 1) : 0.0;
         // Both chips at once, for the web panel: "TX 146520000" or "RX".
         public string Radio()
         {
             lock(chips) { foreach(var c in chips) { if(c.Transmitting) { return "TX " + c.TunedHz; } } }
+            return "RX";
+        }
+        // Both chips with CTCSS tone, for linked radios: "TX 146520000 88.5" or "RX".
+        public string RadioFull()
+        {
+            lock(chips)
+            {
+                foreach(var c in chips)
+                {
+                    if(c.Transmitting)
+                    {
+                        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "TX {0} {1:F1}", c.TunedHz, c.TxToneHz);
+                    }
+                }
+            }
             return "RX";
         }
         private static readonly System.Collections.Generic.List<Bk4829> chips = new System.Collections.Generic.List<Bk4829>();

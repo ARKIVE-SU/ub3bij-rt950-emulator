@@ -144,6 +144,8 @@ def main(argv=None):
     ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth transparent UART) as a TCP socket server on this port")
     ap.add_argument("--exact", action="store_true", help="no firmware fast paths (hooks); slower")
     ap.add_argument("--trace", action="store_true", help="log every peripheral access (big)")
+    ap.add_argument("--profile", type=int, nargs="?", const=40, default=0,
+                    help="sample cpu PC N times across --seconds and print a top-10 hotspot histogram (default N=40)")
     a = ap.parse_args(argv)
 
     name = a.name or os.path.basename(os.path.dirname(os.path.abspath(a.image)))
@@ -194,7 +196,14 @@ def main(argv=None):
                              stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT)
         print("Renode pid %d, monitor on 127.0.0.1:%d, out %s" % (p.pid, a.serve, out))
         return p
-    lines += ['emulation RunFor "%s"' % a.seconds]
+    if a.profile and a.profile > 0:
+        n = a.profile
+        dt = a.seconds / float(n)
+        for _ in range(n):
+            lines.append('emulation RunFor "%g"' % dt)
+            lines.append("cpu PC")
+    else:
+        lines += ['emulation RunFor "%s"' % a.seconds]
     shots = 0
     for t in a.then:
         secs, cmd = t.split("|", 1)
@@ -220,6 +229,18 @@ def main(argv=None):
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
     text = r.stdout + r.stderr
     open(state.replace("/", os.sep), "w", encoding="utf-8").write(text)
+    if a.profile and a.profile > 0:
+        from collections import Counter
+        pcs = [m.group(1).lower() for m in re.finditer(r"^(?:\([^)]+\)\s+)?(0x0?8[0-9a-fA-F]{6})\s*$", text, re.M)][:a.profile]
+        # Drop the final cpu PC duplicate if it exceeds sample count slightly
+        counts = Counter(pcs).most_common(10)
+        total = sum(Counter(pcs).values()) or 1
+        prof_lines = ["PC profile (%d samples across %.3fs):" % (total, a.seconds)]
+        for rank, (pc, hits) in enumerate(counts, 1):
+            prof_lines.append("  %2d. %s  %3d hits  (%5.1f%%)" % (rank, pc, hits, 100.0 * hits / total))
+        prof_txt = "\n".join(prof_lines) + "\n"
+        open(os.path.join(out, "profile.txt"), "w", encoding="utf-8").write(prof_txt)
+        print(prof_txt.rstrip())
     tail = [l for l in text.splitlines() if l.strip() and not l.startswith("(")][-12:]
     print("\n".join(tail))
     for n in ["lcd"] + ["shot%d" % i for i in range(1, shots + 1)]:

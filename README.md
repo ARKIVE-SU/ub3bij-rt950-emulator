@@ -76,7 +76,9 @@ GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
 squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, frequency scan; shared "air"),
-SI4732 (command set, SSB patch download, configurable `PartNumber`, always ready), watchdog.
+SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, always ready), watchdog.
+Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
+`run.py --profile` samples PC hotspots.
 
 ## Quick start
 
@@ -116,7 +118,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
-- **Missing:** USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
+- **Missing:** USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), battery charging, the stock
   bootloader's update mode (the bootloader itself can be loaded with `--boot`).
 - **Stock resources:** the stock firmware's fonts and icons are in the radio's SPI flash. They are Radtel's and are
   not distributed here; read them from your own radio (for example with a read-only flash backup tool).

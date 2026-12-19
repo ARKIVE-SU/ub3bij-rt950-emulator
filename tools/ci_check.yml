@@ -1,0 +1,34 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install pillow numpy scipy
+
+      - name: Syntax-check Python modules and tools
+        run: python -m py_compile emu/*.py tools/*.py
+
+      - name: Smoke-test clean-room generators
+        run: |
+          python tools/make_calibration.py /tmp/cal.img
+          python tools/make_stock_fonts.py /tmp/fonts.img
+          python emu/ft8gen.py "CQ UB3BIJ KO85" /tmp/ft8.wav --slots 1
+          test -s /tmp/cal.img
+          test -s /tmp/fonts.img
+          test -s /tmp/ft8.wav
+
+      - name: Ensure no firmware or dump binaries are committed
+        run: |
+          ! git ls-files | grep -iE '\.(btf|ffw|bin|img)$'

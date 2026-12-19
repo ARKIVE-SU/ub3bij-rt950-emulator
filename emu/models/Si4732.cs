@@ -10,6 +10,7 @@
 // is not run. After the first other command the chip counts as patched; GET_REV RESP4/5 then report a patch ID
 // (here: the 16-bit sum of the patch bytes, our choice). A record outside patch mode answers with ERR (bit 6).
 // Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20 / si PartNumber 0x3F
+//   si Rds "UB3BIJ" / si RdsText "RT-950 Pro Emulator" / si RdsClear
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
@@ -35,6 +36,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public int Rssi { get; set; } = 25;
         public int Snr { get; set; } = 10;
         public byte PartNumber { get; set; } = 32;
+        public ushort RdsPi { get; set; } = 0x5254;
+        public string RdsPs { get; private set; } = "";
+        public string RdsRt { get; private set; } = "";
         public int Commands { get; private set; }
         public int PatchRecords { get; private set; }
         public int PatchBytes { get; private set; }
@@ -52,12 +56,67 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }
 
+        public void Rds(string stationName)
+        {
+            if(string.IsNullOrEmpty(stationName)) { RdsPs = ""; }
+            else { var s = stationName.Length > 8 ? stationName.Substring(0, 8) : stationName.PadRight(8); RdsPs = s; }
+            RebuildRds();
+        }
+
+        public void RdsText(string text)
+        {
+            if(string.IsNullOrEmpty(text)) { RdsRt = ""; }
+            else
+            {
+                var s = text.Length > 64 ? text.Substring(0, 64) : text;
+                var rem = s.Length % 4;
+                if(rem != 0) { s = s.PadRight(s.Length + (4 - rem)); }
+                RdsRt = s;
+            }
+            RebuildRds();
+        }
+
+        public void RdsClear()
+        {
+            RdsPs = "";
+            RdsRt = "";
+            rdsQueue.Clear();
+            rdsLast = null;
+        }
+
+        private void RebuildRds()
+        {
+            rdsQueue.Clear();
+            if(!string.IsNullOrEmpty(RdsPs))
+            {
+                for(int seg = 0; seg < 4; seg++)
+                {
+                    var c0 = (byte)(RdsPs[seg * 2] & 0x7F);
+                    var c1 = (byte)(RdsPs[seg * 2 + 1] & 0x7F);
+                    rdsQueue.Enqueue(new ushort[] { RdsPi, (ushort)(0x0000 | seg), 0xE0CD, (ushort)((c0 << 8) | c1) });
+                }
+            }
+            if(!string.IsNullOrEmpty(RdsRt))
+            {
+                var segs = RdsRt.Length / 4;
+                for(int seg = 0; seg < segs; seg++)
+                {
+                    var c0 = (byte)(RdsRt[seg * 4] & 0x7F);
+                    var c1 = (byte)(RdsRt[seg * 4 + 1] & 0x7F);
+                    var c2 = (byte)(RdsRt[seg * 4 + 2] & 0x7F);
+                    var c3 = (byte)(RdsRt[seg * 4 + 3] & 0x7F);
+                    rdsQueue.Enqueue(new ushort[] { RdsPi, (ushort)(0x2000 | seg), (ushort)((c0 << 8) | c1), (ushort)((c2 << 8) | c3) });
+                }
+            }
+        }
+
         public string Status()
         {
             var mode = func == 0 ? "FM" : func == 1 ? (Patched && props.ContainsKey(0x0101) ? "SSB" : "AM") : func < 0 ? "-" : func.ToString();
-            return string.Format("reset {0}, powered {1}, mode {2}, freq {3}, props {4}, commands {5}, patch {6}",
+            return string.Format("reset {0}, powered {1}, mode {2}, freq {3}, props {4}, commands {5}, patch {6}{7}",
                 inReset, powered, mode, freq, props.Count, Commands,
-                patchMode || Patched ? string.Format("{0} ({1} records, {2} bytes, id 0x{3:X4})", Patched ? "loaded" : "loading", PatchRecords, PatchBytes, patchSum) : "none");
+                patchMode || Patched ? string.Format("{0} ({1} records, {2} bytes, id 0x{3:X4})", Patched ? "loaded" : "loading", PatchRecords, PatchBytes, patchSum) : "none",
+                !string.IsNullOrEmpty(RdsPs) || !string.IsNullOrEmpty(RdsRt) ? string.Format(", rds \"{0}\"", RdsPs.TrimEnd()) : "");
         }
 
         public void OnGPIO(int number, bool value)
@@ -231,9 +290,41 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x43: // AM_RSQ_STATUS
                 reply = new byte[] { s, 0, 0x01, 0, (byte)Rssi, (byte)Snr, 0, 0 };
                 break;
-            case 0x24: // FM_RDS_STATUS: FIFO empty
-                reply = new byte[13]; reply[0] = s;
+            case 0x24: // FM_RDS_STATUS (AN332): empty FIFO unless RDS PS/RT is configured
+            {
+                var arg1 = Arg(c, 1);
+                var statusOnly = (arg1 & 0x04) != 0;
+                var mtFifo = (arg1 & 0x02) != 0;
+                if(mtFifo) { rdsQueue.Clear(); }
+                if(string.IsNullOrEmpty(RdsPs) && string.IsNullOrEmpty(RdsRt))
+                {
+                    reply = new byte[13]; reply[0] = s;
+                    break;
+                }
+                if(rdsQueue.Count == 0) { RebuildRds(); }
+                ushort[] g;
+                if(statusOnly)
+                {
+                    g = rdsLast ?? (rdsQueue.Count > 0 ? rdsQueue.Peek() : new ushort[4]);
+                }
+                else
+                {
+                    g = rdsQueue.Count > 0 ? rdsQueue.Dequeue() : new ushort[4];
+                    rdsLast = g;
+                    if(rdsQueue.Count == 0) { RebuildRds(); }
+                }
+                var used = (byte)Math.Min(25, rdsQueue.Count + 1);
+                var r0 = (byte)(0x80 | (stc ? 0x01 : 0x00) | 0x04); // CTS | RDSINT
+                reply = new byte[] {
+                    r0, 0x05, 0x01, used,
+                    (byte)(g[0] >> 8), (byte)g[0],
+                    (byte)(g[1] >> 8), (byte)g[1],
+                    (byte)(g[2] >> 8), (byte)g[2],
+                    (byte)(g[3] >> 8), (byte)g[3],
+                    0x00
+                };
                 break;
+            }
             default:
                 reply = new byte[16]; reply[0] = s;
                 break;
@@ -277,6 +368,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly int sdaPin, address;
         private readonly List<byte> rx = new List<byte>();
         private readonly Dictionary<int, ushort> props = new Dictionary<int, ushort>();
+        private readonly Queue<ushort[]> rdsQueue = new Queue<ushort[]>();
+        private ushort[] rdsLast;
         private IGPIOReceiver port;
         private Phase phase;
         private bool sda, scl, slaveLow, addrPhase, reading, masterAck, powered, stc, patchMode, inReset = true;

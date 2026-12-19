@@ -15,8 +15,8 @@ Contents: [run.py](#runpy) · [web panel](#web-panel) · [keys](#keys-and-button
 
 ```
 python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--spi FILE] [--name NAME]
-                        [--flash w25q128|zbit4m] [--boot] [--exact] [--trace] [--serve PORT]
-                        [--uart4-port PORT] [--bt-port PORT]
+                        [--flash w25q128|zbit4m] [--boot] [--exact] [--trace] [--profile [N]]
+                        [--serve PORT] [--uart4-port PORT] [--bt-port PORT]
 ```
 
 | Option | Meaning |
@@ -30,6 +30,7 @@ python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--sp
 | `--boot` | Also load the stock bootloader (`work/bootloader.bin` or the path in `RT950_BOOTLOADER`; not included) and start from 0x08000000 like the real radio |
 | `--exact` | No fast paths: every byte goes through the modelled buses. Slower; use it to rule the fast paths out |
 | `--trace` | Log every peripheral access to `renode.log` (large) |
+| `--profile [N]` | Sample `cpu PC` N times (default 40) across `--seconds`, print a top-10 hotspot histogram, and write `profile.txt` |
 | `--serve PORT` | Interactive: start Renode with its monitor on TCP PORT and return (the web panel uses this) |
 | `--flash PROFILE` | SPI flash chip profile: `w25q128` (16 MB, JEDEC `EF 40 18`, default) or `zbit4m` (4 MB, `5E 40 16`) |
 | `--uart4-port PORT` | Expose UART4 (CPS/CHIRP/KISS/console) as a TCP socket server on `127.0.0.1:PORT` |
@@ -62,6 +63,20 @@ python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200
 
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
 selects session key 0, reads the requested 128-byte block, and closes the session cleanly.
+
+## Two radios in one virtual ether
+
+```bash
+python emu/link_radios.py --a work/hiram-tx/mcu.bin --b work/hiram-tx/mcu.bin \
+    --seconds 8 --slice 0.5 \
+    --then-a '5.0|keypad Press "HASH" 150' --then-a '6.5|board Set "E3" false' \
+    --then-b '5.0|keypad Press "HASH" 150'
+```
+
+Both sessions advance in lockstep virtual-time slices. When either radio transmits (`bk0 RadioFull`), its frequency,
+level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other radio's air, and removed when TX stops.
+New non-empty DAC recordings (`play_<n>.wav`) are automatically streamed to the receiver's `adc1` input unless
+`--no-audio` is passed.
 
 PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT; `V` = V/M;
 `S` = SLOT (A/B/C); Space = PTT; F1 / F2 = side keys. A click shorter than 0.4 s is a short press; holding longer is a
@@ -233,8 +248,8 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` |
-| `si` (SI4732) | `Status` (also shows the SSB patch: records, bytes, id) · `PartNumber n` · `Trace true` · `Rssi n` · `Snr n` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
