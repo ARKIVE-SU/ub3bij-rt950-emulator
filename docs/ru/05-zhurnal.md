@@ -552,3 +552,20 @@
   приёмника: `FSK RX: 0B=0x0050 W0=0xCAFE W1=0xBABE`), живой сценарий `ADC1` (`65.0 C / 0x61D`, заряд
   `7000 → 7500 → 8400 мВ`, `VBAT: 8386 mV`), `preflight --boot --ptt` (`0 FAIL`, `1 WARN` от загрузчика),
   `rt950.py smoke` (**25 проверок**), регрессия **8/8** попиксельно совпала (`1м 57с`).
+
+### Этап 35 — баннер сбоев Cortex-M, управление температурой/зарядкой и рекордер сценариев в Web UI
+
+- **`emu/webui.py`:**
+  - добавлен класс `ScenarioRecorder` (`● Rec` / `■ Stop`, `POST /record?action=start|stop|clear`,
+    `GET /record.json?download=1`), который записывает нажатия/удержания клавиш, энкодер, эфир (`signal`, `dcs`,
+    `clear_air`), `mic_level`, `gps_fix`, `uart4`, `adc_temp` и `battery_dynamic` с автоматическими паузами `run_for`
+    в готовый для `emu/scenario.py` JSON;
+  - добавлен живой баннер сбоев Cortex-M4 (`#faultBox`, опрос `SCB_ICSR` каждые 5 кадров + `GET /crash` с
+    `crash_report.inspect_monitor`);
+  - в панель **Battery & Power** добавлены зарядка АКБ (`chg`, `crate`, `max`) и датчик температуры `ADC1` ch16
+    (`POST /temp?c=...`), все строки переведены на RU/EN.
+- **`tools/check_smoke.py`:** добавлен тест #24 для `webui.ScenarioRecorder` (паузы `run_for` и валидация схемы).
+- **Проверки:** живой прогон Web UI (`25.0 C (raw 0x6EE)`, `Thread`, запись 7 шагов → `recorded_live.json` →
+  повторный прогон `SCENARIO PASS: live_s35`), живой тест `HardFault` (`.hword 0xDE00` → баннер
+  `HardFault [FORCED, UNDEFINSTR] faulting PC=0x08003800` и `/crash`), `rt950.py smoke` (**26 проверок**),
+  регрессия **8/8** попиксельно совпала (`2м 04с`).

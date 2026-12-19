@@ -422,6 +422,23 @@ def main():
     assert not s34_errs, s34_errs
     print("OK  link_radios.py --no-fsk & ADC1 temp/charge scenario schema verified")
 
+    # 24. Stage 35: Web UI ScenarioRecorder export & validation
+    import webui as _webui  # noqa: E402
+    rec = _webui.ScenarioRecorder()
+    rec.start(1.0, "smoke_rec")
+    rec.record(1.25, {"op": "press", "key": "MENU", "ms": 150})
+    rec.record(1.5, {"op": "hold", "key": "PTT", "down": True})
+    rec.record(1.8, {"op": "signal", "mhz": 146.52, "dbm": -73.0, "ctcss_hz": 0.0})
+    rec.record(2.0, {"op": "adc_temp", "celsius": 55.0})
+    rec.record(2.2, {"op": "battery_dynamic", "enable": True, "base_mv": 7200, "charge": True, "charge_mv_per_sec": 300})
+    rec.record(2.6, {"op": "hold", "key": "PTT", "down": False})
+    rec.stop(2.9)
+    rec_doc = rec.to_dict()
+    assert rec.status() == {"recording": False, "steps": len(rec_doc["steps"])}, rec.status()
+    assert not _scen.validate_scenario(rec_doc), _scen.validate_scenario(rec_doc)
+    assert any(s["op"] == "run_for" for s in rec_doc["steps"]), rec_doc
+    print("OK  webui.ScenarioRecorder delta run_for & schema validation verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

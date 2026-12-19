@@ -53,7 +53,7 @@ keypad, side keys, PTT, rotary encoder buttons (`↺ -1` / `↻ +1`), **TX/RX LE
 firmware transmits, live power pin telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm,
 CTCSS Hz, DCS code), a **GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a live **Transmit / beep
 audio** player (`/audio-out/play_<n>.wav`, optional auto-play), a **live UART4 console** (with command input and clear),
-a collapsible **DTMF / RDS / VOX** panel, and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
+a collapsible **DTMF / RDS / VOX** panel, a **Battery & Power** panel (voltage, TX sag, drain, **charging**, and **ADC1 ch16 temperature**), a live **Cortex-M fault alert banner** (`/crash` JSON), a **Scenario Recorder** (`● Rec` → `rt950_scenario.json` ready for `emu/scenario.py`), and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
 
 ## CPS over TCP
 

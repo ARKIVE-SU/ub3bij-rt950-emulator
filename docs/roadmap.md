@@ -22,7 +22,7 @@ This is a work in progress, published early so others can use it and help. Order
 - **SPI flash** profiles (`w25q128` 16 MB and `--flash zbit4m` 4 MB, JEDEC `5E 40 16`).
 - **UART peripherals & bridges:** GPS NMEA-0183 (`USART3`, `PA8`), Bluetooth (`USART1`, `PB9`), TCP bridges (`--uart4-port`, `--bt-port`) and `tools/cps_probe.py` (read, multi-block `--dump`, `--write-file`; verified live against Stock V0.27).
 - FT8 decoded by PocketFox from real recordings; FT8 signal generator; clean-room **APRS 1200-baud AFSK WAV generator** (`tools/aprsgen.py`); **tone/DTMF generator & WAV analyzer** (`tools/tonegen.py`, `tools/wavinfo.py`).
-- Bilingual **RU/EN** web panel (`emu/webui.py`) with `--host`, **TX/RX LEDs & PWM backlight readout**, live **browser audio player** (`/audio-out`), rotary knob, live **UART4 console**, DTMF/RDS/VOX/DCS controls, CTCSS, GPS, power telemetry, audio, keys.
+- Bilingual **RU/EN** web panel (`emu/webui.py`) with `--host`, **TX/RX LEDs & PWM backlight readout**, live **browser audio player** (`/audio-out`), **Cortex-M fault alert banner** (`/crash`), **Scenario Recorder** (`● Rec` → `/record.json`), **Battery/Charge/Temp controls**, rotary knob, live **UART4 console**, DTMF/RDS/VOX/DCS controls, CTCSS, GPS, power telemetry, audio, keys.
 - **Container & portable bundle:** `Dockerfile` (Renode 1.17.1 + Python 3.11) and `tools/make_bundle.py` (audited clean-room ZIP builder, optional `--renode-dir`).
 - **Auto-closing DAC WAVs** (`At32Dac.cs` closes triangle-mode `play_<n>.wav` after 200 ms `TMR6` idle).
 - **Bootloader update tool** (`tools/flash_btf.py`, verified live against `--boot` with erase + reset), one-click launchers (`start-webui.bat`, `start-webui.sh`).

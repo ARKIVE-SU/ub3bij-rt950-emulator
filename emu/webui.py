@@ -17,8 +17,13 @@ import argparse, json, os, queue, re, socket, struct, sys, threading, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+TOOLS = os.path.join(ROOT, "tools")
 sys.path.insert(0, HERE)
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
 import run  # noqa: E402
+import crash_report  # noqa: E402
 
 PROMPT = re.compile(rb"\((?:rt950|monitor)\) ?$")
 MATRIX = ["MENU", "UP", "DOWN", "LEFT", "RIGHT", "SLOT", "EXIT", "VM", "STAR", "HASH",
@@ -116,6 +121,58 @@ def _free_port():
         return s.getsockname()[1]
 
 
+class ScenarioRecorder:
+    """Thread-safe recorder that exports interactive Web UI actions as emu/scenario.py JSON."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = False
+        self.name = "recorded_scenario"
+        self.steps = []
+        self.last_vtime = 0.0
+
+    def start(self, vtime, name="recorded_scenario"):
+        with self.lock:
+            self.name = (name or "recorded_scenario").strip() or "recorded_scenario"
+            self.steps = []
+            self.active = True
+            self.last_vtime = float(vtime)
+
+    def record(self, vtime, step):
+        with self.lock:
+            if not self.active:
+                return
+            now = float(vtime)
+            dt = round(now - self.last_vtime, 2)
+            if dt >= 0.05:
+                self.steps.append({"op": "run_for", "seconds": dt})
+                self.last_vtime = now
+            self.steps.append(dict(step))
+
+    def stop(self, vtime):
+        with self.lock:
+            if self.active:
+                now = float(vtime)
+                dt = round(now - self.last_vtime, 2)
+                if dt >= 0.05:
+                    self.steps.append({"op": "run_for", "seconds": dt})
+                    self.last_vtime = now
+                self.active = False
+
+    def clear(self):
+        with self.lock:
+            self.steps = []
+            self.active = False
+
+    def to_dict(self):
+        with self.lock:
+            return {"name": self.name, "steps": list(self.steps)}
+
+    def status(self):
+        with self.lock:
+            return {"recording": self.active, "steps": len(self.steps)}
+
+
 class Emu:
     def __init__(self, mon, out, slice_s, uart4_external=False, fast=False):
         self.mon, self.out, self.slice = mon, out, slice_s
@@ -130,8 +187,11 @@ class Emu:
         self.txpower = "OFF"
         self.speaker = ""
         self.battery = ""
+        self.temp = ""
+        self.fault = None
         self.spi_summary = ""
         self.fast = bool(fast)
+        self.recorder = ScenarioRecorder()
         self.lock = threading.Lock()
         self.uart4_external = uart4_external
         self.uart4_buf = bytearray()
@@ -219,9 +279,30 @@ class Emu:
             raise TimeoutError("SPI dump timed out")
         return open(path, "rb").read()
 
+    def inspect_crash(self):
+        box = {}
+        ev = threading.Event()
+        self.q.put(("CRASH", (box, ev)))
+        if not ev.wait(timeout=10):
+            raise TimeoutError("crash inspection timed out")
+        if "err" in box:
+            raise box["err"]
+        return box["rep"]
+
     def apply(self, name, down):
         if name == "CMD":                      # a monitor command queued by /signal
             self.mon.do(down)
+        elif name == "CRASH":
+            box, ev = down
+            try:
+                rep = crash_report.inspect_monitor(self.mon)
+                rep["in_fault"] = rep["faulted"]
+                rep["faulting_pc"] = rep.get("stacked", {}).get("pc")
+                box["rep"] = rep
+            except Exception as exc:
+                box["err"] = exc
+            finally:
+                ev.set()
         elif name == "SPI_DUMP":
             path, ev = down
             try:
@@ -251,6 +332,26 @@ class Emu:
             self.txpower = self.mon.do("bk0 RadioPower").strip().strip('"')
             self.speaker = self.mon.do("bk0 SpeakerState").strip().strip('"')
             self.battery = self.mon.do("adc1 BatteryStatus").strip().strip('"')
+            if self.frame % 5 == 0:
+                self.temp = self.mon.do("adc1 TempStatus").strip().strip('"')
+                try:
+                    icsr_s = self.mon.do("sysbus ReadDoubleWord 0xE000ED04").strip().strip('"')
+                    icsr = int(icsr_s, 16) if icsr_s.lower().startswith("0x") else int(icsr_s)
+                    if (icsr & 0x1FF) in (3, 4, 5, 6):
+                        rep = crash_report.inspect_monitor(self.mon)
+                        self.fault = {
+                            "in_fault": True,
+                            "exception": rep["exception"],
+                            "pc": rep["pc"],
+                            "faulting_pc": rep.get("stacked", {}).get("pc"),
+                            "cfsr_flags": rep.get("cfsr_flags", []),
+                            "hfsr_flags": rep.get("hfsr_flags", []),
+                            "summary": rep.get("summary", ""),
+                        }
+                    else:
+                        self.fault = None
+                except Exception:
+                    pass
             if self.frame % 10 == 0:
                 self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
             try:
@@ -273,6 +374,9 @@ img{display:block;border:3px solid #111;border-radius:6px;image-rendering:pixela
 .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
 button{background:#3a3e46;color:#eee;border:0;border-radius:8px;padding:12px 6px;font-size:15px;cursor:pointer;user-select:none}
 button:active,button.on{background:#6a8cff;color:#fff}
+button.rec-on{background:#c33;color:#fff;font-weight:bold}
+#faultBox{display:none;margin:6px 0;padding:8px 10px;border-radius:6px;background:#5a1f1f;border:1px solid #ff453a;color:#ffd8d6;font-size:12px}
+#faultBox a{color:#fff;font-weight:bold;margin-left:6px}
 .side{display:flex;gap:8px;margin-top:10px}.side button{flex:1;background:#4a3a3a}
 .knob{display:flex;gap:8px;margin-top:8px}.knob button{flex:1;background:#35404a;padding:8px 6px}
 .info{max-width:420px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
@@ -283,7 +387,7 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 <img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div>
 <div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
-<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><div id="spiInfo" style="font-size:12px;color:#9aa"></div><div style="display:flex;gap:6px;margin-top:6px;align-items:center"><a href="/lcd.png?download=1" download="rt950_lcd.png" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlPng">Save PNG</button></a><a href="/spi-dump" download="spi_live.img" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlSpi">Save SPI</button></a><label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;margin-left:6px"><input type="checkbox" id="fastChk" onchange="setFast(this.checked)"><span data-i18n="fastLbl">Fast (4×)</span></label></div><p id="hint">Hold a button with the mouse, or use the
+<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="faultBox"></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><div id="spiInfo" style="font-size:12px;color:#9aa"></div><div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap"><a href="/lcd.png?download=1" download="rt950_lcd.png" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlPng">Save PNG</button></a><a href="/spi-dump" download="spi_live.img" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlSpi">Save SPI</button></a><button type="button" id="recBtn" onclick="toggleRec()" style="padding:4px 10px;font-size:12px">● Rec</button><a id="recDl" href="/record.json?download=1" download="rt950_scenario.json" style="display:none;text-decoration:none"><button type="button" id="recDlBtn" style="padding:4px 10px;font-size:12px">JSON</button></a><label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;margin-left:6px"><input type="checkbox" id="fastChk" onchange="setFast(this.checked)"><span data-i18n="fastLbl">Fast (4×)</span></label></div><p id="hint">Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
@@ -313,8 +417,14 @@ PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXI
 <p><span data-i18n="batMvLbl">mV</span>: <input id="batmv" value="7800" size="5">
 <label><input type="checkbox" id="batauto"> <span data-i18n="batAutoLbl">Auto TX sag</span></label><br>
 <span data-i18n="batSagLbl">Sag mV</span>: <input id="batsag" value="600" size="4">
-<span data-i18n="batDrainLbl">Drain mV/s</span>: <input id="batdrain" value="0" size="4">
+<span data-i18n="batDrainLbl">Drain mV/s</span>: <input id="batdrain" value="0" size="4"><br>
+<label><input type="checkbox" id="batchg"> <span data-i18n="batChgLbl">Charge</span></label>
+<span data-i18n="batCrateLbl">Rate mV/s</span>: <input id="batcrate" value="0" size="4">
+<span data-i18n="batMaxLbl">Max mV</span>: <input id="batmax" value="8400" size="5">
 <button onclick="setBat()" data-i18n="batApply">Apply</button></p>
+<p><span data-i18n="tempLbl">Temp</span>: <input id="tempc" value="25" size="4"> °C
+<button onclick="setTemp()" data-i18n="tempSet">Set °C</button>
+<span id="tempst" style="font-size:12px;color:#9ee6a0;margin-left:6px"></span></p>
 </details></div>
 <script>
 const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
@@ -340,9 +450,16 @@ function setBat(){const mv=parseInt(document.getElementById('batmv').value,10);
  const auto=document.getElementById('batauto').checked?1:0;
  const sag=parseInt(document.getElementById('batsag').value,10)||0;
  const drain=parseFloat(document.getElementById('batdrain').value)||0;
- let q='auto='+auto+'&sag='+encodeURIComponent(sag)+'&drain='+encodeURIComponent(drain);
+ const chg=document.getElementById('batchg').checked?1:0;
+ const crate=parseFloat(document.getElementById('batcrate').value)||0;
+ const maxmv=parseInt(document.getElementById('batmax').value,10)||8400;
+ let q='auto='+auto+'&sag='+encodeURIComponent(sag)+'&drain='+encodeURIComponent(drain)+'&chg='+chg+'&crate='+encodeURIComponent(crate)+'&max='+encodeURIComponent(maxmv);
  if(!isNaN(mv))q+='&mv='+encodeURIComponent(mv);
  fetch('/battery?'+q,{method:'POST'})}
+function setTemp(){const c=parseFloat(document.getElementById('tempc').value);if(isNaN(c))return;
+ fetch('/temp?c='+encodeURIComponent(c),{method:'POST'})}
+let isRec=false;
+function toggleRec(){fetch('/record?action='+(isRec?'stop':'start'),{method:'POST'})}
 let spkCtx=null,osc1=null,osc2=null,g1=null,g2=null,nGain=null;
 function ensureSpk(){if(spkCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
  spkCtx=new AC();
@@ -399,7 +516,8 @@ const I18N={
   aoutH:"Transmit / beep audio",autoPlay:"Auto-play new sounds",vspkLbl:"Virtual speaker (BK4829 tones & squelch)",
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
-  batH:"Battery & Power",batMvLbl:"mV",batAutoLbl:"Auto TX sag",batSagLbl:"Sag mV",batDrainLbl:"Drain mV/s",batApply:"Apply",
+  batH:"Battery & Power",batMvLbl:"mV",batAutoLbl:"Auto TX sag",batSagLbl:"Sag mV",batDrainLbl:"Drain mV/s",batChgLbl:"Charge",batCrateLbl:"Rate mV/s",batMaxLbl:"Max mV",batApply:"Apply",
+  tempLbl:"Temp",tempSet:"Set °C",recStart:"● Rec",recStop:"■ Stop",faultPrefix:"CPU FAULT: ",
   knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",dlPng:"Save PNG",dlSpi:"Save SPI",fastLbl:"Fast (4×)",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
@@ -409,7 +527,8 @@ const I18N={
   aoutH:"Звук передачи / писк",autoPlay:"Автовоспроизведение новых звуков",vspkLbl:"Вирт. динамик (тоны и шумодав BK4829)",
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
-  batH:"Аккумулятор и питание",batMvLbl:"мВ",batAutoLbl:"Просадка при TX",batSagLbl:"Просадка мВ",batDrainLbl:"Разряд мВ/с",batApply:"Применить",
+  batH:"Аккумулятор и питание",batMvLbl:"мВ",batAutoLbl:"Просадка при TX",batSagLbl:"Просадка мВ",batDrainLbl:"Разряд мВ/с",batChgLbl:"Заряд",batCrateLbl:"Ток мВ/с",batMaxLbl:"Макс мВ",batApply:"Применить",
+  tempLbl:"Темп.",tempSet:"Задать °C",recStart:"● Запись",recStop:"■ Стоп",faultPrefix:"СБОЙ CPU: ",
   knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",dlPng:"Скачать PNG",dlSpi:"Скачать SPI",fastLbl:"Ускорение (4×)",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
@@ -429,7 +548,18 @@ let last=-1,lastU4='',lastAudio='',fastInit=false;function setFast(on){fetch('/f
  document.getElementById('txp').textContent=(s.txpower&&s.txpower!=='OFF')?s.txpower:'';
  if(s.power)document.getElementById('pw').textContent=s.power;
  if(s.battery)document.getElementById('batst').textContent=s.battery;
+ if(s.temp)document.getElementById('tempst').textContent=s.temp;
  if(s.spi)document.getElementById('spiInfo').textContent='SPI: '+s.spi;
+ const fb=document.getElementById('faultBox');
+ if(s.fault&&s.fault.in_fault){const fl=(s.fault.hfsr_flags||[]).concat(s.fault.cfsr_flags||[]).join(', ');
+  fb.textContent=t.faultPrefix+s.fault.exception+(fl?' ['+fl+']':'')+' PC='+(s.fault.faulting_pc||s.fault.pc);
+  const a=document.createElement('a');a.href='/crash';a.target='_blank';a.textContent='JSON';fb.appendChild(a);fb.style.display='block'}
+ else{fb.style.display='none'}
+ isRec=!!s.recording;const rbBtn=document.getElementById('recBtn');
+ rbBtn.textContent=isRec?t.recStop:t.recStart;rbBtn.classList.toggle('rec-on',isRec);
+ const rdl=document.getElementById('recDl');const rc=s.recorded_steps||0;
+ rdl.style.display=rc>0?'inline-block':'none';
+ if(rc>0)document.getElementById('recDlBtn').textContent='JSON ('+rc+')';
  updateSpk(s.speaker||'');
  if(s.indicators){const m=/RED=(\d) GREEN=(\d) BL=(\d+) KEYBL=(\d+)/.exec(s.indicators);
   if(m){document.getElementById('ledR').classList.toggle('on',m[1]==='1');
@@ -506,12 +636,25 @@ def main():
                 except Exception as exc:
                     self._send(500, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
             elif path_only == "/state":
+                rec_st = emu.recorder.status()
                 self._send(200, "application/json",
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
                                        "radio": emu.radio, "power": emu.power, "indicators": emu.indicators,
                                        "txpower": emu.txpower, "speaker": emu.speaker, "battery": emu.battery,
+                                       "temp": emu.temp, "fault": emu.fault,
+                                       "recording": rec_st["recording"], "recorded_steps": rec_st["steps"],
                                        "spi": emu.spi_summary, "fast": emu.fast,
                                        "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
+            elif path_only == "/crash":
+                try:
+                    rep = emu.inspect_crash()
+                    self._send(200, "application/json", json.dumps(rep, indent=2).encode("utf-8"))
+                except Exception as exc:
+                    self._send(500, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
+            elif path_only == "/record.json":
+                hdrs = {"Content-Disposition": 'attachment; filename="rt950_scenario.json"'} if "download=1" in self.path else None
+                body = (json.dumps(emu.recorder.to_dict(), indent=2) + "\n").encode("utf-8")
+                self._send(200, "application/json", body, extra_headers=hdrs)
             elif path_only == "/audio-out":
                 self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())
             elif path_only.startswith("/audio-out/"):
@@ -544,35 +687,88 @@ def main():
                 emu.key("CMD", "crm MipsScale %s" % ("0.25" if on else "1.0"))
                 self._send(200, "application/json", json.dumps({"fast": emu.fast}).encode("utf-8"))
                 return
+            if u.path == "/record":
+                q = parse_qs(u.query)
+                action = q.get("action", [""])[0].strip().lower()
+                if action == "start":
+                    emu.recorder.start(emu.vtime, q.get("name", ["recorded_scenario"])[0])
+                elif action == "stop":
+                    emu.recorder.stop(emu.vtime)
+                elif action == "clear":
+                    emu.recorder.clear()
+                else:
+                    self._send(400, "text/plain", b"bad record action")
+                    return
+                self._send(200, "application/json", json.dumps(emu.recorder.status()).encode("utf-8"))
+                return
+            if u.path == "/temp":
+                q = parse_qs(u.query)
+                try:
+                    c = float(q["c"][0])
+                    if c < -40.0 or c > 125.0:
+                        raise ValueError("temp out of range")
+                except (KeyError, ValueError):
+                    self._send(400, "text/plain", b"bad temp")
+                    return
+                emu.key("CMD", "adc1 TempC %s" % c)
+                emu.recorder.record(emu.vtime, {"op": "adc_temp", "celsius": c})
+                self._send(200, "text/plain", b"ok")
+                return
             if u.path == "/battery":
                 q = parse_qs(u.query)
                 cmds = []
+                rec = {"op": "battery_dynamic", "enable": True}
                 try:
                     if "mv" in q and q["mv"][0] != "":
                         mv = int(q["mv"][0])
                         if mv < 4500 or mv > 10000:
                             raise ValueError("mv out of range")
                         cmds.append("adc1 BatteryMv %d" % mv)
+                        rec["base_mv"] = mv
                     if "sag" in q and q["sag"][0] != "":
                         sag = int(q["sag"][0])
                         if sag < 0 or sag > 3000:
                             raise ValueError("sag out of range")
                         cmds.append("adc1 BatterySagMv %d" % sag)
+                        rec["sag_mv"] = sag
                     if "drain" in q and q["drain"][0] != "":
                         drain = float(q["drain"][0])
                         if drain < 0 or drain > 500:
                             raise ValueError("drain out of range")
                         cmds.append("adc1 BatteryDrainMvPerSec %s" % drain)
+                        rec["drain_mv_per_sec"] = drain
+                    if "chg" in q:
+                        cv = q["chg"][0].strip().lower()
+                        if cv not in ("0", "1", "true", "false"):
+                            raise ValueError("bad chg")
+                        chg_on = cv in ("1", "true")
+                        cmds.append("adc1 BatteryCharge %s" % ("true" if chg_on else "false"))
+                        rec["charge"] = chg_on
+                    if "crate" in q and q["crate"][0] != "":
+                        crate = float(q["crate"][0])
+                        if crate < 0 or crate > 500:
+                            raise ValueError("crate out of range")
+                        cmds.append("adc1 ChargeRateMvPerSec %s" % crate)
+                        rec["charge_mv_per_sec"] = crate
+                    if "max" in q and q["max"][0] != "":
+                        maxmv = int(q["max"][0])
+                        if maxmv < 5000 or maxmv > 9000:
+                            raise ValueError("max out of range")
+                        cmds.append("adc1 BatteryMaxMv %d" % maxmv)
+                        rec["max_mv"] = maxmv
                     if "auto" in q:
                         av = q["auto"][0].strip().lower()
                         if av not in ("0", "1", "true", "false"):
                             raise ValueError("bad auto")
-                        cmds.append("adc1 BatteryAuto %s" % ("true" if av in ("1", "true") else "false"))
+                        auto_on = av in ("1", "true")
+                        cmds.append("adc1 BatteryAuto %s" % ("true" if auto_on else "false"))
+                        rec["enable"] = auto_on
                 except ValueError:
                     self._send(400, "text/plain", b"bad battery params")
                     return
                 for c in cmds:
                     emu.key("CMD", c)
+                emu.recorder.record(emu.vtime, rec)
                 self._send(200, "text/plain", b"ok")
                 return
             if u.path == "/dcs":
@@ -588,6 +784,7 @@ def main():
                     self._send(400, "text/plain", b"bad dcs params")
                     return
                 emu.key("CMD", 'bk0 SignalDcs %d %s "%s"' % (hz, dbm, code))
+                emu.recorder.record(emu.vtime, {"op": "signal_dcs", "mhz": round(hz / 1e6, 6), "dbm": dbm, "dcs": code})
                 self._send(200, "text/plain", b"ok")
                 return
             if u.path == "/vox":
@@ -598,6 +795,7 @@ def main():
                     self._send(400, "text/plain", b"bad vox amp")
                     return
                 emu.key("CMD", "bk0 MicLevel %d" % amp)
+                emu.recorder.record(emu.vtime, {"op": "mic_level", "amplitude": amp})
                 self._send(200, "text/plain", b"ok")
                 return
             if u.path == "/knob":
@@ -611,6 +809,7 @@ def main():
                     self._send(400, "text/plain", b"steps must be -20..20 and non-zero")
                     return
                 emu.key("CMD", "board Knob %d" % steps)
+                emu.recorder.record(emu.vtime, {"op": "knob", "steps": steps})
                 self._send(200, "text/plain", b"ok")
                 return
             if u.path == "/uart4":
@@ -619,9 +818,10 @@ def main():
                     emu.clear_uart4()
                     self._send(200, "text/plain", b"ok")
                     return
-                text = q.get("text", [""])[0]
-                if q.get("nl", ["1"])[0] != "0":
-                    text += "\r"
+                raw_text = q.get("text", [""])[0]
+                nl = q.get("nl", ["1"])[0] != "0"
+                emu.recorder.record(emu.vtime, {"op": "uart_write", "text": raw_text, "newline": nl})
+                text = raw_text + ("\r" if nl else "")
                 for ch in text:
                     emu.key("CMD", "sysbus.usart4 WriteChar %d" % ord(ch))
                 self._send(200, "text/plain", b"ok")
@@ -679,6 +879,7 @@ def main():
                 if q.get("force", ["0"])[0] == "1":
                     emu.key("CMD", "gps ForcePower true")
                 emu.key("CMD", "gps SendNow")
+                emu.recorder.record(emu.vtime, {"op": "gps_fix", "lat": lat, "lon": lon, "alt": alt})
                 self._send(200, "text/plain", b"ok")
                 return
             m = re.match(r"/signal\?hz=(\d+)&dbm=(-?\d+(?:\.\d+)?)(?:&tone=(\d+(?:\.\d+)?))?$", self.path)
@@ -687,14 +888,21 @@ def main():
                 tone = float(m.group(3)) if m.group(3) else 0.0
                 if hz:
                     cmd = "bk0 SignalTone %d %s %s" % (hz, dbm, tone) if tone > 0 else "bk0 Signal %d %s" % (hz, dbm)
+                    emu.recorder.record(emu.vtime, {"op": "signal", "mhz": round(hz / 1e6, 6), "dbm": dbm, "ctcss_hz": tone})
                 else:
                     cmd = "bk0 Clear"
+                    emu.recorder.record(emu.vtime, {"op": "clear_air"})
                 emu.key("CMD", cmd)
                 self._send(200, "text/plain", b"ok")
                 return
             m = re.match(r"/key\?k=(\w+)&d=([012])", self.path)
             if m and (m.group(1) in MATRIX or m.group(1) in PINS):
-                emu.key(m.group(1), "tap" if m.group(2) == "2" else m.group(2) == "1")
+                key_name, d = m.group(1), m.group(2)
+                emu.key(key_name, "tap" if d == "2" else d == "1")
+                if d == "2":
+                    emu.recorder.record(emu.vtime, {"op": "press", "key": key_name, "ms": 150})
+                else:
+                    emu.recorder.record(emu.vtime, {"op": "hold", "key": key_name, "down": d == "1"})
                 self._send(200, "text/plain", b"ok")
             else:
                 self._send(400, "text/plain", b"bad key")
