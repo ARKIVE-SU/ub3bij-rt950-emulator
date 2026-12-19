@@ -93,7 +93,7 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, live `ADC1` VBAT, PTT → BK4829 TX + 1750 Hz tone; passes `preflight.py --ptt` with `0 FAIL, 0 WARN`);
 `docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
 `tools/make_bundle.py` builds a clean portable ZIP (with optional `--sha256` checksum; `Dockerfile` runs the emulator in a container);
-`emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`, including `ft8_stream` end-to-end PocketFox FT8 decode `pocketfox_ft8_decode.json` and `aprs_stream`);
+`emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`, including `ft8_stream` end-to-end PocketFox FT8 decode `pocketfox_ft8_decode.json`, `aprs_stream`, `spi_dump`, and visual `assert_screen_matches`);
 `webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, PA power tier badge,
 live audio playback (`/audio-out`), Web Audio virtual speaker (BK4829 `TONE1`/`TONE2` & squelch hiss gated by `PE1`),
 dynamic Battery & Power panel (`adc1 BatteryAuto` TX sag & drain), opt-in `PA11` power-latch enforcement (`board PowerEnforce`),

@@ -6,6 +6,7 @@
     python emu/scenario.py tests/scenarios/hiram_knob_and_audio.json --validate-only
 """
 import argparse
+import io
 import json
 import os
 import socket
@@ -56,6 +57,7 @@ REQUIRED_FIELDS = {
     "assert_power": ["contains"],
     "assert_uart_contains": ["text"],
     "assert_audio": ["file"],
+    "assert_screen_matches": ["ref"],
 }
 
 
@@ -110,6 +112,7 @@ class Runner:
         self.uart_lock = threading.Lock()
         self.assertions = 0
         self.failures = []
+        self.screen_diffs = 0
 
     def attach_uart(self, port: int) -> None:
         if port in self.uart_sock:
@@ -339,6 +342,36 @@ class Runner:
                 txt = self.uart_text(port)
                 want = st["text"]
                 self._check(want in txt, "usart%d contains %r (%d chars)" % (port, want, len(txt)))
+            elif op == "assert_screen_matches":
+                from PIL import Image
+                import screen_diff  # noqa: E402
+                ref_path = st["ref"]
+                if not os.path.isabs(ref_path) and not os.path.isfile(ref_path):
+                    alt = os.path.join(ROOT, ref_path)
+                    if os.path.isfile(alt):
+                        ref_path = alt
+                if not os.path.isfile(ref_path):
+                    self._check(False, "reference screenshot missing: %s" % st["ref"])
+                    continue
+                ppm = os.path.join(self.out_dir, "assert_screen.ppm")
+                self.mon.do("lcd Screenshot @%s" % ppm.replace("\\", "/"))
+                cur_png = ppm_to_png(open(ppm, "rb").read())
+                cur_img = Image.open(io.BytesIO(cur_png))
+                ref_img = Image.open(ref_path)
+                res = screen_diff.compare_images(ref_img, cur_img)
+                max_pct = float(st.get("max_diff_pct", 0.0))
+                ok = res["size_match"] and res["changed_pct"] <= max_pct
+                if ok:
+                    self._check(True, "screen matches %s (diff %.4f%% <= %.4f%%)" % (
+                        os.path.basename(ref_path), res["changed_pct"], max_pct))
+                else:
+                    self.screen_diffs += 1
+                    diff_out = st.get("diff_out") or os.path.join(self.out_dir, "screen_diff_%d.png" % self.screen_diffs)
+                    if not os.path.isabs(diff_out):
+                        diff_out = os.path.join(self.out_dir, diff_out)
+                    screen_diff.render_diff(ref_img, cur_img, diff_out)
+                    self._check(False, "screen matches %s (diff %.4f%% <= %.4f%%, %d px, diff -> %s)" % (
+                        os.path.basename(ref_path), res["changed_pct"], max_pct, res["changed_pixels"], diff_out))
             elif op == "assert_audio":
                 fp = os.path.join(self.out_dir, st["file"])
                 if not os.path.isfile(fp):

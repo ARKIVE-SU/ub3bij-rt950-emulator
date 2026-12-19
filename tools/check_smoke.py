@@ -345,6 +345,36 @@ def main():
         assert Image.open(out_png).size == (64 * 3 + 16, 64 + 24), Image.open(out_png).size
     print("OK  screen_diff.py pixel count, bbox, WatchRect & 3-panel PNG verified")
 
+    # 19. fwunpack.py --inspect --json & assert_screen_matches schema
+    import fwpack as _fwpack  # noqa: E402
+    assert not _scen.validate_scenario({
+        "name": "screen match schema",
+        "steps": [{"op": "assert_screen_matches", "ref": "tests/reference/stock.png", "max_diff_pct": 0.0}],
+    })
+    with tempfile.TemporaryDirectory() as tmp:
+        raw_ok = bytearray(4096)
+        struct.pack_into("<II", raw_ok, 0, 0x20018000, 0x08003801)
+        raw_ok[0x3E0:0x3EC] = b"RT-950      "
+        raw_ok[0x7E0:0x7EC] = b"RT-950      "
+        btf_p = os.path.join(tmp, "ok.btf")
+        open(btf_p, "wb").write(_fwpack.image_to_btf(bytes(raw_ok), bytes(range(16))))
+        p_ok = subprocess.run([sys.executable, os.path.join(HERE, "fwunpack.py"), btf_p, "--inspect", "--json"],
+                              capture_output=True, text=True)
+        assert p_ok.returncode == 0, p_ok.stdout + p_ok.stderr
+        info_ok = json.loads(p_ok.stdout)
+        assert info_ok["format"] == "btf" and info_ok["image"]["problems"] == [], info_ok
+
+        raw_bad = bytearray(raw_ok)
+        raw_bad[0x7E0:0x7EC] = b"\xFF" * 12
+        bin_p = os.path.join(tmp, "bad.bin")
+        open(bin_p, "wb").write(raw_bad)
+        p_bad = subprocess.run([sys.executable, os.path.join(HERE, "fwunpack.py"), bin_p, "--inspect", "--json"],
+                               capture_output=True, text=True)
+        assert p_bad.returncode == 1, p_bad.stdout + p_bad.stderr
+        info_bad = json.loads(p_bad.stdout)
+        assert info_bad["format"] == "bin" and any("0x7E0" in x for x in info_bad["image"]["problems"]), info_bad
+    print("OK  fwunpack.py --inspect --json & assert_screen_matches schema verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

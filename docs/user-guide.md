@@ -317,8 +317,10 @@ python emu/regress.py                 # later: every case must give the identica
 ```
 
 `emu/scenario.py` runs declarative JSON test scenarios (`run_for`, `press`, `knob`, `signal`, `signal_dcs`, `mic_level`,
-`gps_fix`, `uart_write`, `repeat`, plus assertions `assert_radio`, `assert_tuned_hz`, `assert_reg`, `assert_power`,
-`assert_uart_contains`, `assert_audio`). Example scenarios live in `tests/scenarios/`.
+`gps_fix`, `uart_write`, `ft8_stream`, `aprs_stream`, `spi_dump`, `repeat`, plus assertions `assert_radio`, `assert_tuned_hz`, `assert_reg`, `assert_power`,
+`assert_uart_contains`, `assert_audio`, `assert_screen_matches`). Example scenarios live in `tests/scenarios/`.
+
+Inspect a `.ffw`, `.btf`, or raw `.bin` without unpacking to disk: `python tools/fwunpack.py firmware.btf --inspect [--json]`.
 
 Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu/regress.py`; cases whose
 `work/<dir>/mcu.bin` is missing are skipped.

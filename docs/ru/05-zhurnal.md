@@ -460,3 +460,16 @@
 - **`tools/check_smoke.py`:** добавлен тест #18 (точное число пикселей, bbox, `WatchRect` и размер 3-панельного PNG).
 - **Проверки:** живой CLI-тест на `stock.png`/`hiram.png` (`IDENTICAL rc=0`, `307200/409600 px rc=1`),
   `check_smoke.py` (**31 Python-файл, 103 чистых файла**), регрессия **8/8** попиксельно совпала.
+
+### Этап 29 — визуальный assert (`assert_screen_matches`) в `scenario.py` и `fwunpack.py --inspect`
+
+- **`emu/scenario.py`:** добавлена проверка `assert_screen_matches` (`ref`, `max_diff_pct`, `diff_out`):
+  снимает экран LCD, сравнивает с эталоном через `tools/screen_diff.py` и при расхождении автоматически
+  сохраняет 3-панельный `Before | Diff | After` PNG.
+- **`tools/fwunpack.py`:** добавлен режим только для чтения `--inspect` (`--json`) для `.ffw`, `.btf` и
+  сырых `.bin` (размер, ключ, SP, reset, теги `0x3E0`/`0x7E0`, SHA-256, SPI-файлы, проблемы без записи на диск).
+- **`tools/check_smoke.py`:** добавлен тест #19 (`fwunpack.py --inspect --json` на валидном `.btf` и битом `.bin`
+  без `0x7E0`, плюс валидация схемы `assert_screen_matches`).
+- **Проверки:** живой тест `assert_screen_matches` (идентичный экран `PASS 0.0000%`, после PTT `FAIL 13.9427%`,
+  `42 832 px`, создан `ptt_mismatch.png`), `fwunpack.py --inspect` (OK), `check_smoke.py`
+  (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.
