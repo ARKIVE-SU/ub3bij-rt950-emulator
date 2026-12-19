@@ -2,8 +2,8 @@
 
 From nothing to a firmware running on the emulated RT-950 Pro, in about ten minutes.
 
-> Work in progress: tested on Windows 10/11. The scripts are plain Python and Renode runs on Linux and macOS too,
-> so those should work with `RENODE` pointing at your Renode, but they have not been tested yet. Reports welcome.
+> Work in progress: tested on Windows 10/11 and confirmed running on Linux (Renode 1.17.1). Use `start-webui.bat`
+> (Windows) or `./start-webui.sh` (Linux/macOS) for one-step launch.
 
 ## 1. What you need
 
@@ -105,7 +105,23 @@ Open **http://127.0.0.1:8950**. You get the live screen and the radio's keys; yo
 (0–9 * #, Enter = MENU, Esc = EXIT, arrows, Space = PTT). Panels on the right put a signal on the air and feed a WAV
 into the receiver. A quick click is a short press; holding a key past 0.4 s is a long press.
 
-## 7. Next
+## 7. Docker and portable bundle
+
+Run in a container without installing Renode or Python locally:
+
+```bash
+docker build -t rt950-emu .
+docker run --rm -p 8950:8950 -v "$(pwd)/work:/app/work" rt950-emu work/hiram-tx/mcu.bin --host 0.0.0.0
+```
+
+To pack a clean-room portable ZIP archive (audited automatically with `tools/audit_clean.py --strict`; pass `--renode-dir`
+to include portable Renode):
+
+```bash
+python tools/make_bundle.py --out rt950-emulator-portable.zip
+```
+
+## 8. Next
 
 - Everything the emulator can do: **[User guide](user-guide.md)**
 - Using it from an AI agent: **[For AI agents](for-agents.md)**

@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Build a clean-room portable ZIP bundle of the UB3BIJ RT-950 Pro Emulator.
+
+    python tools/make_bundle.py [--out rt950-emulator-portable.zip] [--renode-dir PATH] [--dry-run]
+
+Stages only the public clean-room files into a temporary directory, strips local
+paths from docs/ru/05-zhurnal.md, runs tools/audit_clean.py --strict on the staged
+source tree, and optionally bundles portable Renode afterwards.
+"""
+import argparse
+import os
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import audit_clean  # noqa: E402
+
+ROOT_FILES = [
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "PROVENANCE.md",
+    "start-webui.bat",
+    "start-webui.sh",
+    "Dockerfile",
+    ".dockerignore",
+    ".gitignore",
+]
+
+SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
+
+
+def _is_excluded_doc(rel: str) -> bool:
+    norm = rel.replace("\\", "/")
+    return (
+        norm.startswith("docs/02")
+        or norm.startswith("docs/03")
+        or norm.startswith("docs/04")
+        or norm.startswith("docs/ru/07")
+    )
+
+
+def _copy_tree(src_root: str, dst_root: str, sub: str, skip_out: bool = False, filter_docs: bool = False) -> None:
+    base = os.path.join(src_root, sub)
+    if not os.path.isdir(base):
+        return
+    for dp, dns, fns in os.walk(base):
+        rel_dp = os.path.relpath(dp, src_root).replace("\\", "/")
+        dns[:] = [
+            d for d in dns
+            if d not in SKIP_NAMES and not (skip_out and rel_dp == "emu" and d == "out")
+        ]
+        for fn in fns:
+            if fn.endswith(".pyc"):
+                continue
+            rel = os.path.join(rel_dp, fn).replace("\\", "/")
+            if filter_docs and _is_excluded_doc(rel):
+                continue
+            sp = os.path.join(src_root, rel)
+            dp_file = os.path.join(dst_root, rel)
+            os.makedirs(os.path.dirname(dp_file), exist_ok=True)
+            shutil.copyfile(sp, dp_file)
+
+
+def stage_clean_tree(src_root: str, stage: str) -> int:
+    for fn in ROOT_FILES:
+        sp = os.path.join(src_root, fn)
+        if os.path.isfile(sp):
+            shutil.copyfile(sp, os.path.join(stage, fn))
+    _copy_tree(src_root, stage, "emu", skip_out=True)
+    _copy_tree(src_root, stage, "tools")
+    _copy_tree(src_root, stage, "docs", filter_docs=True)
+    _copy_tree(src_root, stage, "LICENSES")
+    svd = os.path.join(src_root, "ref", "at32f403a.svd")
+    if os.path.isfile(svd):
+        os.makedirs(os.path.join(stage, "ref"), exist_ok=True)
+        shutil.copyfile(svd, os.path.join(stage, "ref", "at32f403a.svd"))
+
+    zh = os.path.join(stage, "docs", "ru", "05-zhurnal.md")
+    if os.path.isfile(zh):
+        txt = open(zh, "r", encoding="utf-8").read()
+        txt = re.sub(r"`?[A-Z]:\\[^`\s]+`?", "локальный архив", txt)
+        open(zh, "w", encoding="utf-8", newline="\n").write(txt)
+
+    sh = os.path.join(stage, "start-webui.sh")
+    if os.path.isfile(sh):
+        open(sh, "wb").write(open(sh, "rb").read().replace(b"\r\n", b"\n"))
+
+    count = 0
+    for _, _, fns in os.walk(stage):
+        count += len(fns)
+    return count
+
+
+def write_zip(stage: str, out_zip: str, renode_dir: str = "") -> int:
+    count = 0
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for dp, _, fns in os.walk(stage):
+            for fn in sorted(fns):
+                fp = os.path.join(dp, fn)
+                arc = os.path.relpath(fp, stage).replace("\\", "/")
+                zf.write(fp, arc)
+                count += 1
+        if renode_dir:
+            if not os.path.isdir(renode_dir):
+                raise FileNotFoundError("renode directory not found: %s" % renode_dir)
+            prefix = "tools-bin/renode_1.17.1-portable"
+            for dp, _, fns in os.walk(renode_dir):
+                for fn in sorted(fns):
+                    fp = os.path.join(dp, fn)
+                    arc = prefix + "/" + os.path.relpath(fp, renode_dir).replace("\\", "/")
+                    zf.write(fp, arc)
+                    count += 1
+    return count
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--src", default=ROOT, help="source repository directory")
+    ap.add_argument("--out", default="rt950-emulator-portable.zip", help="output ZIP path")
+    ap.add_argument("--renode-dir", default="", help="optional portable Renode directory to include")
+    ap.add_argument("--dry-run", action="store_true", help="stage and audit without writing a ZIP")
+    a = ap.parse_args()
+
+    with tempfile.TemporaryDirectory() as stage:
+        nfiles = stage_clean_tree(a.src, stage)
+        issues = audit_clean.audit(stage, strict=True)
+        if issues:
+            for item in issues:
+                print(item)
+            raise SystemExit("bundle audit failed (%d issue(s))" % len(issues))
+        if a.dry_run:
+            print("DRY RUN OK (%d clean files, 0 audit issues)" % nfiles)
+            return
+        total = write_zip(stage, a.out, renode_dir=a.renode_dir)
+    print("Wrote %s (%d files, %d bytes, 0 audit issues)" % (a.out, total, os.path.getsize(a.out)))
+
+
+if __name__ == "__main__":
+    main()

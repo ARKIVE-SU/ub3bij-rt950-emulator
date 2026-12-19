@@ -38,7 +38,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         public uint Dor2 => dor[1];
         public long Samples { get; private set; }
 
-        public void Reset() { ctrl = 0; dor[0] = dor[1] = 0; }
+        public void Reset() { ctrl = 0; dor[0] = dor[1] = 0; triIdleMs = 0; }
 
         public uint ReadDoubleWord(long offset)
         {
@@ -60,7 +60,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                 var was = Playing();
                 ctrl = value;
                 var now = Playing();
-                if(now && !was && OutDir != null && writer == null) { Open(Path.Combine(OutDir, string.Format("play_{0}.wav", ++plays)), true); }
+                if(now && !was && (ctrl & (1u << 12)) != 0 && OutDir != null && writer == null) { Open(Path.Combine(OutDir, string.Format("play_{0}.wav", ++plays)), true); }
                 if(!now && was && auto) { Close(); }
                 break;
             }
@@ -103,6 +103,22 @@ namespace Antmicro.Renode.Peripherals.Analog
             int top = (1 << (int)(((ctrl >> 8) & 0xF) + 1)) - 1;
             acc += SampleRate / 1000.0;
             var n = (int)acc; acc -= n;
+            if(rate <= 0)
+            {
+                if(writer != null && auto && (ctrl & (1u << 12)) == 0)
+                {
+                    if(++triIdleMs >= 200) { Close(); triIdleMs = 0; }
+                    else
+                    {
+                        var tri = phase < top ? phase : 2.0 * top - phase;
+                        var sample = (uint)Math.Min(0xFFF, dhr1 + (int)tri);
+                        for(int i = 0; i < n; i++) { Data(0, sample); }
+                    }
+                }
+                return;
+            }
+            triIdleMs = 0;
+            if(writer == null && OutDir != null) { Open(Path.Combine(OutDir, string.Format("play_{0}.wav", ++plays)), true); }
             for(int i = 0; i < n; i++)
             {
                 phase = (phase + rate / SampleRate) % (2.0 * top);
@@ -113,6 +129,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private double acc;
         private double phase;
         private uint dhr1;
+        private int triIdleMs;
 
         private void Data(int c, uint v)
         {
@@ -126,7 +143,7 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private void Open(string p, bool automatic)
         {
-            path = p; auto = automatic; count = 0;
+            path = p; auto = automatic; count = 0; triIdleMs = 0;
             writer = new BinaryWriter(File.Create(p));
             writer.Write(new byte[44]);   // header written at Close, when the length is known
         }

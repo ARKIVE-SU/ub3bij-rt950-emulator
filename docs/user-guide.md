@@ -42,16 +42,17 @@ Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.
 ## Web panel
 
 ```
-python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--port 8950] [--monitor 1350]
+python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--host 127.0.0.1] [--port 8950] [--monitor 1350]
                       [--uart4-port PORT] [--bt-port PORT] [--slice 0.1]
 ```
 
-Open http://127.0.0.1:8950. The emulator runs in slices of `--slice` virtual seconds; between slices the panel
-applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys, PTT, rotary encoder
-buttons (`↺ -1` / `↻ +1`), a **TRANSMITTING** badge with the frequency while the firmware transmits, live power pin
-telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a
-**GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a **live UART4 console** (with command input
-and clear), a collapsible **DTMF / RDS** panel, and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
+Open http://127.0.0.1:8950 (pass `--host 0.0.0.0` in Docker or on a LAN). The emulator runs in slices of `--slice`
+virtual seconds; between slices the panel applies your key presses and refreshes the screen. Shown: the screen, the
+keypad, side keys, PTT, rotary encoder buttons (`↺ -1` / `↻ +1`), a **TRANSMITTING** badge with the frequency while the
+firmware transmits, live power pin telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm,
+CTCSS Hz, DCS code), a **GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a live **Transmit / beep
+audio** player (`/audio-out/play_<n>.wav`, optional auto-play), a **live UART4 console** (with command input and clear),
+a collapsible **DTMF / RDS / VOX** panel, and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
 
 ## CPS over TCP
 
@@ -265,6 +266,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 ```bash
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
+python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
 ```

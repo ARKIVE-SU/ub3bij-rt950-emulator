@@ -12,6 +12,7 @@ Verifies:
   5. APRS 1200-baud AFSK AX.25 / HDLC bit-stuffing & WAV generation.
   6. Clean-room SPDX license header audit across emu/ and tools/.
   7. Audio tone/DTMF generation (tonegen.py) and analysis (wavinfo.py) round-trip.
+  8. Clean-room portable bundle builder (make_bundle.py) contents & exclusion check.
 """
 import glob
 import os
@@ -131,6 +132,20 @@ def main():
         di = wavinfo.analyze_wav(d_wav)
         assert di["dtmf"] == "123*0#A", "DTMF decode mismatch: %r" % (di,)
     print("OK  tonegen.py + wavinfo.py round-trip (1750 Hz burst + DTMF '123*0#A')")
+
+    # 8. Portable bundle builder check
+    import make_bundle  # noqa: E402
+    import zipfile
+    with tempfile.TemporaryDirectory() as tmp:
+        zpath = os.path.join(tmp, "bundle.zip")
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_bundle.py"), "--out", zpath], check=True, capture_output=True)
+        with zipfile.ZipFile(zpath, "r") as zf:
+            names = set(zf.namelist())
+        for req in ("emu/run.py", "emu/webui.py", "start-webui.bat", "start-webui.sh", "Dockerfile"):
+            assert req in names, "bundle missing %s" % req
+        bad = [n for n in names if n.lower().endswith((".bin", ".btf", ".ffw", ".img", ".tar.gz"))]
+        assert not bad, "bundle contains forbidden binaries: %s" % bad
+    print("OK  make_bundle.py (%d clean files, 0 binaries)" % len(names))
 
     print("ALL SMOKE CHECKS PASSED")
 

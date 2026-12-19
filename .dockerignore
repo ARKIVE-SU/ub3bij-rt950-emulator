@@ -1,0 +1,14 @@
+.git
+work
+emu/out
+tools-bin
+ref/dl
+plans
+outreach
+__pycache__
+*.pyc
+*.bin
+*.btf
+*.ffw
+*.img
+*.tar.gz

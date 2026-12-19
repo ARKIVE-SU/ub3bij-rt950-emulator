@@ -158,6 +158,29 @@ class Emu:
         with self.uart4_lock:
             self.uart4_buf.clear()
 
+    def list_audio_out(self):
+        items = []
+        try:
+            entries = os.listdir(self.out)
+        except OSError:
+            return items
+        for fn in entries:
+            m = re.fullmatch(r"play_(\d+)\.wav", fn)
+            if not m:
+                continue
+            fp = os.path.join(self.out, fn)
+            try:
+                if os.path.getsize(fp) < 44:
+                    continue
+                with open(fp, "rb") as f:
+                    hdr = f.read(12)
+                if len(hdr) == 12 and hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE":
+                    items.append((int(m.group(1)), fn))
+            except OSError:
+                continue
+        items.sort()
+        return [fn for _, fn in items]
+
     def close(self):
         if self.uart4_sock is not None:
             try:
@@ -218,7 +241,7 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
-<input id="hz" value="146.520" size="8"> <span data-i18n="mhz">MHz</span> <input id="dbm" value="-70" size="4"> <span data-i18n="dbm">dBm</span> <input id="tone" value="0" size="5"> <span data-i18n="ctcss">Hz CTCSS</span><br>
+<input id="hz" value="146.520" size="8"> <span data-i18n="mhz">MHz</span> <input id="dbm" value="-70" size="4"> <span data-i18n="dbm">dBm</span> <input id="tone" value="0" size="5"> <span data-i18n="ctcss">Hz CTCSS</span> <input id="dcs" value="" size="6" placeholder="023N"> <span data-i18n="dcsLbl">DCS</span><br>
 <button onclick="sig(1)" data-i18n="txBtn">Transmit carrier</button> <button onclick="sig(0)" data-i18n="clrBtn">Clear the air</button></p>
 <h4 data-i18n="gpsH">GPS (USART3 NMEA)</h4><p>
 <input id="glat" value="55.7558" size="8"> lat <input id="glon" value="37.6173" size="8"> lon <input id="galt" value="150" size="4"> m<br>
@@ -226,11 +249,15 @@ PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXI
 <h4 data-i18n="wavH">Receive audio</h4><p><span data-i18n="wavD">A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):</span><br>
 <input id="wav" size="34" placeholder="/path/to/file.wav"><br>
 <button onclick="wav(1)" data-i18n="wavOn">Play into radio</button> <button onclick="wav(0)" data-i18n="wavOff">Stop</button></p>
+<h4 data-i18n="aoutH">Transmit / beep audio</h4>
+<audio id="aplay" controls style="width:100%;height:32px"></audio>
+<div style="font-size:12px;margin-top:2px"><label><input type="checkbox" id="autoPlay"> <span data-i18n="autoPlay">Auto-play new sounds</span></label> <span id="acnt" style="color:#9aa"></span></div>
 <h4 data-i18n="u4H">UART4 console</h4>
 <pre id="u4log"></pre>
 <input id="u4in" size="26" placeholder="help"> <button onclick="sendU4()" data-i18n="u4Send">Send</button> <button onclick="clearU4()" data-i18n="u4Clr">Clear</button>
-<details><summary data-i18n="dtmfRdsH">DTMF / RDS</summary>
+<details><summary data-i18n="dtmfRdsH">DTMF / RDS / VOX</summary>
 <p>DTMF: <input id="dtmf" value="123#" size="10"> <button onclick="sendDtmf()" data-i18n="dtmfBtn">Send DTMF</button></p>
+<p>VOX Mic: <input id="vox" value="0" size="5"> <button onclick="setVox()" data-i18n="voxBtn">Set Mic</button></p>
 <p>RDS PS: <input id="rdsps" value="UB3BIJ" size="9" maxlength="8"> RT: <input id="rdsrt" value="RT-950 Pro" size="18"><br>
 <button onclick="setRds(1)" data-i18n="rdsOn">Set RDS</button> <button onclick="setRds(0)" data-i18n="rdsOff">Clear RDS</button></p>
 </details></div>
@@ -239,8 +266,13 @@ const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","�
 ["1","1"],["2","2"],["3","3"],["STAR","*"],["4","4"],["5","5"],["6","6"],["0","0"],["7","7"],["8","8"],["9","9"],["HASH","#"]];
 const S=[["SIDE1","SIDE 1"],["PTT","PTT"],["SIDE2","SIDE 2"]];
 function sig(on){const hz=Math.round(parseFloat(document.getElementById('hz').value)*1e6);
+ const dbm=document.getElementById('dbm').value;
+ const dcs=(document.getElementById('dcs').value||'').trim();
+ if(on&&dcs){fetch('/dcs?hz='+hz+'&dbm='+encodeURIComponent(dbm)+'&code='+encodeURIComponent(dcs),{method:'POST'});return}
  const tone=parseFloat(document.getElementById('tone').value)||0;
- fetch('/signal?hz='+(on?hz:0)+'&dbm='+encodeURIComponent(document.getElementById('dbm').value)+'&tone='+encodeURIComponent(tone),{method:'POST'})}
+ fetch('/signal?hz='+(on?hz:0)+'&dbm='+encodeURIComponent(dbm)+'&tone='+encodeURIComponent(tone),{method:'POST'})}
+function setVox(){const amp=parseInt(document.getElementById('vox').value,10)||0;
+ fetch('/vox?amp='+encodeURIComponent(amp),{method:'POST'})}
 function gps(on){if(!on){fetch('/gps?off=1',{method:'POST'});return}
  const lat=document.getElementById('glat').value,lon=document.getElementById('glon').value,alt=document.getElementById('galt').value;
  fetch('/gps?lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon)+'&alt='+encodeURIComponent(alt)+'&force=1',{method:'POST'})}
@@ -271,19 +303,21 @@ const held={};document.onkeydown=e=>{if(e.key==='['){e.preventDefault();knob(-1)
 document.onkeyup=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();delete held[k];document.getElementById('k_'+k)?.classList.remove('on');send(k,0)};
 const I18N={
  en:{title:"RT-950 Pro emulator",hint:"Hold a button with the mouse, or use the PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M, <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.",
-  airH:"On the air",airD:"A carrier the receiver hears (both chips):",mhz:"MHz",dbm:"dBm",ctcss:"Hz CTCSS",txBtn:"Transmit carrier",clrBtn:"Clear the air",
+  airH:"On the air",airD:"A carrier the receiver hears (both chips):",mhz:"MHz",dbm:"dBm",ctcss:"Hz CTCSS",dcsLbl:"DCS",txBtn:"Transmit carrier",clrBtn:"Clear the air",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Set GPS fix",gpsOff:"GPS off",
   wavH:"Receive audio",wavD:"A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):",wavOn:"Play into radio",wavOff:"Stop",
+  aoutH:"Transmit / beep audio",autoPlay:"Auto-play new sounds",
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
-  dtmfRdsH:"DTMF / RDS",dtmfBtn:"Send DTMF",rdsOn:"Set RDS",rdsOff:"Clear RDS",
+  dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
   knobL:"↺ -1",knobR:"↻ +1",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
-  airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
+  airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",dcsLbl:"DCS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Задать координаты",gpsOff:"Выкл GPS",
   wavH:"Звук на вход",wavD:"16-битный WAV в аудиовход приёмника (FT8, APRS, тоны):",wavOn:"Подать в рацию",wavOff:"Стоп",
+  aoutH:"Звук передачи / писк",autoPlay:"Автовоспроизведение новых звуков",
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
-  dtmfRdsH:"DTMF / RDS",dtmfBtn:"Отпр. DTMF",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
+  dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
   knobL:"↺ -1",knobR:"↻ +1",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
@@ -295,11 +329,14 @@ function applyLang(){const t=I18N[LANG];document.documentElement.lang=LANG;
  document.getElementById('hint').innerHTML=t.hint;document.getElementById('langBtn').textContent=LANG==='ru'?'EN':'RU'}
 function toggleLang(){LANG=LANG==='ru'?'en':'ru';localStorage.setItem('lang',LANG);applyLang()}
 applyLang();
-let last=-1,lastU4='';async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
+let last=-1,lastU4='',lastAudio='';async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
  document.getElementById('st').textContent=t.st(s.vtime,s.speed);
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
  if(s.power)document.getElementById('pw').textContent=s.power;
+ if(Array.isArray(s.audio_out)&&s.audio_out.length>0){const newest=s.audio_out[s.audio_out.length-1];
+  if(newest!==lastAudio){lastAudio=newest;document.getElementById('acnt').textContent='('+newest+', '+s.audio_out.length+')';
+   const ap=document.getElementById('aplay');ap.src='/audio-out/'+newest;if(document.getElementById('autoPlay').checked)ap.play().catch(()=>{})}}
  if(typeof s.uart4==='string'&&s.uart4!==lastU4){lastU4=s.uart4;const log=document.getElementById('u4log');log.textContent=s.uart4;log.scrollTop=log.scrollHeight}
  if(s.frame!=last){last=s.frame;document.getElementById('lcd').src='/lcd.png?'+s.frame}}catch(e){}setTimeout(tick,300)}tick();
 </script></body></html>"""
@@ -310,6 +347,7 @@ def main():
     ap.add_argument("image")
     ap.add_argument("--spi")
     ap.add_argument("--name", default="webui")
+    ap.add_argument("--host", default="127.0.0.1", help="bind host (use 0.0.0.0 in Docker/LAN)")
     ap.add_argument("--port", type=int, default=8950, help="web page port")
     ap.add_argument("--monitor", type=int, default=1350, help="Renode monitor TCP port")
     ap.add_argument("--slice", type=float, default=0.1, help="virtual seconds per frame")
@@ -354,7 +392,25 @@ def main():
             elif path_only == "/state":
                 self._send(200, "application/json",
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
-                                       "radio": emu.radio, "power": emu.power, "uart4": emu.get_uart4()}).encode())
+                                       "radio": emu.radio, "power": emu.power,
+                                       "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
+            elif path_only == "/audio-out":
+                self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())
+            elif path_only.startswith("/audio-out/"):
+                name = path_only[len("/audio-out/"):]
+                if not re.fullmatch(r"play_\d+\.wav", name):
+                    self._send(400, "text/plain", b"bad name")
+                    return
+                fp = os.path.join(out, name)
+                if not os.path.isfile(fp) or os.path.getsize(fp) < 44:
+                    self._send(404, "text/plain", b"not found")
+                    return
+                with open(fp, "rb") as f:
+                    data = f.read()
+                if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+                    self._send(404, "text/plain", b"not ready")
+                    return
+                self._send(200, "audio/wav", data)
             elif path_only == "/uart4":
                 self._send(200, "text/plain; charset=utf-8", emu.get_uart4().encode("utf-8"))
             else:
@@ -363,6 +419,31 @@ def main():
         def do_POST(self):
             from urllib.parse import parse_qs, urlparse
             u = urlparse(self.path)
+            if u.path == "/dcs":
+                q = parse_qs(u.query)
+                try:
+                    hz = int(q["hz"][0])
+                    dbm = float(q.get("dbm", ["-73"])[0])
+                    code = q["code"][0].strip()
+                except (KeyError, ValueError):
+                    self._send(400, "text/plain", b"bad dcs params")
+                    return
+                if hz <= 0 or not re.fullmatch(r"[0-9A-Fa-fxXDINR]+", code):
+                    self._send(400, "text/plain", b"bad dcs params")
+                    return
+                emu.key("CMD", 'bk0 SignalDcs %d %s "%s"' % (hz, dbm, code))
+                self._send(200, "text/plain", b"ok")
+                return
+            if u.path == "/vox":
+                q = parse_qs(u.query)
+                try:
+                    amp = max(0, min(2047, int(q.get("amp", ["0"])[0])))
+                except ValueError:
+                    self._send(400, "text/plain", b"bad vox amp")
+                    return
+                emu.key("CMD", "bk0 MicLevel %d" % amp)
+                self._send(200, "text/plain", b"ok")
+                return
             if u.path == "/knob":
                 q = parse_qs(u.query)
                 try:
@@ -462,8 +543,8 @@ def main():
             else:
                 self._send(400, "text/plain", b"bad key")
 
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
-    print("open http://127.0.0.1:%d  (Ctrl+C to stop)" % a.port)
+    srv = ThreadingHTTPServer((a.host, a.port), H)
+    print("open http://%s:%d  (Ctrl+C to stop)" % (a.host, a.port))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
