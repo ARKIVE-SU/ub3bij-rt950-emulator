@@ -449,3 +449,14 @@
   `power_switch`, `si_audio_status`, `bk_interference`, `spi_dump`, `spi_trace_reads`).
 - **Проверки:** живой HTTP-тест `webui.py` (`STATE SPI: size=16777216`, `/lcd.png?download=1` → 14 710 Б,
   `/spi-dump` → 16 777 216 Б), `check_smoke.py` (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.
+
+### Этап 28 — визуальный diff скриншотов LCD (`tools/screen_diff.py`) и автоподключение к `regress.py`
+
+- **`tools/screen_diff.py`:** чистый (0BSD, Pillow) инструмент сравнения двух скриншотов LCD: число и доля
+  изменившихся пикселей, bounding box, готовая команда `lcd WatchRect ... @who.txt` и 3-панельный PNG
+  **`Before | Diff | After`** с подсветкой различий и жёлтой рамкой bbox (`--out`, `--json`, `--fail-on-diff`).
+- **`emu/regress.py`:** при расхождении эталона автоматически сохраняет `emu/out/regress-<case>/diff.png` и
+  выводит число изменившихся пикселей.
+- **`tools/check_smoke.py`:** добавлен тест #18 (точное число пикселей, bbox, `WatchRect` и размер 3-панельного PNG).
+- **Проверки:** живой CLI-тест на `stock.png`/`hiram.png` (`IDENTICAL rc=0`, `307200/409600 px rc=1`),
+  `check_smoke.py` (**31 Python-файл, 103 чистых файла**), регрессия **8/8** попиксельно совпала.

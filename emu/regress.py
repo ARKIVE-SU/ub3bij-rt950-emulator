@@ -81,6 +81,18 @@ def run_case(name, refdir, save):
     if not os.path.exists(ref):
         return name, None, "no reference (run with --save first)"
     ok, why = png_equal(shot, ref)
+    if not ok and os.path.exists(ref) and os.path.exists(shot):
+        try:
+            tools_dir = os.path.join(ROOT, "tools")
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            from PIL import Image
+            import screen_diff  # noqa: E402
+            diff_path = os.path.join(HERE, "out", "regress-" + name, "diff.png")
+            dres = screen_diff.render_diff(Image.open(ref), Image.open(shot), diff_path)
+            why += " (%d px, see %s)" % (dres["changed_pixels"], diff_path)
+        except Exception:
+            pass
     return name, ok, why
 
 

@@ -296,6 +296,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json` (uses `TraceReads` to skip unread blocks automatically; pass `--all-blocks` to test every block).
 - **Inspect or diff SPI flash images:** `python tools/spi_inspect.py spi.img` · `--hexdump 0xF200 --len 64` · `--diff before.img after.img`.
 - **Compare BK4829 traces (hardware CSV/JSON vs `renode.log`):** `python tools/trace_diff.py hardware.csv emu/out/<run>/renode.log --writes-only --ignore-regs 0x67,0x65,0x63,0x02,0x0C --markdown work/diff.md`.
+- **Visual LCD screenshot diff:** `python tools/screen_diff.py before.png after.png --out diff.png [--fail-on-diff]` (`emu/regress.py` generates `diff.png` automatically when a case differs).
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.
 - **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,

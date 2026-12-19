@@ -326,6 +326,25 @@ def main():
     assert not aprs_errs, aprs_errs
     print("OK  spi_inspect.py map/diff/hexdump & aprs_stream/spi_dump schema verified")
 
+    # 18. Visual LCD screenshot diff tool
+    import screen_diff  # noqa: E402
+    img1 = Image.new("RGB", (64, 64), (16, 24, 32))
+    img2 = img1.copy()
+    eq = screen_diff.compare_images(img1, img2)
+    assert eq["identical"] and eq["changed_pixels"] == 0 and eq["bbox"] is None, eq
+    for yy in range(12, 16):
+        for xx in range(10, 14):
+            img2.putpixel((xx, yy), (255, 255, 255))
+    with tempfile.TemporaryDirectory() as tmp:
+        out_png = os.path.join(tmp, "diff.png")
+        dres = screen_diff.render_diff(img1, img2, out_png)
+        assert not dres["identical"] and dres["changed_pixels"] == 16, dres
+        assert dres["bbox"] == [10, 12, 14, 16], dres
+        assert "lcd WatchRect 10 12 13 15" in dres["watch_rect"], dres
+        assert os.path.isfile(out_png), "missing diff.png"
+        assert Image.open(out_png).size == (64 * 3 + 16, 64 + 24), Image.open(out_png).size
+    print("OK  screen_diff.py pixel count, bbox, WatchRect & 3-panel PNG verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 
