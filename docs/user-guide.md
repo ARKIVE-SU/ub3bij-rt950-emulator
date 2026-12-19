@@ -290,6 +290,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **What the firmware touched that no model answers:** `emu/out/<name>/renode.log`, "Unhandled read/write" lines.
 - **Every access to one device:** `--extra "sysbus LogPeripheralAccess sysbus.dma1 true"`.
 - **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`.
+- **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json`.
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.
 - **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,
