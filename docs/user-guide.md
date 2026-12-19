@@ -47,10 +47,11 @@ python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--port
 ```
 
 Open http://127.0.0.1:8950. The emulator runs in slices of `--slice` virtual seconds; between slices the panel
-applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys and PTT, a
-**TRANSMITTING** badge with the frequency while the firmware transmits, live power pin telemetry (`PWR_HOLD`,
-`BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a **GPS (USART3 NMEA)** box, a
-**Receive audio** box (path of a WAV file), and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
+applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys, PTT, rotary encoder
+buttons (`↺ -1` / `↻ +1`), a **TRANSMITTING** badge with the frequency while the firmware transmits, live power pin
+telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a
+**GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a **live UART4 console** (with command input
+and clear), a collapsible **DTMF / RDS** panel, and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
 
 ## CPS over TCP
 
@@ -103,7 +104,8 @@ level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other 
 New non-empty DAC recordings (`play_<n>.wav`) are automatically streamed to the receiver's `adc1` input unless
 `--no-audio` is passed.
 
-PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT; `V` = V/M;
+PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT;
+`[` / `]` = rotary encoder CCW / CW; `V` = V/M;
 `S` = SLOT (A/B/C); Space = PTT; F1 / F2 = side keys. A click shorter than 0.4 s is a short press; holding longer is a
 long press; PTT and the side keys follow the button exactly.
 
@@ -252,6 +254,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 
 ```bash
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
+python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
 ```
@@ -271,7 +274,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 |---|---|
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
-| `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` · `Power` |
+| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
 | `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalAudio hz dbm toneHz "file.wav"` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |

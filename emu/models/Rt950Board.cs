@@ -12,6 +12,8 @@
 //   board Press "E5" 150         hold PE5 low for 150 ms of virtual time, then back to its idle level
 //   board Levels                 list every driven pin and its level
 //   board Power                  read PWR_HOLD(PA11), BT_PWR(PB9), GPS_PWR_N(PA8), SW(PE0)
+//   board Knob 1                 turn EC11 rotary encoder (PB4=A, PB5=B) 1 detent CW (-1 CCW)
+//   board KnobClear              clear queued rotary encoder transitions
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,6 +44,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             level.Clear();
             foreach(var kv in idle) { level[kv.Key] = kv.Value; }
             until.Clear();
+            knobQueue.Clear();
+            knobWaitMs = 0;
+            knobA = level.ContainsKey("B4") ? level["B4"] : true;
+            knobB = level.ContainsKey("B5") ? level["B5"] : true;
             DriveAll();
         }
 
@@ -75,6 +81,39 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 ReadPin("A", 11), ReadPin("B", 9), ReadPin("A", 8), ReadPin("E", 0));
         }
 
+        // Half-cycle Gray-code quadrature matching the RT-950 Pro EC11 encoder (PB4=A, PB5=B, 2 transitions/detent).
+        public void Knob(int steps)
+        {
+            if(steps == 0) { return; }
+            bool cw = steps > 0;
+            int count = Math.Abs(steps);
+            for(int i = 0; i < count; i++)
+            {
+                if(cw)
+                {
+                    knobA = !knobA;
+                    knobQueue.Enqueue(new KnobStep { A = knobA, B = knobB, HoldMs = 6 });
+                    knobB = !knobB;
+                    knobQueue.Enqueue(new KnobStep { A = knobA, B = knobB, HoldMs = 12 });
+                }
+                else
+                {
+                    knobB = !knobB;
+                    knobQueue.Enqueue(new KnobStep { A = knobA, B = knobB, HoldMs = 6 });
+                    knobA = !knobA;
+                    knobQueue.Enqueue(new KnobStep { A = knobA, B = knobB, HoldMs = 12 });
+                }
+            }
+        }
+
+        public void KnobClear()
+        {
+            knobQueue.Clear();
+            knobWaitMs = 0;
+            knobA = level.ContainsKey("B4") ? level["B4"] : true;
+            knobB = level.ContainsKey("B5") ? level["B5"] : true;
+        }
+
         private int ReadPin(string portLetter, int pin)
         {
             IPeripheral p;
@@ -92,6 +131,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 until.Remove(p);
                 bool rest;
                 level[p] = idle.TryGetValue(p, out rest) ? rest : true;
+            }
+            if(knobWaitMs > 0) { knobWaitMs--; }
+            if(knobWaitMs == 0 && knobQueue.Count > 0)
+            {
+                var st = knobQueue.Dequeue();
+                level["B4"] = st.A;
+                level["B5"] = st.B;
+                knobWaitMs = st.HoldMs;
             }
             DriveAll();
         }
@@ -130,6 +177,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly Dictionary<string, bool> level = new Dictionary<string, bool>();
         private readonly Dictionary<string, long> until = new Dictionary<string, long>();
         private readonly Dictionary<string, IGPIOReceiver> ports = new Dictionary<string, IGPIOReceiver>();
+        private struct KnobStep { public bool A; public bool B; public int HoldMs; }
+        private readonly Queue<KnobStep> knobQueue = new Queue<KnobStep>();
+        private int knobWaitMs;
+        private bool knobA = true, knobB = true;
         private long now;
     }
 }

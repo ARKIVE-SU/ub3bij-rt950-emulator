@@ -80,7 +80,8 @@ SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `tools/aprsgen.py` generates clean-room
 1200-baud AFSK APRS WAV packets; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
-`run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `webui.py` has a RU/EN toggle.
+`run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py`
+checks SPDX headers and clean-room hygiene; `webui.py` has a RU/EN toggle, rotary encoder knob (`[`/`]`), live UART4 console, and DTMF/RDS controls.
 
 ## Quick start
 

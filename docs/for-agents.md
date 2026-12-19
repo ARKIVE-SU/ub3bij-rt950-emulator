@@ -107,6 +107,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `screenshot()` | The display as a PNG image (also saved as `shotN.png`) |
 | `press(key, ms)`, `hold(key, down)` | Front-panel keys: `MENU EXIT UP DOWN LEFT RIGHT VM SLOT STAR HASH 0-9`; `hold` also `PTT SIDE1 SIDE2` |
 | `ptt(down)` | PTT |
+| `knob(steps)` | Turn the EC11 rotary encoder (`PB4`/`PB5`): positive = CW/up, negative = CCW/down |
 | `radio()` | `TX <Hz>` / `RX`, each BK4829's tuned frequency and the level it hears |
 | `signal(mhz, dbm, ctcss_hz?)`, `clear_air()` | Carriers on the air (optionally with CTCSS) |
 | `signal_audio(mhz, wav, dbm?, ctcss_hz?)` | Carrier with an attached WAV streamed into `adc1` when squelch (and CTCSS) opens |

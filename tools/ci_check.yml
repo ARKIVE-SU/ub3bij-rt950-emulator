@@ -20,6 +20,9 @@ jobs:
       - name: Run clean-room smoke suite
         run: python tools/check_smoke.py
 
+      - name: Run strict clean-room & privacy audit
+        run: python tools/audit_clean.py --strict
+
       - name: Ensure no firmware or dump binaries are committed
         run: |
           ! git ls-files | grep -iE '\.(btf|ffw|bin|img)$'

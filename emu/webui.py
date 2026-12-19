@@ -97,8 +97,14 @@ def ppm_to_png(data, w_crop=240, scale=2):
             + chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + chunk(b"IEND", b""))
 
 
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 class Emu:
-    def __init__(self, mon, out, slice_s):
+    def __init__(self, mon, out, slice_s, uart4_external=False):
         self.mon, self.out, self.slice = mon, out, slice_s
         self.q = queue.Queue()
         self.png = b""
@@ -108,8 +114,57 @@ class Emu:
         self.radio = ""
         self.power = ""
         self.lock = threading.Lock()
+        self.uart4_external = uart4_external
+        self.uart4_buf = bytearray()
+        self.uart4_lock = threading.Lock()
+        self.uart4_sock = None
+        if not uart4_external:
+            self._attach_uart4()
         self.ppm = os.path.join(out, "ui_lcd.ppm").replace("\\", "/")
         threading.Thread(target=self.loop, daemon=True).start()
+
+    def _attach_uart4(self):
+        try:
+            uport = _free_port()
+            self.mon.do('emulation CreateServerSocketTerminal %d "webui_uart4" false' % uport)
+            self.mon.do("connector Connect sysbus.usart4 webui_uart4")
+            sock = socket.create_connection(("127.0.0.1", uport), timeout=10)
+            sock.settimeout(None)
+            self.uart4_sock = sock
+            threading.Thread(target=self._uart4_reader, args=(sock,), daemon=True).start()
+        except OSError:
+            self.uart4_sock = None
+
+    def _uart4_reader(self, sock):
+        while True:
+            try:
+                d = sock.recv(4096)
+            except OSError:
+                return
+            if not d:
+                return
+            with self.uart4_lock:
+                self.uart4_buf.extend(d)
+                if len(self.uart4_buf) > 32768:
+                    del self.uart4_buf[:-32768]
+
+    def get_uart4(self):
+        if self.uart4_external:
+            return "(UART4 bridged to external TCP port)"
+        with self.uart4_lock:
+            return bytes(self.uart4_buf).decode("utf-8", errors="replace")
+
+    def clear_uart4(self):
+        with self.uart4_lock:
+            self.uart4_buf.clear()
+
+    def close(self):
+        if self.uart4_sock is not None:
+            try:
+                self.uart4_sock.close()
+            except OSError:
+                pass
+            self.uart4_sock = None
 
     def key(self, name, down):
         self.q.put((name, down))
@@ -152,11 +207,15 @@ img{display:block;border:3px solid #111;border-radius:6px;image-rendering:pixela
 button{background:#3a3e46;color:#eee;border:0;border-radius:8px;padding:12px 6px;font-size:15px;cursor:pointer;user-select:none}
 button:active,button.on{background:#6a8cff;color:#fff}
 .side{display:flex;gap:8px;margin-top:10px}.side button{flex:1;background:#4a3a3a}
-.info{max-width:340px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
+.knob{display:flex;gap:8px;margin-top:8px}.knob button{flex:1;background:#35404a;padding:8px 6px}
+.info{max-width:420px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
+#u4log{max-height:140px;overflow:auto;background:#111;color:#9ee6a0;padding:8px;border-radius:6px;font:12px/1.35 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}summary{cursor:pointer;font-weight:bold}
 </style></head><body><div class="radio"><img id="lcd" width="480" height="640">
-<div class="keys" id="keys"></div><div class="side" id="side"></div></div>
+<div class="keys" id="keys"></div><div class="side" id="side"></div>
+<div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
 <div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
-PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M,
+PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
 <input id="hz" value="146.520" size="8"> <span data-i18n="mhz">MHz</span> <input id="dbm" value="-70" size="4"> <span data-i18n="dbm">dBm</span> <input id="tone" value="0" size="5"> <span data-i18n="ctcss">Hz CTCSS</span><br>
@@ -166,7 +225,15 @@ PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXI
 <button onclick="gps(1)" data-i18n="gpsOn">Set GPS fix</button> <button onclick="gps(0)" data-i18n="gpsOff">GPS off</button></p>
 <h4 data-i18n="wavH">Receive audio</h4><p><span data-i18n="wavD">A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):</span><br>
 <input id="wav" size="34" placeholder="/path/to/file.wav"><br>
-<button onclick="wav(1)" data-i18n="wavOn">Play into radio</button> <button onclick="wav(0)" data-i18n="wavOff">Stop</button></p></div>
+<button onclick="wav(1)" data-i18n="wavOn">Play into radio</button> <button onclick="wav(0)" data-i18n="wavOff">Stop</button></p>
+<h4 data-i18n="u4H">UART4 console</h4>
+<pre id="u4log"></pre>
+<input id="u4in" size="26" placeholder="help"> <button onclick="sendU4()" data-i18n="u4Send">Send</button> <button onclick="clearU4()" data-i18n="u4Clr">Clear</button>
+<details><summary data-i18n="dtmfRdsH">DTMF / RDS</summary>
+<p>DTMF: <input id="dtmf" value="123#" size="10"> <button onclick="sendDtmf()" data-i18n="dtmfBtn">Send DTMF</button></p>
+<p>RDS PS: <input id="rdsps" value="UB3BIJ" size="9" maxlength="8"> RT: <input id="rdsrt" value="RT-950 Pro" size="18"><br>
+<button onclick="setRds(1)" data-i18n="rdsOn">Set RDS</button> <button onclick="setRds(0)" data-i18n="rdsOff">Clear RDS</button></p>
+</details></div>
 <script>
 const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
 ["1","1"],["2","2"],["3","3"],["STAR","*"],["4","4"],["5","5"],["6","6"],["0","0"],["7","7"],["8","8"],["9","9"],["HASH","#"]];
@@ -177,7 +244,15 @@ function sig(on){const hz=Math.round(parseFloat(document.getElementById('hz').va
 function gps(on){if(!on){fetch('/gps?off=1',{method:'POST'});return}
  const lat=document.getElementById('glat').value,lon=document.getElementById('glon').value,alt=document.getElementById('galt').value;
  fetch('/gps?lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon)+'&alt='+encodeURIComponent(alt)+'&force=1',{method:'POST'})}
-document.querySelectorAll('input').forEach(i=>i.onkeydown=e=>e.stopPropagation());
+function knob(steps){fetch('/knob?steps='+steps,{method:'POST'})}
+function sendU4(){const el=document.getElementById('u4in');const txt=el.value;if(!txt)return;
+ fetch('/uart4?text='+encodeURIComponent(txt),{method:'POST'});el.value=''}
+function clearU4(){fetch('/uart4?clear=1',{method:'POST'});document.getElementById('u4log').textContent='';lastU4=''}
+function sendDtmf(){const d=document.getElementById('dtmf').value;fetch('/dtmf?digits='+encodeURIComponent(d),{method:'POST'})}
+function setRds(on){if(!on){fetch('/rds?clear=1',{method:'POST'});return}
+ const ps=document.getElementById('rdsps').value,rt=document.getElementById('rdsrt').value;
+ fetch('/rds?ps='+encodeURIComponent(ps)+'&rt='+encodeURIComponent(rt),{method:'POST'})}
+document.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{e.stopPropagation();if(i.id==='u4in'&&e.key==='Enter')sendU4()});
 // a quick click is a tap (150 ms of virtual time); held past 400 ms it is held until released (long press)
 const T={};function post(k,d){fetch('/key?k='+k+'&d='+d,{method:'POST'})}
 function wav(on){fetch('/audio?'+(on?'path='+encodeURIComponent(document.getElementById('wav').value):'stop=1'),{method:'POST'})}
@@ -190,33 +265,42 @@ function mk(box,list){for(const [k,t] of list){const b=document.createElement('b
 mk('keys',L);mk('side',S);
 const KB={'Enter':'MENU','Escape':'EXIT','Backspace':'EXIT','ArrowUp':'UP','ArrowDown':'DOWN','ArrowLeft':'LEFT','ArrowRight':'RIGHT',
 'v':'VM','s':'SLOT','*':'STAR','#':'HASH',' ':'PTT','F1':'SIDE1','F2':'SIDE2'};for(let i=0;i<10;i++)KB[''+i]=''+i;
-const held={};document.onkeydown=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();if(held[k])return;held[k]=1;
+const held={};document.onkeydown=e=>{if(e.key==='['){e.preventDefault();knob(-1);return}if(e.key===']'){e.preventDefault();knob(1);return}
+ const k=KB[e.key];if(!k)return;e.preventDefault();if(held[k])return;held[k]=1;
  document.getElementById('k_'+k)?.classList.add('on');send(k,1)};
 document.onkeyup=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();delete held[k];document.getElementById('k_'+k)?.classList.remove('on');send(k,0)};
 const I18N={
- en:{title:"RT-950 Pro emulator",hint:"Hold a button with the mouse, or use the PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M, <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.",
+ en:{title:"RT-950 Pro emulator",hint:"Hold a button with the mouse, or use the PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M, <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.",
   airH:"On the air",airD:"A carrier the receiver hears (both chips):",mhz:"MHz",dbm:"dBm",ctcss:"Hz CTCSS",txBtn:"Transmit carrier",clrBtn:"Clear the air",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Set GPS fix",gpsOff:"GPS off",
   wavH:"Receive audio",wavD:"A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):",wavOn:"Play into radio",wavOff:"Stop",
+  u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
+  dtmfRdsH:"DTMF / RDS",dtmfBtn:"Send DTMF",rdsOn:"Set RDS",rdsOff:"Clear RDS",
+  knobL:"↺ -1",knobR:"↻ +1",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
- ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
+ ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
   airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Задать координаты",gpsOff:"Выкл GPS",
   wavH:"Звук на вход",wavD:"16-битный WAV в аудиовход приёмника (FT8, APRS, тоны):",wavOn:"Подать в рацию",wavOff:"Стоп",
+  u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
+  dtmfRdsH:"DTMF / RDS",dtmfBtn:"Отпр. DTMF",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
+  knobL:"↺ -1",knobR:"↻ +1",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
 const _qp=new URLSearchParams(location.search).get('lang');
 let LANG=(_qp==='ru'||_qp==='en')?_qp:(localStorage.getItem('lang')||((navigator.language||'').toLowerCase().startsWith('ru')?'ru':'en'));
 function applyLang(){const t=I18N[LANG];document.documentElement.lang=LANG;
  document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(t[k])el.textContent=t[k]});
+ document.getElementById('knobL').textContent=t.knobL;document.getElementById('knobR').textContent=t.knobR;
  document.getElementById('hint').innerHTML=t.hint;document.getElementById('langBtn').textContent=LANG==='ru'?'EN':'RU'}
 function toggleLang(){LANG=LANG==='ru'?'en':'ru';localStorage.setItem('lang',LANG);applyLang()}
 applyLang();
-let last=-1;async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
+let last=-1,lastU4='';async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
  document.getElementById('st').textContent=t.st(s.vtime,s.speed);
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
  if(s.power)document.getElementById('pw').textContent=s.power;
+ if(typeof s.uart4==='string'&&s.uart4!==lastU4){lastU4=s.uart4;const log=document.getElementById('u4log');log.textContent=s.uart4;log.scrollTop=log.scrollHeight}
  if(s.frame!=last){last=s.frame;document.getElementById('lcd').src='/lcd.png?'+s.frame}}catch(e){}setTimeout(tick,300)}tick();
 </script></body></html>"""
 
@@ -247,7 +331,7 @@ def main():
     proc = run.main(argv)
     out = os.path.join(HERE, "out", a.name)
     mon = Monitor(a.monitor)
-    emu = Emu(mon, out, a.slice)
+    emu = Emu(mon, out, a.slice, uart4_external=bool(a.uart4_port))
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *x):
@@ -261,21 +345,75 @@ def main():
             self.wfile.write(body)
 
         def do_GET(self):
-            if self.path == "/":
+            path_only = self.path.split("?", 1)[0]
+            if path_only == "/":
                 self._send(200, "text/html; charset=utf-8", PAGE.encode())
-            elif self.path.startswith("/lcd.png"):
+            elif path_only == "/lcd.png":
                 with emu.lock:
                     self._send(200, "image/png", emu.png)
-            elif self.path == "/state":
+            elif path_only == "/state":
                 self._send(200, "application/json",
-                           json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame, "radio": emu.radio, "power": emu.power}).encode())
+                           json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
+                                       "radio": emu.radio, "power": emu.power, "uart4": emu.get_uart4()}).encode())
+            elif path_only == "/uart4":
+                self._send(200, "text/plain; charset=utf-8", emu.get_uart4().encode("utf-8"))
             else:
                 self._send(404, "text/plain", b"not found")
 
         def do_POST(self):
+            from urllib.parse import parse_qs, urlparse
+            u = urlparse(self.path)
+            if u.path == "/knob":
+                q = parse_qs(u.query)
+                try:
+                    steps = int(q.get("steps", ["0"])[0])
+                except ValueError:
+                    self._send(400, "text/plain", b"bad steps")
+                    return
+                if steps == 0 or abs(steps) > 20:
+                    self._send(400, "text/plain", b"steps must be -20..20 and non-zero")
+                    return
+                emu.key("CMD", "board Knob %d" % steps)
+                self._send(200, "text/plain", b"ok")
+                return
+            if u.path == "/uart4":
+                q = parse_qs(u.query)
+                if "clear" in q:
+                    emu.clear_uart4()
+                    self._send(200, "text/plain", b"ok")
+                    return
+                text = q.get("text", [""])[0]
+                if q.get("nl", ["1"])[0] != "0":
+                    text += "\r"
+                for ch in text:
+                    emu.key("CMD", "sysbus.usart4 WriteChar %d" % ord(ch))
+                self._send(200, "text/plain", b"ok")
+                return
+            if u.path == "/dtmf":
+                q = parse_qs(u.query)
+                digits = q.get("digits", [""])[0]
+                if not digits or not re.fullmatch(r"[0-9A-Da-d*# \-]+", digits):
+                    self._send(400, "text/plain", b"bad dtmf digits")
+                    return
+                emu.key("CMD", 'bk0 SendDtmf "%s"' % digits)
+                self._send(200, "text/plain", b"ok")
+                return
+            if u.path == "/rds":
+                q = parse_qs(u.query)
+                if "clear" in q:
+                    emu.key("CMD", "si RdsClear")
+                    self._send(200, "text/plain", b"ok")
+                    return
+                ps = q.get("ps", [""])[0].replace('"', "").replace("\r", "").replace("\n", "")
+                rt = q.get("rt", [""])[0].replace('"', "").replace("\r", "").replace("\n", "")
+                if ps:
+                    emu.key("CMD", 'si Rds "%s"' % ps[:8])
+                if rt:
+                    emu.key("CMD", 'si RdsText "%s"' % rt[:64])
+                self._send(200, "text/plain", b"ok")
+                return
             if self.path.startswith("/audio?"):
-                from urllib.parse import parse_qs, urlparse
-                q = parse_qs(urlparse(self.path).query)
+                q = parse_qs(u.query)
                 path = q.get("path", [""])[0].replace("\\", "/")
                 if path and os.path.isfile(path):
                     emu.key("CMD", "adc1 Stream @%s" % path)
@@ -331,6 +469,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        emu.close()
         try:
             mon.do("quit")
         except Exception:

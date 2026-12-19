@@ -10,6 +10,7 @@ Verifies:
   3. CPS session XOR round-trip across all 256 byte values.
   4. Bootloader CRC-16/XMODEM & frame round-trip.
   5. APRS 1200-baud AFSK AX.25 / HDLC bit-stuffing & WAV generation.
+  6. Clean-room SPDX license header audit across emu/ and tools/.
 """
 import glob
 import os
@@ -109,6 +110,12 @@ def main():
         assert len(hdr) == 12 and hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE", "bad APRS WAV header"
         assert os.path.getsize(aprs_wav) > 1000, "APRS WAV unexpectedly small"
     print("OK  aprsgen.py AX.25 FCS, HDLC bit-stuff round-trip, and WAV verified")
+
+    # 6. SPDX license header audit
+    import audit_clean  # noqa: E402
+    issues = audit_clean.audit(ROOT, strict=False)
+    assert not issues, "SPDX audit failed: %s" % issues
+    print("OK  audit_clean.py (SPDX headers verified across emu/ and tools/)")
 
     print("ALL SMOKE CHECKS PASSED")
 

@@ -180,6 +180,16 @@ def ptt(down: bool) -> str:
 
 
 @mcp.tool()
+def knob(steps: int = 1) -> str:
+    """Turn the top EC11 rotary encoder (PB4/PB5). Positive steps = clockwise/up, negative = counter-clockwise/down."""
+    steps = max(-50, min(50, int(steps)))
+    if steps == 0:
+        return "no movement (steps=0)"
+    S.need().do("board Knob %d" % steps)
+    return "queued %d rotary encoder detent(s) (run_for to let the firmware poll it)" % steps
+
+
+@mcp.tool()
 def radio() -> str:
     """Radio state: TX <Hz> while either BK4829 transmits, else RX; tuned frequency and heard level of each chip."""
     m = S.need()
