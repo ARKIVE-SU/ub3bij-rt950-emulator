@@ -41,7 +41,8 @@ def _to_int(s: str) -> int:
     return int(s, 16) if s.lower().startswith("0x") else int(s)
 
 
-def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint") -> dict:
+def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
+         ptt: bool = False, ptt_seconds: float = 0.8) -> dict:
     checks = []
 
     def add(level: str, check: str, detail: str) -> None:
@@ -105,6 +106,38 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         ind = mon.do("board Indicators").strip().strip('"')
         add("OK", "indicators", ind)
 
+        if ptt:
+            mon.do('board Set "E3" false')
+            mon.do('emulation RunFor "%s"' % ptt_seconds)
+            ind_ptt = mon.do("board Indicators").strip().strip('"')
+            rp = mon.do("bk0 RadioPower").strip().strip('"')
+            any_tx = False
+            for chip in ("bk0", "bk1"):
+                r30 = _to_int(mon.do("%s Peek 0x30" % chip))
+                r36 = _to_int(mon.do("%s Peek 0x36" % chip))
+                r37 = _to_int(mon.do("%s Peek 0x37" % chip))
+                if (r30 & 0x0002) != 0:
+                    any_tx = True
+                    if (r36 & 0xFF00) == 0:
+                        add("WARN", "ptt_tx_pa", "%s TX active with PA bias 0 (%s)" % (chip, rp))
+                    elif (r37 & 0x07) != 0x07:
+                        add("WARN", "ptt_tx_ldo", "%s TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % (chip, r37))
+                    else:
+                        add("OK", "ptt_tx", "%s %s (%s)" % (chip, rp, ind_ptt))
+            if not any_tx:
+                add("WARN", "ptt_tx", "PTT held %.1f s, neither BK4829 entered TX (%s)" % (ptt_seconds, ind_ptt))
+
+            mon.do('board Set "E3" true')
+            mon.do('emulation RunFor "0.5"')
+            stuck = False
+            for chip in ("bk0", "bk1"):
+                if (_to_int(mon.do("%s Peek 0x30" % chip)) & 0x0002) != 0:
+                    stuck = True
+            if stuck:
+                add("FAIL", "ptt_release", "BK4829 stuck in TX after PTT release!")
+            else:
+                add("OK", "ptt_release", "returned to RX cleanly after PTT release")
+
         try:
             mon.do("quit")
         except Exception:
@@ -138,10 +171,13 @@ def main() -> None:
     ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128")
     ap.add_argument("--seconds", type=float, default=3.0)
     ap.add_argument("--name", default="hw-lint")
+    ap.add_argument("--ptt", action="store_true", help="hold PTT and verify BK4829 TX/PA registers and clean return to RX")
+    ap.add_argument("--ptt-seconds", type=float, default=0.8, help="virtual seconds to hold PTT with --ptt")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
-    res = lint(a.image, spi=a.spi, flash=a.flash, seconds=a.seconds, name=a.name)
+    res = lint(a.image, spi=a.spi, flash=a.flash, seconds=a.seconds, name=a.name,
+               ptt=a.ptt, ptt_seconds=a.ptt_seconds)
     if a.json:
         print(json.dumps(res, indent=2))
     else:

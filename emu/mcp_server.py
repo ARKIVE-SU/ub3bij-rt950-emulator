@@ -357,6 +357,53 @@ def battery(mv: int) -> str:
 
 
 @mcp.tool()
+def battery_dynamic(enable: bool = True, base_mv: int = 7800, sag_mv: int = 600, drain_mv_per_sec: float = 0.0) -> str:
+    """Configure dynamic battery voltage sag under TX and gradual drain on ADC1."""
+    m = S.need()
+    m.do("adc1 BatteryMv %d" % int(base_mv))
+    m.do("adc1 BatterySagMv %d" % int(sag_mv))
+    m.do("adc1 BatteryDrainMvPerSec %s" % float(drain_mv_per_sec))
+    m.do("adc1 BatteryAuto %s" % ("true" if enable else "false"))
+    return m.do("adc1 BatteryStatus").strip().strip('"')
+
+
+@mcp.tool()
+def tx_power() -> str:
+    """Read estimated PA transmit power tier, REG_36 PA bias/gains, and DAC2 drive level."""
+    m = S.need()
+    rp = m.do("bk0 RadioPower").strip().strip('"')
+    p0 = m.do("bk0 TxPower").strip().strip('"')
+    p1 = m.do("bk1 TxPower").strip().strip('"')
+    d2 = m.do("dac Dor2").strip()
+    return "%s | bk0: %s | bk1: %s | dac2: %s" % (rp, p0, p1, d2)
+
+
+@mcp.tool()
+def speaker_state() -> str:
+    """Read virtual speaker state (PE1 amp, PC15 ACC_DET, squelch, RSSI, BK4829 TONE1/2, AF sel, vol) and audio route."""
+    m = S.need()
+    sp = m.do("bk0 SpeakerState").strip().strip('"')
+    ar = m.do("board AudioRoute").strip().strip('"')
+    return "%s | %s" % (sp, ar)
+
+
+@mcp.tool()
+def power_enforce(enable: bool = True) -> str:
+    """Enable/disable realistic PA11 power-latch enforcement (halts CPU if PE0=1 and PA11=0 for 20 ms)."""
+    m = S.need()
+    m.do("board PowerEnforce %s" % ("true" if enable else "false"))
+    return m.do("board Power").strip().strip('"')
+
+
+@mcp.tool()
+def power_switch(on: bool) -> str:
+    """Set the PE0 power switch state (on=true pulls PE0 low; on=false releases PE0 high)."""
+    m = S.need()
+    m.do("board PowerSwitch %s" % ("true" if on else "false"))
+    return m.do("board Power").strip().strip('"')
+
+
+@mcp.tool()
 def gps_fix(lat: float, lon: float, alt: float = 150.0, force_power: bool = False) -> str:
     """Enable NMEA-0183 GPS output on USART3 ($GPGGA/$GPVTG/$GPZDA) at the given coordinates (degrees, metres).
     Set force_power=true to send sentences even while GPS_PWR_N (PA8) is held high."""

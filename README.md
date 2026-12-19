@@ -18,7 +18,7 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 
 <p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Project page: ub3bij.ru/rt950</b></a></p>
 
-<p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
+<p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/hardware-map.html">Hardware map</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 
 ---
 
@@ -82,11 +82,14 @@ Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ethe
 tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`
 frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
 `run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/fwpack.py` packs raw `.bin` images into `.btf`;
-`tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O);
+`tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O, optional `--ptt` active TX/release check);
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, PTT);
+`docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
 `tools/make_bundle.py` builds a clean portable ZIP (`Dockerfile` runs the emulator in a container);
 `emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`);
-`webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, live audio playback (`/audio-out`),
+`webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, PA power tier badge,
+live audio playback (`/audio-out`), Web Audio virtual speaker (BK4829 `TONE1`/`TONE2` & squelch hiss gated by `PE1`),
+dynamic Battery & Power panel (`adc1 BatteryAuto` TX sag & drain), opt-in `PA11` power-latch enforcement (`board PowerEnforce`),
 rotary encoder knob (`[`/`]`), live UART4 console, and DCS/DTMF/RDS/VOX controls.
 
 ## Quick start

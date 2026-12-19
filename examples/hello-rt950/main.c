@@ -382,3 +382,6 @@ const void *const vector_table[16] = {
 
 __attribute__((section(".model_tag"), used))
 const char model_tag[12] = "RT-950      ";
+
+__attribute__((section(".boot_tag"), used))
+const char boot_tag[12] = "RT-950      ";

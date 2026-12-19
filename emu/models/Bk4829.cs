@@ -31,6 +31,8 @@
 //     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
 //   CDCSS (DCS) & VOX: bk0 SignalDcs 146520000 -73 "023N" (REG_08, REG_69/6A, REG_0C<15:14>, REG_02<9:8>);
 //     bk0 MicLevel 200 (REG_64, REG_31<2>, REG_46/REG_79, REG_0C<2>, REG_02<5:4>).
+//   Tone generator & telemetry: Tone1Hz/Tone2Hz (REG_70..72), TxPower / RadioPower (REG_36 + DAC2),
+//     SpeakerState (PE1 amp, PC15 ACC_DET, squelch, tones, AF sel, volume; read-only).
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -458,6 +460,90 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Transmitting => (regs[0x30] & 2) != 0;
         // Configured transmit CTCSS tone (Hz, 0 if disabled).
         public double TxToneHz => ((regs[0x51] & 0x9000) == 0x9000 && ctc1 != 0) ? Math.Round(ctc1 / ToneFactor(), 1) : 0.0;
+        // Internal tone generator frequencies (REG_70<15> / <7> enable, REG_71 / REG_72 word = Hz * 10.32444 at 26 MHz).
+        public double Tone1Hz => ((regs[0x70] & 0x8000) != 0) ? Math.Round(regs[0x71] / (ToneFactor() * 0.5), 1) : 0.0;
+        public double Tone2Hz => ((regs[0x70] & 0x0080) != 0) ? Math.Round(regs[0x72] / (ToneFactor() * 0.5), 1) : 0.0;
+        public bool SquelchOpen => squelchOpen;
+
+        private uint ReadDac2()
+        {
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus.dac", out per) || per == null) { return 0u; }
+            var prop = per.GetType().GetProperty("Dor2");
+            if(prop == null) { return 0u; }
+            return Convert.ToUInt32(prop.GetValue(per, null));
+        }
+
+        private int ReadGpioPin(string portName, int pin)
+        {
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus." + portName, out per) || per == null) { return -1; }
+            var dwp = per as IDoubleWordPeripheral;
+            if(dwp == null) { return -1; }
+            return (int)((dwp.ReadDoubleWord(0x08) >> pin) & 1);
+        }
+
+        public string TxPower()
+        {
+            if(!Transmitting) { return "OFF"; }
+            int bias = (regs[0x36] >> 8) & 0xFF;
+            int g1 = (regs[0x36] >> 3) & 7;
+            int g2 = regs[0x36] & 7;
+            uint dac2 = ReadDac2();
+            if(bias == 0)
+            {
+                return string.Format("WARN_BIAS0 bias=0 g1={0} g2={1} dac2={2}", g1, g2, dac2);
+            }
+            string tier;
+            if(dac2 > 0) { tier = dac2 < 1500 ? "LOW" : (dac2 < 2700 ? "MID" : "HIGH"); }
+            else { tier = bias < 90 ? "LOW" : (bias < 170 ? "MID" : "HIGH"); }
+            return string.Format("TX {0} bias={1} g1={2} g2={3} dac2={4}", tier, bias, g1, g2, dac2);
+        }
+
+        public string RadioPower()
+        {
+            lock(chips) { foreach(var c in chips) { if(c.Transmitting) { return c.TxPower(); } } }
+            return "OFF";
+        }
+
+        // Read-only virtual speaker telemetry across both chips (does not call Update() or alter IRQ flags).
+        public string SpeakerState()
+        {
+            int amp = ReadGpioPin("gpioPortE", 1);
+            int acc = ReadGpioPin("gpioPortC", 15);
+            bool anyTx = false, anySq = false;
+            double bestRssi = NoiseFloor;
+            double t1 = 0.0, t2 = 0.0;
+            Bk4829 active = this;
+            bool haveActive = false;
+            lock(chips)
+            {
+                foreach(var c in chips)
+                {
+                    if(c.Transmitting) { anyTx = true; }
+                    if(c.squelchOpen)
+                    {
+                        anySq = true;
+                        double lvl = c.Level();
+                        if(lvl > bestRssi) { bestRssi = lvl; }
+                    }
+                    double ct1 = c.Tone1Hz;
+                    double ct2 = c.Tone2Hz;
+                    if(t1 == 0.0 && ct1 > 0.0) { t1 = ct1; }
+                    if(t2 == 0.0 && ct2 > 0.0) { t2 = ct2; }
+                    if(!haveActive && (ct1 > 0.0 || ct2 > 0.0 || c.squelchOpen))
+                    {
+                        active = c;
+                        haveActive = true;
+                    }
+                }
+            }
+            int afSel = (active.regs[0x47] >> 8) & 0xF;
+            int vol = active.regs[0x48] & 0xF;
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "AMP={0} ACC={1} SQ={2} RSSI={3:F0} T1={4:F1} T2={5:F1} AF={6} VOL={7} TX={8}",
+                amp == 1 ? 1 : 0, acc == 0 ? 1 : 0, anySq ? 1 : 0, bestRssi, t1, t2, afSel, vol, anyTx ? 1 : 0);
+        }
         // Both chips at once, for the web panel: "TX 146520000" or "RX".
         public string Radio()
         {

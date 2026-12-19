@@ -179,11 +179,15 @@ def main():
     import fwpack  # noqa: E402
     import fwunpack  # noqa: E402
     synth = bytearray(4096)
-    struct.pack_into("<II", synth, 0, 0x20018000, 0x08003401)
-    for off in range(0x400, 4096):
+    struct.pack_into("<II", synth, 0, 0x20018000, 0x08003801)
+    for off in range(0x800, 4096):
         synth[off] = off & 0xFF
     synth_bytes = bytes(synth)
-    expected = synth_bytes[:0x3E0] + b"RT-950      " + synth_bytes[0x3EC:]
+    expected = (
+        synth_bytes[:0x3E0] + b"RT-950      "
+        + synth_bytes[0x3EC:0x7E0] + b"RT-950      "
+        + synth_bytes[0x7EC:]
+    )
     for key in (b"\x00" * 16, bytes(range(16)), bytes.fromhex("A55A01FE123456789ABCDEF000FF55AA")):
         btf = fwpack.image_to_btf(synth_bytes, key=key, stamp_tag=True)
         unpacked, got_key = fwunpack.btf_to_image(btf)

@@ -1,0 +1,337 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radtel RT-950 Pro — Emulator Hardware Map</title>
+<style>
+:root{
+  --bg:#0e1116;--panel:#161b22;--border:#2a313c;--text:#e6edf3;--muted:#8b949e;
+  --green:#3fb950;--green-bg:#12261a;--amber:#d29922;--amber-bg:#271f0e;
+  --red:#f85149;--red-bg:#2a1314;--blue:#58a6ff;--purple:#bc8cff;--cyan:#39c5cf;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+header{max-width:1180px;margin:0 auto 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:20px}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.bar{max-width:1180px;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:18px;padding:6px 14px;font-size:13px;cursor:pointer}
+button.active{background:#1f6feb;border-color:#388bfd;color:#fff}
+.layout{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1fr 310px;gap:16px}
+@media(max-width:960px){.layout{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted);margin-bottom:10px}
+.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+svg{width:100%;height:auto;display:block}
+.node{cursor:pointer;transition:opacity .2s,filter .2s}
+.node.dim{opacity:.22}
+.node:hover rect{filter:brightness(1.18)}
+.edge{transition:opacity .2s}
+.edge.dim{opacity:.12}
+#detail h2{margin:0 0 6px;font-size:16px}
+.pill{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;margin-bottom:8px}
+.pill.g{background:var(--green-bg);color:var(--green);border:1px solid var(--green)}
+.pill.a{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber)}
+.pill.r{background:var(--red-bg);color:var(--red);border:1px solid var(--red)}
+.kv{margin:6px 0;font-size:13px}.kv b{color:#c9d1d9}
+.matrix{max-width:1180px;margin:18px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:860px){.matrix{grid-template-columns:1fr}}
+.matrix h3{margin:0 0 8px;font-size:14px}
+.matrix ul{margin:0;padding-left:18px;font-size:13px;color:#c9d1d9}
+.matrix li{margin:4px 0}
+code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="tTitle">Radtel RT-950 Pro — Emulator Hardware Architecture</h1>
+    <p class="sub" id="tSub">Click any block to inspect pins, models, and Stage 14 coverage. USB-C is charging-only; all PC comms use UART4.</p>
+  </div>
+  <button id="langBtn" onclick="toggleLang()">RU</button>
+</header>
+
+<div class="bar" id="filters">
+  <button class="active" data-f="all" onclick="setFilter('all')">All blocks</button>
+  <button data-f="full" onclick="setFilter('full')">95–100% logic</button>
+  <button data-f="part" onclick="setFilter('part')">Partial / behavioral</button>
+  <button data-f="none" onclick="setFilter('none')">Not emulated (physics)</button>
+  <button data-f="audio" onclick="setFilter('audio')">Audio path (RX/TX)</button>
+  <button data-f="rf" onclick="setFilter('rf')">RF path</button>
+</div>
+
+<div class="layout">
+  <div class="card">
+    <div class="legend">
+      <span><span class="sw" style="background:#8b949e"></span><span id="lBus">Digital bus</span></span>
+      <span><span class="sw" style="background:#e3b341"></span><span id="lRx">RX audio</span></span>
+      <span><span class="sw" style="background:#bc8cff"></span><span id="lTx">TX / Beep audio</span></span>
+      <span><span class="sw" style="background:#f85149"></span><span id="lRf">RF / External analog</span></span>
+    </div>
+    <svg viewBox="0 0 980 560" xmlns="http://www.w3.org/2000/svg">
+      <!-- Edges -->
+      <g class="edge" data-tags="all full">
+        <path d="M250,75 L370,75 L370,220 L385,220" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="260" y="67" fill="#8b949e" font-size="11">8080: PD8-15, PD0/1/3, PC6</text>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M250,175 L350,175 L350,255 L385,255" fill="none" stroke="#8b949e" stroke-width="2"/>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M250,285 L385,285" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="260" y="277" fill="#8b949e" font-size="11">SPI2: PB12-15</text>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M250,395 L350,395 L350,320 L385,320" fill="none" stroke="#8b949e" stroke-width="2"/>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M250,495 L365,495 L365,335 L385,335" fill="none" stroke="#8b949e" stroke-width="2"/>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M500,125 L500,185" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="508" y="160" fill="#8b949e" font-size="11">PA11, PE0, PA1</text>
+      </g>
+      <g class="edge" data-tags="all full">
+        <path d="M445,455 L445,365" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="453" y="418" fill="#8b949e" font-size="11">USART3 PB10/11, PA8</text>
+      </g>
+      <!-- BK4829 digital -->
+      <g class="edge" data-tags="all part rf">
+        <path d="M615,245 L665,245 L665,75 L700,75" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <path d="M665,195 L700,195" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="618" y="236" fill="#8b949e" font-size="10">PE10/11, CS PE8/15</text>
+      </g>
+      <!-- SI4732 digital -->
+      <g class="edge" data-tags="all part rf">
+        <path d="M615,310 L700,310" fill="none" stroke="#8b949e" stroke-width="2"/>
+        <text x="622" y="302" fill="#8b949e" font-size="10">I2C PB6/7, PA6</text>
+      </g>
+      <!-- RX Audio -->
+      <g class="edge" data-tags="all audio part">
+        <path d="M700,105 L645,105 L645,215 L615,215" fill="none" stroke="#e3b341" stroke-width="3"/>
+        <text x="605" y="198" fill="#e3b341" font-size="10">EARO → PA2</text>
+      </g>
+      <!-- TX Audio -->
+      <g class="edge" data-tags="all audio part">
+        <path d="M615,275 L640,275 L640,120 L700,120" fill="none" stroke="#bc8cff" stroke-width="3"/>
+        <text x="580" y="294" fill="#bc8cff" font-size="10">PA4 → MIC</text>
+      </g>
+      <!-- Speaker routing -->
+      <g class="edge" data-tags="all audio part">
+        <path d="M565,365 L565,455" fill="none" stroke="#e3b341" stroke-width="2.5"/>
+        <text x="572" y="418" fill="#e3b341" font-size="10">PE1, PB8, PC12, PC15</text>
+      </g>
+      <g class="edge" data-tags="all audio part">
+        <path d="M845,355 L845,455" fill="none" stroke="#f85149" stroke-width="2" stroke-dasharray="5,4"/>
+        <text x="795" y="415" fill="#f85149" font-size="10">AF bypass</text>
+      </g>
+      <!-- RF paths -->
+      <g class="edge" data-tags="all rf none">
+        <path d="M880,80 L910,80 L910,180" fill="none" stroke="#f85149" stroke-width="2" stroke-dasharray="5,4"/>
+        <path d="M880,195 L900,195" fill="none" stroke="#f85149" stroke-width="2" stroke-dasharray="5,4"/>
+        <path d="M880,315 L910,315 L910,260" fill="none" stroke="#f85149" stroke-width="2" stroke-dasharray="5,4"/>
+      </g>
+
+      <!-- Nodes -->
+      <g class="node" data-id="lcd" data-tags="all full" onclick="pick('lcd')">
+        <rect x="20" y="30" width="230" height="84" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="135" y="56" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">ST7789V (LCD)</text>
+        <text x="135" y="76" text-anchor="middle" fill="#8b949e" font-size="11">240×320 RGB565 • 8080 8-bit</text>
+        <text x="135" y="96" text-anchor="middle" fill="#3fb950" font-size="11">95–100% logic</text>
+      </g>
+
+      <g class="node" data-id="kbd" data-tags="all full" onclick="pick('kbd')">
+        <rect x="20" y="132" width="230" height="84" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="135" y="158" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Keypad, PTT &amp; EC11</text>
+        <text x="135" y="178" text-anchor="middle" fill="#8b949e" font-size="11">PC0–3 × PD4–7, PB4/5, PC13/14</text>
+        <text x="135" y="198" text-anchor="middle" fill="#3fb950" font-size="11">95–100% logic</text>
+      </g>
+
+      <g class="node" data-id="flash" data-tags="all full" onclick="pick('flash')">
+        <rect x="20" y="242" width="230" height="84" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="135" y="268" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">SPI Flash</text>
+        <text x="135" y="288" text-anchor="middle" fill="#8b949e" font-size="11">W25Q128 / Zbit 4M (5E 40 16)</text>
+        <text x="135" y="308" text-anchor="middle" fill="#3fb950" font-size="11">95–100% (no OEM dump)</text>
+      </g>
+
+      <g class="node" data-id="uart4" data-tags="all full" onclick="pick('uart4')">
+        <rect x="20" y="352" width="230" height="84" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="135" y="378" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">UART4 (PC Cable)</text>
+        <text x="135" y="398" text-anchor="middle" fill="#8b949e" font-size="11">PC10/11 • CPS / KISS / Bootloader</text>
+        <text x="135" y="418" text-anchor="middle" fill="#3fb950" font-size="11">95–100% TCP bridge</text>
+      </g>
+
+      <g class="node" data-id="bt" data-tags="all full" onclick="pick('bt')">
+        <rect x="20" y="454" width="230" height="80" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="135" y="480" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Bluetooth (BLE)</text>
+        <text x="135" y="500" text-anchor="middle" fill="#8b949e" font-size="11">USART1 PA9/10 • PWR PB9</text>
+        <text x="135" y="519" text-anchor="middle" fill="#3fb950" font-size="11">100% UART bridge</text>
+      </g>
+
+      <g class="node" data-id="pwr" data-tags="all full part" onclick="pick('pwr')">
+        <rect x="385" y="30" width="230" height="94" rx="10" fill="#271f0e" stroke="#d29922" stroke-width="2"/>
+        <text x="500" y="56" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">Power &amp; Battery</text>
+        <text x="500" y="75" text-anchor="middle" fill="#8b949e" font-size="11">PA11 Latch • PE0 SW • PA1 VBAT</text>
+        <text x="500" y="92" text-anchor="middle" fill="#d29922" font-size="11">TX sag + drain + opt-in off</text>
+        <text x="500" y="109" text-anchor="middle" fill="#8b949e" font-size="10">USB-C is charge-only (no MCU D+/D-)</text>
+      </g>
+
+      <g class="node" data-id="mcu" data-tags="all full audio" onclick="pick('mcu')">
+        <rect x="385" y="185" width="230" height="180" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2.5"/>
+        <text x="500" y="212" text-anchor="middle" fill="#e6edf3" font-size="15" font-weight="700">AT32F403A (MCU)</text>
+        <text x="500" y="232" text-anchor="middle" fill="#8b949e" font-size="11">Cortex-M4F • 120 / 240 MHz</text>
+        <text x="500" y="248" text-anchor="middle" fill="#8b949e" font-size="11">Flash 1 MB • SRAM 96 / 224 KB</text>
+        <rect x="400" y="262" width="96" height="44" rx="6" fill="#0e1116" stroke="#2a313c"/>
+        <text x="448" y="280" text-anchor="middle" fill="#c9d1d9" font-size="10">CRM / DMA / TMR</text>
+        <text x="448" y="295" text-anchor="middle" fill="#8b949e" font-size="10">DWT • WDT • Boot</text>
+        <rect x="504" y="262" width="96" height="44" rx="6" fill="#0e1116" stroke="#e3b341"/>
+        <text x="552" y="280" text-anchor="middle" fill="#e3b341" font-size="10">ADC1 (RX / VBAT)</text>
+        <text x="552" y="295" text-anchor="middle" fill="#8b949e" font-size="10">PA2 / TMR4</text>
+        <rect x="400" y="313" width="96" height="42" rx="6" fill="#0e1116" stroke="#2a313c"/>
+        <text x="448" y="331" text-anchor="middle" fill="#c9d1d9" font-size="10">UART1–5 • SPI • I2C</text>
+        <text x="448" y="346" text-anchor="middle" fill="#8b949e" font-size="10">GPIO A–G</text>
+        <rect x="504" y="313" width="96" height="42" rx="6" fill="#0e1116" stroke="#bc8cff"/>
+        <text x="552" y="331" text-anchor="middle" fill="#bc8cff" font-size="10">DAC1/2 (TX / PA)</text>
+        <text x="552" y="346" text-anchor="middle" fill="#8b949e" font-size="10">PA4 / PA5 / TMR6</text>
+      </g>
+
+      <g class="node" data-id="gps" data-tags="all full" onclick="pick('gps')">
+        <rect x="385" y="454" width="160" height="80" rx="10" fill="#12261a" stroke="#3fb950" stroke-width="2"/>
+        <text x="465" y="480" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">GPS (NMEA)</text>
+        <text x="465" y="499" text-anchor="middle" fill="#8b949e" font-size="11">GGA/VTG/ZDA • 9600</text>
+        <text x="465" y="518" text-anchor="middle" fill="#3fb950" font-size="11">95–100% logic</text>
+      </g>
+
+      <g class="node" data-id="spk" data-tags="all part audio" onclick="pick('spk')">
+        <rect x="560" y="454" width="315" height="80" rx="10" fill="#271f0e" stroke="#d29922" stroke-width="2"/>
+        <text x="717" y="480" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Audio Amp, Speaker &amp; Headset</text>
+        <text x="717" y="499" text-anchor="middle" fill="#8b949e" font-size="11">PE1, PB8, PC12, PC15 • Web Audio virtual speaker</text>
+        <text x="717" y="518" text-anchor="middle" fill="#d29922" font-size="11">Tones (REG_70–72) &amp; squelch hiss in browser</text>
+      </g>
+
+      <g class="node" data-id="bk0" data-tags="all part audio rf" onclick="pick('bk0')">
+        <rect x="700" y="30" width="180" height="106" rx="10" fill="#271f0e" stroke="#d29922" stroke-width="2"/>
+        <text x="790" y="54" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">BK4829 #0 (VHF)</text>
+        <text x="790" y="72" text-anchor="middle" fill="#8b949e" font-size="11">RSSI, SQ, CTCSS, DCS, VOX</text>
+        <text x="790" y="88" text-anchor="middle" fill="#8b949e" font-size="11">DTMF, FSK FIFO, TONE1/2</text>
+        <text x="790" y="106" text-anchor="middle" fill="#d29922" font-size="11">PA tier est. • no RF DSP</text>
+        <text x="790" y="122" text-anchor="middle" fill="#8b949e" font-size="10">AfterFall 3-wire (0x4829)</text>
+      </g>
+
+      <g class="node" data-id="bk1" data-tags="all part audio rf" onclick="pick('bk1')">
+        <rect x="700" y="152" width="180" height="90" rx="10" fill="#271f0e" stroke="#d29922" stroke-width="2"/>
+        <text x="790" y="178" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">BK4829 #1 (UHF)</text>
+        <text x="790" y="198" text-anchor="middle" fill="#8b949e" font-size="11">Shared virtual air with #0</text>
+        <text x="790" y="218" text-anchor="middle" fill="#d29922" font-size="11">Behavioral (no RF)</text>
+      </g>
+
+      <g class="node" data-id="si" data-tags="all part rf" onclick="pick('si')">
+        <rect x="700" y="262" width="180" height="94" rx="10" fill="#271f0e" stroke="#d29922" stroke-width="2"/>
+        <text x="790" y="288" text-anchor="middle" fill="#e6edf3" font-size="14" font-weight="700">SI4732 (AM/FM/SSB)</text>
+        <text x="790" y="308" text-anchor="middle" fill="#8b949e" font-size="11">RDS 0A/2A • Stations • Seek</text>
+        <text x="790" y="328" text-anchor="middle" fill="#d29922" font-size="11">SSB patch not executed</text>
+      </g>
+
+      <g class="node" data-id="rf" data-tags="all rf none" onclick="pick('rf')">
+        <rect x="895" y="152" width="76" height="140" rx="10" fill="#2a1314" stroke="#f85149" stroke-width="2"/>
+        <text x="933" y="198" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700">PA / LPF</text>
+        <text x="933" y="216" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700">Antenna</text>
+        <text x="933" y="238" text-anchor="middle" fill="#f85149" font-size="10">Watts, SWR</text>
+        <text x="933" y="254" text-anchor="middle" fill="#f85149" font-size="10">harmonics</text>
+        <text x="933" y="274" text-anchor="middle" fill="#f85149" font-size="10">0% physics</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="card" id="detail">
+    <h2 id="dName">Select a block</h2>
+    <span class="pill g" id="dBadge">Click any chip</span>
+    <div id="dBody" class="kv">Click a component on the diagram to see its Renode model, pin mapping, and exact emulation limits.</div>
+  </div>
+</div>
+
+<div class="matrix">
+  <div class="card">
+    <h3 style="color:var(--green)" id="m1H">95–100% Emulated (Logic)</h3>
+    <ul>
+      <li><b>AT32F403A</b>: Cortex-M4F, CRM 120/240 MHz, DMA1/2, TMR1–14, DWT, Flash/USD, SRAM 96/224 KB.</li>
+      <li><b>ST7789V LCD</b>: 240×320 RGB565 8080 8-bit, fast bulk paths.</li>
+      <li><b>Keypad / EC11 / LEDs</b>: Matrix, side keys, PTT, half-cycle Gray encoder, PC13/14 LEDs, PWM backlight.</li>
+      <li><b>SPI Flash</b>: W25Q128 &amp; Zbit 4 MB (<code>5E 40 16</code>).</li>
+      <li><b>UART4 &amp; Bluetooth</b>: Live TCP bridges (CPS, KISS, bootloader, BLE).</li>
+      <li><b>GPS</b>: USART3 NMEA-0183 (GGA/VTG/ZDA) gated by PA8.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="color:var(--amber)" id="m2H">Partial / Behavioral</h3>
+    <ul>
+      <li><b>BK4829 #0/#1</b>: AfterFall 3-wire bus, RSSI/SQ/CTCSS/DCS/VOX, DTMF, FSK FIFO, <code>TONE1/2</code> (<code>REG_70–72</code>), PA tier estimator (<code>REG_36</code> + <code>DAC2</code>). No RF DSP.</li>
+      <li><b>SI4732</b>: I2C commands, <code>PN=0x3F</code>, virtual stations, FM/AM seek, RDS 0A/2A. SSB patch accepted but not executed.</li>
+      <li><b>Power &amp; Battery</b>: Dynamic TX sag + drain on <code>ADC1</code>, opt-in <code>PA11</code> power-off halt. Charging IC not modeled.</li>
+      <li><b>Virtual Speaker</b>: Web Audio synth for BK4829 tones &amp; squelch hiss gated by <code>PE1</code>, plus WAV capture from <code>DAC1</code>.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="color:var(--red)" id="m3H">Not Emulated (Physical / Unwired)</h3>
+    <ul>
+      <li><b>RF PA / LPF / Antenna</b>: Real Watts, SWR, harmonics, spurious emissions, receiver MDS.</li>
+      <li><b>USB-C Data</b>: Charging-only on RT-950 Pro hardware; AT32 USB D+/D− are not wired to the port.</li>
+      <li><b>Battery Chemistry &amp; Thermal</b>: Charge curves, BMS, PA overheating.</li>
+      <li><b>OEM SPI Resource Dump</b>: Not redistributed; clean-room synthetic calibration &amp; fonts provided.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const INFO = {
+  lcd:{t:"ST7789V LCD",c:"g",b:"95–100% logic",p:"8080 8-bit: PD8–PD15, WR PD0, CS PD1, D/C PD3, BL PC6 (TMR8)",m:"emu/models/Rt950Lcd.cs",d:"Full 240×320 RGB565 panel rendering, screenshot export, pixel-write counters for hw_lint.py, and fast DataPixels16 path."},
+  kbd:{t:"Keypad, PTT & EC11",c:"g",b:"95–100% logic",p:"Rows PC0–3, Cols PD4–7; PTT PE3; SIDE1 PE5; SIDE2 PA12; EC11 PB4/5; LEDs PC13/14; KEYBL PB3 (TMR2)",m:"emu/models/Rt950Keypad.cs, Rt950Board.cs",d:"Active-low matrix scan, long press, half-cycle Gray-code EC11 encoder (2 transitions/detent), LED & PWM backlight telemetry."},
+  flash:{t:"SPI Flash",c:"g",b:"95–100% logic",p:"SPI2 PB12–PB15 (CS PB12)",m:"emu/models/W25qFlash.cs",d:"Supports W25Q128 (16 MB) and Zbit 4 MB (--flash zbit4m, JEDEC 5E 40 16). Use clean-room synthetic calibration/fonts images."},
+  uart4:{t:"UART4 Programming Port",c:"g",b:"95–100% TCP bridge",p:"PC10 TX / PC11 RX (115200 8N1)",m:"Renode STM32_UART + webui.py / flash_btf.py",d:"Carries CPS, CHIRP, KISS TNC, PocketFox console, and stock bootloader flashing. Live console built into Web UI."},
+  bt:{t:"Bluetooth (BLE)",c:"g",b:"100% UART bridge",p:"USART1 PA9/PA10, BT_PWR_EN PB9 (active-high)",m:"emu/models/Rt950Bt.cs",d:"Transparent UART bridge gated by PB9 power pin. Exposes TCP port via --bt-port or MCP bt_inject."},
+  pwr:{t:"Power & Battery",c:"a",b:"Dynamic model (opt-in)",p:"PA11 PWR_HOLD, PE0 POWER_SW (active-low), PA1 VBAT (ADC1 ch1)",m:"emu/models/At32Adc.cs, Rt950Board.cs",d:"Stage 14 adds opt-in TX voltage sag + gradual drain (adc1 BatteryAuto) and PA11 latch enforcement (board PowerEnforce). USB-C is charging-only (no MCU D+/D−)."},
+  mcu:{t:"AT32F403A (MCU)",c:"g",b:"95–100% logic",p:"Cortex-M4F, 120/240 MHz, 1 MB Flash, 96/224 KB SRAM",m:"At32Crm.cs, At32Dma.cs, At32Timer.cs, At32Adc.cs, At32Dac.cs, At32Flash.cs, Dwt.cs",d:"Full core peripheral set including clock-tree propagation, DMA1/2, TMR3/TMR8 fixes, DWT cycle counter, ADC1 audio/VBAT, DAC1 WAV capture, DAC2 PA drive."},
+  gps:{t:"GPS Receiver (NMEA)",c:"g",b:"95–100% logic",p:"USART3 PB10/PB11 (9600), GPS_PWR_N PA8 (active-low)",m:"emu/models/Rt950Gps.cs",d:"Generates valid $GPGGA/$GPVTG/$GPZDA sentences with live coordinate updates from Web UI or MCP."},
+  spk:{t:"Audio Amp, Speaker & Headset",c:"a",b:"Virtual speaker (Web Audio)",p:"PE1 amp, PB8/PC12 route, PC15 ACC_DET (active-low)",m:"Bk4829.cs SpeakerState + webui.py",d:"Stage 14 adds a browser Web Audio virtual speaker driven by PE1, REG_47/48, BK4829 TONE1/2 (REG_70–72), and squelch state, alongside DAC1 WAV playback."},
+  bk0:{t:"BK4829 #0 (VHF)",c:"a",b:"Behavioral + tones + PA est.",p:"SCK PE10, SDA PE11, CS PE8",m:"emu/models/Bk4829.cs",d:"AfterFall 3-wire bus (ID 0x4829), RSSI/noise/glitch/squelch hysteresis, CTCSS/DCS Golay(23,12), VOX, DTMF, FSK FIFO, internal TONE1/2, and PA tier estimator."},
+  bk1:{t:"BK4829 #1 (UHF)",c:"a",b:"Behavioral (shared air)",p:"SCK PE10, SDA PE11, CS PE15",m:"emu/models/Bk4829.cs",d:"Identical model to #0 sharing the same virtual RF air table for dual-watch and cross-band testing."},
+  si:{t:"SI4732 (AM/FM/SSB)",c:"a",b:"Behavioral (no SSB DSP)",p:"I2C SCL PB6, SDA PB7, RST PA6, addr 0x11",m:"emu/models/Si4732.cs",d:"Part number 0x3F, virtual broadcast station table, FM/AM seek with BLTF, RDS Group 0A/2A. Accepts SSB patch writes without executing DSP code."},
+  rf:{t:"PA / LPF / Antenna",c:"r",b:"0% physics",p:"External analog RF chain",m:"Not modeled",d:"Always validate real transmit power, SWR, harmonics, and thermal behavior on real hardware with a dummy load."}
+};
+let LANG = 'en';
+function pick(id){
+  const x = INFO[id]; if(!x) return;
+  document.getElementById('dName').textContent = x.t;
+  const b = document.getElementById('dBadge'); b.textContent = x.b; b.className = 'pill ' + x.c;
+  document.getElementById('dBody').innerHTML =
+    '<div class="kv"><b>Pins:</b> '+x.p+'</div>'+
+    '<div class="kv"><b>Model:</b> <code>'+x.m+'</code></div>'+
+    '<div class="kv">'+x.d+'</div>';
+}
+function setFilter(f){
+  document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('active',b.dataset.f===f));
+  document.querySelectorAll('.node,.edge').forEach(el=>{
+    const tags=(el.dataset.tags||'').split(' ');
+    el.classList.toggle('dim', f!=='all' && !tags.includes(f));
+  });
+}
+function toggleLang(){
+  LANG = LANG==='en'?'ru':'en';
+  document.getElementById('langBtn').textContent = LANG==='en'?'RU':'EN';
+  const ru = LANG==='ru';
+  document.getElementById('tTitle').textContent = ru?'Radtel RT-950 Pro — Карта железа эмулятора':'Radtel RT-950 Pro — Emulator Hardware Architecture';
+  document.getElementById('tSub').textContent = ru?'Нажмите на любой блок для деталей. USB-C только для зарядки — связь с ПК идёт по UART4.':'Click any block to inspect pins, models, and Stage 14 coverage. USB-C is charging-only; all PC comms use UART4.';
+  document.getElementById('lBus').textContent = ru?'Цифровая шина':'Digital bus';
+  document.getElementById('lRx').textContent = ru?'Аудио RX':'RX audio';
+  document.getElementById('lTx').textContent = ru?'Аудио TX / писк':'TX / Beep audio';
+  document.getElementById('lRf').textContent = ru?'ВЧ / аналог':'RF / External analog';
+  document.getElementById('m1H').textContent = ru?'95–100% эмулируется (логика)':'95–100% Emulated (Logic)';
+  document.getElementById('m2H').textContent = ru?'Частично / поведенчески':'Partial / Behavioral';
+  document.getElementById('m3H').textContent = ru?'Не эмулируется (физика)':'Not Emulated (Physical / Unwired)';
+}
+pick('bk0');
+</script>
+</body>
+</html>

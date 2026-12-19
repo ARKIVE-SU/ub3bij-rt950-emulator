@@ -302,6 +302,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
+python tools/hw_lint.py work/ferrite-0.9.14/mcu.bin --spi work/ferrite-0.9.14/spi-cal.img --ptt
 python emu/scenario.py tests/scenarios/pocketfox_console.json --image work/pocketfox-rt950pro-0.9.5/mcu.bin
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
@@ -326,12 +327,12 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 |---|---|
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
-| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` |
+| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` · `PowerEnforce true/false` · `PowerSwitch true/false` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `TxPower` · `RadioPower` · `SpeakerState` · `Tone1Hz` · `Tone2Hz` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
-| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
+| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `BatteryAuto true/false` · `BatteryBaseMv mv` · `BatterySagMv mv` · `BatteryDrainMvPerSec r` · `BatteryStatus` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
 | `dma1`, `dma2` | `Status` · `Transfers` |

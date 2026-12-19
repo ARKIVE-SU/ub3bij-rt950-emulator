@@ -17,11 +17,15 @@
 //   board Accessory true         plug/unplug speaker-mic detect on PC15 (active-low)
 //   board AudioRoute             read ACC_DET(PC15), PE1, PB8, PC12
 //   board Indicators             read RED(PC13), GREEN(PC14), BL% (TMR8/PC6), KEYBL% (TMR2/PB3)
+//   board PowerEnforce true      halt CPU if SW(PE0)=1 and PWR_HOLD(PA11)=0 for 20 ms
+//   board PowerSwitch false      release PE0 power switch (active-low: false -> PE0=1)
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.CPU;
 using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
@@ -41,6 +45,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         public long Size => 0x10;
+        public bool PowerEnforce { get; set; } = false;
+        public bool PoweredOff { get; private set; } = false;
 
         public void Reset()
         {
@@ -51,6 +57,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             knobWaitMs = 0;
             knobA = level.ContainsKey("B4") ? level["B4"] : true;
             knobB = level.ContainsKey("B5") ? level["B5"] : true;
+            PoweredOff = false;
+            powerDropMs = 0;
             DriveAll();
         }
 
@@ -78,10 +86,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             return string.Join(" ", level.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + (kv.Value ? "1" : "0")));
         }
 
+        public void PowerSwitch(bool on)
+        {
+            Set("E0", !on);
+        }
+
         public string Power()
         {
-            return string.Format("PWR_HOLD(PA11)={0} BT_PWR(PB9)={1} GPS_PWR_N(PA8)={2} SW(PE0)={3}",
+            var s = string.Format("PWR_HOLD(PA11)={0} BT_PWR(PB9)={1} GPS_PWR_N(PA8)={2} SW(PE0)={3}",
                 ReadPin("A", 11), ReadPin("B", 9), ReadPin("A", 8), ReadPin("E", 0));
+            return PoweredOff ? (s + " POWER_OFF") : s;
         }
 
         public void Accessory(bool plugged)
@@ -176,6 +190,27 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 knobWaitMs = st.HoldMs;
             }
             DriveAll();
+            if(PowerEnforce && !PoweredOff)
+            {
+                if(ReadPin("E", 0) == 1 && ReadPin("A", 11) == 0)
+                {
+                    if(++powerDropMs >= 20)
+                    {
+                        PoweredOff = true;
+                        this.Log(LogLevel.Warning, "RT-950 power lost (SW PE0=1 and PWR_HOLD PA11=0); halting CPU");
+                        IPeripheral cp;
+                        if(machine.TryGetByName("sysbus.cpu", out cp))
+                        {
+                            var cpu = cp as ICPU;
+                            if(cpu != null) { cpu.IsHalted = true; }
+                        }
+                    }
+                }
+                else
+                {
+                    powerDropMs = 0;
+                }
+            }
         }
 
         private void DriveAll()
@@ -216,6 +251,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly Queue<KnobStep> knobQueue = new Queue<KnobStep>();
         private int knobWaitMs;
         private bool knobA = true, knobB = true;
+        private int powerDropMs;
         private long now;
     }
 }

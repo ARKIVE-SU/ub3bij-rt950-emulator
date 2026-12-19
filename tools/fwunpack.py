@@ -68,6 +68,7 @@ def describe(img):
         "initial_sp": f"0x{sp:08X}",
         "reset": f"0x{reset:08X}",
         "model_tag": img[0x3E0:0x3EC].decode("latin1"),
+        "boot_tag": img[0x7E0:0x7EC].decode("latin1") if len(img) >= 0x7EC else "",
         "ferrite": b"Ferrite terminal" in img,
     }
     problems = []
@@ -77,6 +78,8 @@ def describe(img):
         problems.append("reset vector not a Thumb address inside the image")
     if info["model_tag"] != "RT-950      ":
         problems.append("no RT-950 model tag at 0x3E0 (wrong key or not an RT-950 file)")
+    if info["boot_tag"] != "RT-950      ":
+        problems.append("no RT-950 boot tag at 0x7E0 (stock bootloader checks 0x080037E0)")
     info["problems"] = problems
     return info
 

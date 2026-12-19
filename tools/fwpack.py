@@ -30,7 +30,10 @@ def image_to_btf(img: bytes, key: bytes = b"\x00" * 16, stamp_tag: bool = False)
     if rem:
         padded.extend(b"\xFF" * (BLOCK - rem))
     if stamp_tag:
+        if len(padded) < 2 * BLOCK:
+            padded.extend(b"\xFF" * (2 * BLOCK - len(padded)))
         padded[0x3E0:0x3E0 + len(MODEL_TAG)] = MODEL_TAG
+        padded[0x7E0:0x7E0 + len(MODEL_TAG)] = MODEL_TAG
 
     buf = bytearray(padded[:BLOCK] + key + b"\xFF" * (BLOCK - 16) + padded[BLOCK:])
     ks = fwunpack.expand_key(key)
@@ -48,7 +51,7 @@ def main() -> None:
     ap.add_argument("input", help="raw application binary (linked at 0x08003000)")
     ap.add_argument("output", help="output .btf path")
     ap.add_argument("--key", default="00" * 16, help="16-byte encryption key as 32 hex chars (default: all zeros)")
-    ap.add_argument("--stamp-tag", action="store_true", help="write 'RT-950      ' model tag at offset 0x3E0")
+    ap.add_argument("--stamp-tag", action="store_true", help="write 'RT-950      ' model tags at offsets 0x3E0 and 0x7E0")
     ap.add_argument("--no-check", action="store_true", help="skip image header validation and round-trip check")
     a = ap.parse_args()
 
@@ -60,7 +63,13 @@ def main() -> None:
     if not a.no_check:
         if out_key != key:
             raise SystemExit("internal error: key round-trip mismatch")
-        if unpacked[:len(img)] != (img[:0x3E0] + MODEL_TAG + img[0x3EC:] if a.stamp_tag and len(img) >= 0x3EC else img):
+        expected = bytearray(img)
+        if a.stamp_tag:
+            if len(expected) < 2 * BLOCK:
+                expected.extend(b"\xFF" * (2 * BLOCK - len(expected)))
+            expected[0x3E0:0x3E0 + len(MODEL_TAG)] = MODEL_TAG
+            expected[0x7E0:0x7E0 + len(MODEL_TAG)] = MODEL_TAG
+        if unpacked[:len(expected)] != bytes(expected):
             raise SystemExit("internal error: BTF round-trip payload mismatch")
         desc = fwunpack.describe(unpacked)
         if desc["problems"]:

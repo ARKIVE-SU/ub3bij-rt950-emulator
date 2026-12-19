@@ -6,6 +6,8 @@
 // group's first is OSQ3 (0x34 bits 4:0). Defaults: ch1 = PA1 battery 7.8 V (Ferrite txcal.rs: mV = (raw>>4)*48.2),
 // ch16 = temperature sensor ~25 C, ch17 = internal reference 1.2 V. Others: Value.
 // Monitor: adc1 Channel 1 0xA20 / adc1 BatteryMv 8100 / adc1 Value 0x800
+// Dynamic battery (opt-in, off by default): adc1 BatteryAuto true / adc1 BatteryBaseMv 7800 / adc1 BatterySagMv 600
+//   / adc1 BatteryDrainMvPerSec 10 / adc1 BatteryStatus
 // Audio in (receive audio, the BK4829s' EARO on PA2 = channel 2; PocketFox may use channel 3): adc1 Stream @file.wav
 //   [loop]. Ferrite/PocketFox capture with the ordinary group triggered by TMR4 CH4 and DMA1 channel 1 reading ODT
 //   (Ferrite hal/audio.rs, PocketFox drivers/capture.c). Once a millisecond this model works out how many
@@ -39,16 +41,42 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         public long Size => 0x400;
         public uint Value { get; set; } = 0x800;   // mid-scale until board models feed real numbers
+        public bool BatteryAuto { get; set; } = false;
+        public double BatteryBaseMv { get; set; } = 7800.0;
+        public double BatterySagMv { get; set; } = 600.0;
+        public double BatteryDrainMvPerSec { get; set; } = 0.0;
+        public double BatteryCurrentMv { get; private set; } = 7800.0;
 
         public void Reset()
         {
             regs.Clear();
             chans[1] = 0xA20; chans[16] = 0x6EE; chans[17] = 0x5D1;
             toneHz1 = 0; toneHz2 = 0; toneAmp = 0; phase1 = 0; phase2 = 0;
+            BatteryAuto = false;
+            BatteryBaseMv = 7800.0;
+            BatterySagMv = 600.0;
+            BatteryDrainMvPerSec = 0.0;
+            BatteryCurrentMv = 7800.0;
+            lastSagMv = 0.0;
+            batTick = 0;
         }
 
         public void Channel(int ch, int value) { chans[ch & 31] = (uint)value & 0xFFF; }
-        public void BatteryMv(int mv) { chans[1] = (uint)(mv * 10 / 482) << 4; }
+        public void BatteryMv(int mv)
+        {
+            int clamped = Math.Max(0, mv);
+            BatteryBaseMv = clamped;
+            BatteryCurrentMv = clamped;
+            lastSagMv = 0.0;
+            int raw8 = Math.Min(0xFF, (int)Math.Round(clamped * 10.0 / 482.0));
+            chans[1] = (uint)(raw8 << 4);
+        }
+        public string BatteryStatus()
+        {
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{0:F0} mV (base {1:F0} mV, sag {2:F0} mV, auto={3}, raw 0x{4:X3})",
+                BatteryCurrentMv, BatteryBaseMv, lastSagMv, BatteryAuto ? "on" : "off", chans[1]);
+        }
 
         private uint Conv(int ch)
         {
@@ -191,9 +219,48 @@ namespace Antmicro.Renode.Peripherals.Analog
         private double[] filt;
         private double filtFor;
 
+        private void UpdateBattery()
+        {
+            bool txActive = false;
+            int bias = 0;
+            if(bk0Ref == null) { machine.TryGetByName("sysbus.bk0", out bk0Ref); }
+            if(bk1Ref == null) { machine.TryGetByName("sysbus.bk1", out bk1Ref); }
+            foreach(var chip in new[] { bk0Ref, bk1Ref })
+            {
+                if(chip == null) { continue; }
+                var txProp = chip.GetType().GetProperty("Transmitting");
+                if(txProp == null || !(bool)txProp.GetValue(chip, null)) { continue; }
+                txActive = true;
+                var peek = chip.GetType().GetMethod("Peek", new[] { typeof(int) });
+                if(peek != null)
+                {
+                    int r36 = Convert.ToInt32(peek.Invoke(chip, new object[] { 0x36 }));
+                    int b = (r36 >> 8) & 0xFF;
+                    if(b > bias) { bias = b; }
+                }
+            }
+            double load = txActive ? (bias > 0 ? (0.4 + 0.6 * (bias / 255.0)) : 0.25) : 0.0;
+            lastSagMv = BatterySagMv * load;
+            BatteryCurrentMv = Math.Max(4500.0, BatteryBaseMv - lastSagMv);
+            int raw8 = Math.Max(0, Math.Min(0xFF, (int)Math.Round(BatteryCurrentMv * 10.0 / 482.0)));
+            chans[1] = (uint)(raw8 << 4);
+        }
+
         // Ordinary group on TMR4 CH4 with DMA: CTRL2 (0x08) ADON b0, OCDMAEN b8, OCTEN b20, OCTESEL b19:17 = 101.
         private void Tick()
         {
+            if(BatteryAuto)
+            {
+                if(BatteryDrainMvPerSec > 0)
+                {
+                    BatteryBaseMv = Math.Max(5000.0, BatteryBaseMv - BatteryDrainMvPerSec / 1000.0);
+                }
+                if(++batTick >= 50)
+                {
+                    batTick = 0;
+                    UpdateBattery();
+                }
+            }
             var c2 = Get(0x08);
             if((c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0 || ((c2 >> 17) & 7) != 5) { return; }
             var b = (ulong)Tmr4Base;
@@ -210,6 +277,9 @@ namespace Antmicro.Renode.Peripherals.Analog
         private short[] pcm;
         private double pos, acc, adcRate;
         private double toneHz1, toneHz2, toneAmp, phase1, phase2;
+        private double lastSagMv;
+        private int batTick;
+        private IPeripheral bk0Ref, bk1Ref;
         private int srcRate;
         private bool streamLoop;
         private string streamName;

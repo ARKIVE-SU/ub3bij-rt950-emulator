@@ -21,7 +21,13 @@ SECTIONS
     KEEP(*(.model_tag))
   } > FLASH
 
-  .text ORIGIN(FLASH) + 0x400 :
+  /* The 12 KB stock bootloader checks "RT-950      " at 0x080037E0 (app offset 0x7E0). */
+  .boot_tag ORIGIN(FLASH) + 0x7E0 :
+  {
+    KEEP(*(.boot_tag))
+  } > FLASH
+
+  .text ORIGIN(FLASH) + 0x800 :
   {
     *(.text*)
     *(.rodata*)

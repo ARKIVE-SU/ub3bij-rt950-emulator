@@ -114,6 +114,9 @@ class Emu:
         self.radio = ""
         self.power = ""
         self.indicators = ""
+        self.txpower = "OFF"
+        self.speaker = ""
+        self.battery = ""
         self.lock = threading.Lock()
         self.uart4_external = uart4_external
         self.uart4_buf = bytearray()
@@ -216,6 +219,9 @@ class Emu:
             self.radio = self.mon.do("bk0 Radio").strip().strip('"')
             self.power = self.mon.do("board Power").strip().strip('"')
             self.indicators = self.mon.do("board Indicators").strip().strip('"')
+            self.txpower = self.mon.do("bk0 RadioPower").strip().strip('"')
+            self.speaker = self.mon.do("bk0 SpeakerState").strip().strip('"')
+            self.battery = self.mon.do("adc1 BatteryStatus").strip().strip('"')
             try:
                 png = ppm_to_png(open(self.ppm, "rb").read())
                 with self.lock:
@@ -246,7 +252,7 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 <img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div>
 <div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
-<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
+<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
@@ -261,6 +267,7 @@ PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXI
 <h4 data-i18n="aoutH">Transmit / beep audio</h4>
 <audio id="aplay" controls style="width:100%;height:32px"></audio>
 <div style="font-size:12px;margin-top:2px"><label><input type="checkbox" id="autoPlay"> <span data-i18n="autoPlay">Auto-play new sounds</span></label> <span id="acnt" style="color:#9aa"></span></div>
+<div style="font-size:12px;margin-top:4px"><label><input type="checkbox" id="vspk" onchange="toggleSpk()"> <span data-i18n="vspkLbl">Virtual speaker (BK4829 tones &amp; squelch)</span></label> <span id="spkst" style="color:#9aa"></span></div>
 <h4 data-i18n="u4H">UART4 console</h4>
 <pre id="u4log"></pre>
 <input id="u4in" size="26" placeholder="help"> <button onclick="sendU4()" data-i18n="u4Send">Send</button> <button onclick="clearU4()" data-i18n="u4Clr">Clear</button>
@@ -269,6 +276,14 @@ PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXI
 <p>VOX Mic: <input id="vox" value="0" size="5"> <button onclick="setVox()" data-i18n="voxBtn">Set Mic</button></p>
 <p>RDS PS: <input id="rdsps" value="UB3BIJ" size="9" maxlength="8"> RT: <input id="rdsrt" value="RT-950 Pro" size="18"><br>
 <button onclick="setRds(1)" data-i18n="rdsOn">Set RDS</button> <button onclick="setRds(0)" data-i18n="rdsOff">Clear RDS</button></p>
+</details>
+<details><summary data-i18n="batH">Battery &amp; Power</summary>
+<div id="batst" style="font-size:12px;color:#9ee6a0;margin:4px 0"></div>
+<p><span data-i18n="batMvLbl">mV</span>: <input id="batmv" value="7800" size="5">
+<label><input type="checkbox" id="batauto"> <span data-i18n="batAutoLbl">Auto TX sag</span></label><br>
+<span data-i18n="batSagLbl">Sag mV</span>: <input id="batsag" value="600" size="4">
+<span data-i18n="batDrainLbl">Drain mV/s</span>: <input id="batdrain" value="0" size="4">
+<button onclick="setBat()" data-i18n="batApply">Apply</button></p>
 </details></div>
 <script>
 const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
@@ -290,6 +305,41 @@ function sendU4(){const el=document.getElementById('u4in');const txt=el.value;if
  fetch('/uart4?text='+encodeURIComponent(txt),{method:'POST'});el.value=''}
 function clearU4(){fetch('/uart4?clear=1',{method:'POST'});document.getElementById('u4log').textContent='';lastU4=''}
 function sendDtmf(){const d=document.getElementById('dtmf').value;fetch('/dtmf?digits='+encodeURIComponent(d),{method:'POST'})}
+function setBat(){const mv=parseInt(document.getElementById('batmv').value,10);
+ const auto=document.getElementById('batauto').checked?1:0;
+ const sag=parseInt(document.getElementById('batsag').value,10)||0;
+ const drain=parseFloat(document.getElementById('batdrain').value)||0;
+ let q='auto='+auto+'&sag='+encodeURIComponent(sag)+'&drain='+encodeURIComponent(drain);
+ if(!isNaN(mv))q+='&mv='+encodeURIComponent(mv);
+ fetch('/battery?'+q,{method:'POST'})}
+let spkCtx=null,osc1=null,osc2=null,g1=null,g2=null,nGain=null;
+function ensureSpk(){if(spkCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ spkCtx=new AC();
+ osc1=spkCtx.createOscillator();osc1.type='sine';g1=spkCtx.createGain();g1.gain.value=0;osc1.connect(g1).connect(spkCtx.destination);osc1.start();
+ osc2=spkCtx.createOscillator();osc2.type='sine';g2=spkCtx.createGain();g2.gain.value=0;osc2.connect(g2).connect(spkCtx.destination);osc2.start();
+ const len=spkCtx.sampleRate*2;const buf=spkCtx.createBuffer(1,len,spkCtx.sampleRate);const d=buf.getChannelData(0);
+ for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+ const ns=spkCtx.createBufferSource();ns.buffer=buf;ns.loop=true;
+ const hp=spkCtx.createBiquadFilter();hp.type='highpass';hp.frequency.value=300;
+ const lp=spkCtx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2800;
+ nGain=spkCtx.createGain();nGain.gain.value=0;ns.connect(hp).connect(lp).connect(nGain).connect(spkCtx.destination);ns.start()}
+function toggleSpk(){const on=document.getElementById('vspk').checked;if(on){ensureSpk();if(spkCtx&&spkCtx.state==='suspended')spkCtx.resume().catch(()=>{})}
+ else if(spkCtx){const now=spkCtx.currentTime;g1.gain.setTargetAtTime(0,now,0.02);g2.gain.setTargetAtTime(0,now,0.02);nGain.gain.setTargetAtTime(0,now,0.02)}}
+function updateSpk(str){const el=document.getElementById('spkst');if(!str){el.textContent='';return}
+ const kv={};str.split(/\s+/).forEach(p=>{const i=p.indexOf('=');if(i>0)kv[p.slice(0,i)]=parseFloat(p.slice(i+1))});
+ const amp=kv.AMP===1,sq=kv.SQ===1,rssi=isNaN(kv.RSSI)?-128:kv.RSSI,t1=kv.T1||0,t2=kv.T2||0,af=kv.AF||0,vol=kv.VOL||0,tx=kv.TX===1;
+ const parts=[amp?'AMP ON':'AMP OFF'];
+ if(t1>0||t2>0){parts.push('TONE '+(t1>0?t1.toFixed(0):'')+(t1>0&&t2>0?'+':'')+(t2>0?t2.toFixed(0):'')+' Hz')}
+ else if(sq){parts.push('SQ OPEN')}
+ el.textContent=parts.join(' · ');
+ if(!spkCtx||!document.getElementById('vspk').checked)return;
+ const now=spkCtx.currentTime;
+ if(!amp){g1.gain.setTargetAtTime(0,now,0.02);g2.gain.setTargetAtTime(0,now,0.02);nGain.gain.setTargetAtTime(0,now,0.02);return}
+ const vs=Math.max(0.25,Math.min(1,vol/15));
+ if(t1>0){osc1.frequency.setTargetAtTime(t1,now,0.01);g1.gain.setTargetAtTime(0.08*vs,now,0.015)}else{g1.gain.setTargetAtTime(0,now,0.015)}
+ if(t2>0){osc2.frequency.setTargetAtTime(t2,now,0.01);g2.gain.setTargetAtTime(0.08*vs,now,0.015)}else{g2.gain.setTargetAtTime(0,now,0.015)}
+ if(sq&&!tx&&af!==0&&vol>0&&t1===0&&t2===0){const weak=Math.max(0,Math.min(1,(-80-rssi)/40));nGain.gain.setTargetAtTime(0.015+0.03*weak,now,0.03)}
+ else{nGain.gain.setTargetAtTime(0,now,0.02)}}
 function setRds(on){if(!on){fetch('/rds?clear=1',{method:'POST'});return}
  const ps=document.getElementById('rdsps').value,rt=document.getElementById('rdsrt').value;
  fetch('/rds?ps='+encodeURIComponent(ps)+'&rt='+encodeURIComponent(rt),{method:'POST'})}
@@ -315,18 +365,20 @@ const I18N={
   airH:"On the air",airD:"A carrier the receiver hears (both chips):",mhz:"MHz",dbm:"dBm",ctcss:"Hz CTCSS",dcsLbl:"DCS",txBtn:"Transmit carrier",clrBtn:"Clear the air",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Set GPS fix",gpsOff:"GPS off",
   wavH:"Receive audio",wavD:"A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):",wavOn:"Play into radio",wavOff:"Stop",
-  aoutH:"Transmit / beep audio",autoPlay:"Auto-play new sounds",
+  aoutH:"Transmit / beep audio",autoPlay:"Auto-play new sounds",vspkLbl:"Virtual speaker (BK4829 tones & squelch)",
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
+  batH:"Battery & Power",batMvLbl:"mV",batAutoLbl:"Auto TX sag",batSagLbl:"Sag mV",batDrainLbl:"Drain mV/s",batApply:"Apply",
   knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
   airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",dcsLbl:"DCS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
   gpsH:"GPS (USART3 NMEA)",gpsOn:"Задать координаты",gpsOff:"Выкл GPS",
   wavH:"Звук на вход",wavD:"16-битный WAV в аудиовход приёмника (FT8, APRS, тоны):",wavOn:"Подать в рацию",wavOff:"Стоп",
-  aoutH:"Звук передачи / писк",autoPlay:"Автовоспроизведение новых звуков",
+  aoutH:"Звук передачи / писк",autoPlay:"Автовоспроизведение новых звуков",vspkLbl:"Вирт. динамик (тоны и шумодав BK4829)",
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
+  batH:"Аккумулятор и питание",batMvLbl:"мВ",batAutoLbl:"Просадка при TX",batSagLbl:"Просадка мВ",batDrainLbl:"Разряд мВ/с",batApply:"Применить",
   knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
@@ -342,7 +394,10 @@ let last=-1,lastU4='',lastAudio='';async function tick(){try{const s=await (awai
  document.getElementById('st').textContent=t.st(s.vtime,s.speed);
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
+ document.getElementById('txp').textContent=(s.txpower&&s.txpower!=='OFF')?s.txpower:'';
  if(s.power)document.getElementById('pw').textContent=s.power;
+ if(s.battery)document.getElementById('batst').textContent=s.battery;
+ updateSpk(s.speaker||'');
  if(s.indicators){const m=/RED=(\d) GREEN=(\d) BL=(\d+) KEYBL=(\d+)/.exec(s.indicators);
   if(m){document.getElementById('ledR').classList.toggle('on',m[1]==='1');
    document.getElementById('ledG').classList.toggle('on',m[2]==='1');
@@ -407,6 +462,7 @@ def main():
                 self._send(200, "application/json",
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
                                        "radio": emu.radio, "power": emu.power, "indicators": emu.indicators,
+                                       "txpower": emu.txpower, "speaker": emu.speaker, "battery": emu.battery,
                                        "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
             elif path_only == "/audio-out":
                 self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())
@@ -433,6 +489,37 @@ def main():
         def do_POST(self):
             from urllib.parse import parse_qs, urlparse
             u = urlparse(self.path)
+            if u.path == "/battery":
+                q = parse_qs(u.query)
+                cmds = []
+                try:
+                    if "mv" in q and q["mv"][0] != "":
+                        mv = int(q["mv"][0])
+                        if mv < 4500 or mv > 10000:
+                            raise ValueError("mv out of range")
+                        cmds.append("adc1 BatteryMv %d" % mv)
+                    if "sag" in q and q["sag"][0] != "":
+                        sag = int(q["sag"][0])
+                        if sag < 0 or sag > 3000:
+                            raise ValueError("sag out of range")
+                        cmds.append("adc1 BatterySagMv %d" % sag)
+                    if "drain" in q and q["drain"][0] != "":
+                        drain = float(q["drain"][0])
+                        if drain < 0 or drain > 500:
+                            raise ValueError("drain out of range")
+                        cmds.append("adc1 BatteryDrainMvPerSec %s" % drain)
+                    if "auto" in q:
+                        av = q["auto"][0].strip().lower()
+                        if av not in ("0", "1", "true", "false"):
+                            raise ValueError("bad auto")
+                        cmds.append("adc1 BatteryAuto %s" % ("true" if av in ("1", "true") else "false"))
+                except ValueError:
+                    self._send(400, "text/plain", b"bad battery params")
+                    return
+                for c in cmds:
+                    emu.key("CMD", c)
+                self._send(200, "text/plain", b"ok")
+                return
             if u.path == "/dcs":
                 q = parse_qs(u.query)
                 try:
