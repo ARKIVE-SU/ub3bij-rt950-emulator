@@ -8,6 +8,8 @@ Verifies:
   1. Python syntax across emu/*.py and tools/*.py.
   2. Clean-room generators: make_calibration.py, make_stock_fonts.py (when a TTF is available), ft8gen.py.
   3. CPS session XOR round-trip across all 256 byte values.
+  4. Bootloader CRC-16/XMODEM & frame round-trip.
+  5. APRS 1200-baud AFSK AX.25 / HDLC bit-stuffing & WAV generation.
 """
 import glob
 import os
@@ -84,6 +86,29 @@ def main():
     cmd, st = flash_btf.parse_reply(bytes.fromhex("AA4200060000E74B55"))
     assert (cmd, st) == (0x42, 0x06), "reply parse mismatch: %s" % ((cmd, st),)
     print("OK  flash_btf CRC16 and framing vectors verified")
+
+    # 5. APRS AX.25 / HDLC round-trip & WAV generation
+    import aprsgen  # noqa: E402
+    frame = aprsgen.encode_ax25_ui("UB3BIJ-7", "!5545.00N/03737.00E>Test")
+    assert aprsgen.fcs_check(frame), "APRS FCS check failed"
+    decoded = aprsgen.hdlc_decode(aprsgen.hdlc_encode(frame, pre_flags=4, post_flags=2))
+    assert decoded == [frame], "APRS HDLC round-trip mismatch"
+    # Stress bit-stuffing with consecutive 1-bits (0xFF bytes).
+    stress_frame = aprsgen.encode_ax25_ui("UB3BIJ-7", "A") + b"\xFF\xFF\xFF"
+    stress_decoded = aprsgen.hdlc_decode(aprsgen.hdlc_encode(stress_frame, pre_flags=3, post_flags=2))
+    assert stress_decoded == [stress_frame], "APRS HDLC bit-stuffing stress round-trip failed"
+    with tempfile.TemporaryDirectory() as tmp:
+        aprs_wav = os.path.join(tmp, "aprs.wav")
+        subprocess.run(
+            [sys.executable, os.path.join(ROOT, "tools", "aprsgen.py"), aprs_wav,
+             "--src", "UB3BIJ-7", "--info", "!5545.00N/03737.00E>Test"],
+            check=True, capture_output=True,
+        )
+        with open(aprs_wav, "rb") as f:
+            hdr = f.read(12)
+        assert len(hdr) == 12 and hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE", "bad APRS WAV header"
+        assert os.path.getsize(aprs_wav) > 1000, "APRS WAV unexpectedly small"
+    print("OK  aprsgen.py AX.25 FCS, HDLC bit-stuff round-trip, and WAV verified")
 
     print("ALL SMOKE CHECKS PASSED")
 

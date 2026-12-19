@@ -40,16 +40,45 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         public new void WriteDoubleWord(long offset, uint value)
         {
             uint mask = 0;
+            uint baseVal = value;
+            bool skipBase = false;
             switch(offset)
             {
             case 0x00: crl = value; mask = 0x00FF; break;
             case 0x04: crh = value; mask = 0xFF00; break;
-            case 0x0C: mask = (uint)(odr ^ (ushort)value); odr = (ushort)value; break;
-            case 0x10: mask = (value | (value >> 16)) & 0xFFFF; odr = (ushort)((odr | (value & 0xFFFF)) & ~(value >> 16)); break;
-            case 0x14: mask = value & 0xFFFF; odr = (ushort)(odr & ~(value & 0xFFFF)); break;
+            case 0x0C:
+            {
+                mask = (uint)(odr ^ (ushort)value);
+                odr = (ushort)value;
+                uint om = OutputMask();
+                uint keep = 0;
+                for(int i = 0; i < 16; i++)
+                {
+                    if(((om >> i) & 1) == 0 && State[i]) { keep |= 1u << i; }
+                }
+                baseVal = keep | (value & om);
+                break;
             }
-            // the base port ignores BSRR/BRR bits of input pins and drives outputs; then fix up the touched pins
-            base.WriteDoubleWord(offset, value);
+            case 0x10:
+            {
+                mask = (value | (value >> 16)) & 0xFFFF;
+                odr = (ushort)((odr | (value & 0xFFFF)) & ~(value >> 16));
+                uint om = OutputMask();
+                baseVal = (value & om) | (value & (om << 16));
+                skipBase = baseVal == 0;
+                break;
+            }
+            case 0x14:
+            {
+                mask = value & 0xFFFF;
+                odr = (ushort)(odr & ~(value & 0xFFFF));
+                baseVal = value & OutputMask();
+                skipBase = baseVal == 0;
+                break;
+            }
+            }
+            // The base port logs warnings when BSRR/BRR/ODR touch input pins; mask them out here and let Sync fix them up.
+            if(!skipBase) { base.WriteDoubleWord(offset, baseVal); }
             if(mask != 0) { Sync(mask); }
         }
 
@@ -70,6 +99,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
                 s += string.Format("{0}{1}:{2}{3} ", i, Mode(i) == 0 ? "i" : "o", Cnf(i), ((Idr() >> i) & 1) != 0 ? "H" : "L");
             }
             return s;
+        }
+
+        private uint OutputMask()
+        {
+            uint m = 0;
+            for(int i = 0; i < 16; i++) { if(Mode(i) != 0) { m |= 1u << i; } }
+            return m;
         }
 
         private uint Cfg(int pin) { return ((pin < 8 ? crl : crh) >> ((pin & 7) * 4)) & 0xF; }

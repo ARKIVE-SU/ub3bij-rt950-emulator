@@ -137,7 +137,7 @@
 ## 15.12.2026 (ночь) — CEC Dock beta 0.6.0
 
 Вышел релиз phdlee/RT950-AppStore v_beta0.2 (CEC Dock 1.7 + Basic Skin 1.28 + CEC Radio 1.6). Скачан целиком в архив
-`локальный архив релиза phdlee/RT950-AppStore v_beta0.2` (все 7 SHA-256 совпали с релизом), исходники
+локальный архив (все 7 SHA-256 совпали с релизом), исходники
 обновлены (`sources\phdlee__RT950-AppStore`, коммит 944dc75).
 В эмуляторе: `CECRT950ProBase.BTF` распаковывается (ключ не нулевой, 425 984 байта), загружается, пишет в UART4
 `DIAG boot 1 reset=POWER … build Dec 15 2026 22:09:56`, рисует строку состояния и окно меню. Текст — сплошными
@@ -167,3 +167,17 @@
 - **Инструменты и проверки:** `tools/check_smoke.py` (self-test без Renode и прошивок), шаблон CI `tools/ci_check.yml`,
   `tools/flash_btf.py` (протокол обновления `.btf` через заводской 12 КБ загрузчик — проверен вживую со стиранием
   сектора и сбросом), расширение MCP-сервера (`gps_fix`, `power_status`, `bt_status`, `bt_inject`, `signal_audio`, `rds_set`).
+
+### Этап 6 — DTMF/FSK FIFO, генератор APRS, тишина GPIO, CPS dump/write, Linux-лаунчер
+
+- **`Bk4829.cs`:** добавлены очереди DTMF (`SendDtmf`, `DtmfClear` → `REG_0B<11:8>`, `REG_02<11>`) и FSK RX/TX FIFO
+  (`SendFsk`, `FskTxHex`, `FskClear` → `REG_5F`, сбросы в `REG_59<15:14>`, флаги sync/CRC в `REG_0B<6,4>`, прерывания
+  `REG_02<1,12..15>`). Проверено вживую на стоковой V0.27.
+- **`At32GpioPort.cs`:** маскирование входных пинов перед передачей записи `ODR`/`BSRR`/`BRR` в базовый порт Renode —
+  число предупреждений `Trying to set the state of the input pin` снизилось до **0**.
+- **`tools/aprsgen.py`:** собственный (0BSD, stdlib Python) генератор пакетов APRS 1200 бод Bell 202 AFSK AX.25 в WAV,
+  с проверкой CRC-16/X.25 и HDLC bit-stuffing/unstuffing в `tools/check_smoke.py`.
+- **`tools/cps_probe.py`:** добавлены режимы `--dump OUT.bin --count N` и `--write-file IN.bin` с обратной проверкой первого блока.
+- **`emu/mcp_server.py`:** добавлены инструменты `send_dtmf`, `send_fsk`, `fsk_tx_read`.
+- **`start-webui.sh`:** POSIX-лаунчер для Linux/macOS (пара к `start-webui.bat`).
+- Все 15 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.

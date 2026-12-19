@@ -59,10 +59,22 @@ Start the emulator with `--uart4-port 9950` (either in `webui.py` or `run.py --s
 
 ```bash
 python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200
+python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200 --dump cal.bin --count 256
+python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200 --write-file cal.bin
 ```
 
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
-selects session key 0, reads the requested 128-byte block, and closes the session cleanly.
+selects session key 0, reads (single block or multi-block `--dump`) or writes (`--write-file`, reading back the first
+block to verify) 128-byte blocks, and closes the session cleanly.
+
+## APRS 1200-baud AFSK packet generator
+
+Generate a clean-room Bell 202 1200-baud AFSK AX.25 UI packet WAV (pure Python stdlib) to test APRS receive decoding
+(`bk0 SignalAudio` or `adc1 Stream`):
+
+```bash
+python tools/aprsgen.py aprs.wav --src UB3BIJ-7 --dst APZ950-0 --path WIDE1-1 --info "!5545.00N/03737.00E>RT-950 Pro Emu"
+```
 
 ## Flashing through the stock bootloader
 
@@ -75,7 +87,7 @@ python tools/flash_btf.py --port 9950 --monitor 1350 --btf firmware.btf --quit
 ```
 
 On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start-webui.bat` to unpack and open the Web UI in
-one step.
+one step. On Linux/macOS, use `./start-webui.sh path/to/firmware.btf`.
 
 ## Two radios in one virtual ether
 
@@ -262,7 +274,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalAudio hz dbm toneHz "file.wav"` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalAudio hz dbm toneHz "file.wav"` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |

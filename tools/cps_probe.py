@@ -90,8 +90,11 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, required=True, help="TCP port from --uart4-port or --bt-port")
     ap.add_argument("--monitor", type=int, default=0, help="optional Renode monitor TCP port (from --serve)")
-    ap.add_argument("--read", type=lambda x: int(x, 0), default=0xF200, help="16-bit CPS address to read (default 0xF200)")
-    ap.add_argument("--len", type=int, default=128, help="bytes to read (default 128)")
+    ap.add_argument("--read", type=lambda x: int(x, 0), default=0xF200, help="16-bit CPS base address (default 0xF200)")
+    ap.add_argument("--len", type=int, default=128, help="bytes to read in single-block mode (default 128)")
+    ap.add_argument("--dump", default="", help="dump multiple 128-byte blocks to OUT.bin starting at --read")
+    ap.add_argument("--count", type=int, default=256, help="bytes to dump with --dump (rounded up to 128 B blocks)")
+    ap.add_argument("--write-file", default="", help="write 128-byte blocks from IN.bin starting at --read")
     ap.add_argument("--quit", action="store_true", help="send 'quit' to the Renode monitor when finished")
     a = ap.parse_args()
 
@@ -118,14 +121,51 @@ def main():
             sys.exit("key select failed: got %s (expected 06)" % ack.hex())
         print("Session key 0: ACK (0x06)")
 
-        # 5. Read block
-        n = max(1, min(128, a.len))
-        req = b"R" + struct.pack(">HB", a.read & 0xFFFF, n)
-        resp = client.send_and_read(req, 4 + n)
-        hdr, raw = resp[:4], resp[4:]
-        data = raw if (a.read & 0xFFFF) >= 0xF000 else xor_block(raw)
-        print("Read 0x%04X (%d B, hdr=%s):" % (a.read & 0xFFFF, n, hdr.hex()))
-        print(hexdump(data, a.read & 0xFFFF))
+        # 5. Transfer: dump, write-file, or single-block read
+        base = a.read & 0xFFFF
+        if a.dump:
+            total = ((max(1, a.count) + 127) // 128) * 128
+            out = bytearray()
+            for off in range(0, total, 128):
+                addr = (base + off) & 0xFFFF
+                req = b"R" + struct.pack(">HB", addr, 128)
+                resp = client.send_and_read(req, 4 + 128)
+                raw = resp[4:]
+                out.extend(raw if addr >= 0xF000 else xor_block(raw))
+            with open(a.dump, "wb") as f:
+                f.write(out)
+            print("Dumped %d bytes from 0x%04X to %s" % (len(out), base, a.dump))
+        elif a.write_file:
+            payload = open(a.write_file, "rb").read()
+            if not payload:
+                sys.exit("write file is empty: %s" % a.write_file)
+            padded = payload + b"\xFF" * ((-len(payload)) % 128)
+            blocks = len(padded) // 128
+            for idx in range(blocks):
+                addr = (base + idx * 128) & 0xFFFF
+                block = padded[idx * 128:(idx + 1) * 128]
+                wire = block if addr >= 0xF000 else xor_block(block)
+                req = b"W" + struct.pack(">HB", addr, 128) + wire
+                ack = client.send_and_read(req, 1)
+                if ack != b"\x06":
+                    sys.exit("write failed at 0x%04X: got %s (expected 06)" % (addr, ack.hex()))
+            print("Wrote %d block(s) (%d bytes) starting at 0x%04X" % (blocks, len(padded), base))
+            req = b"R" + struct.pack(">HB", base, 128)
+            resp = client.send_and_read(req, 4 + 128)
+            raw = resp[4:]
+            readback = raw if base >= 0xF000 else xor_block(raw)
+            expected = padded[:128]
+            print("Verify first block at 0x%04X: %s" % (base, "MATCH" if readback == expected else "DIFF"))
+            if readback != expected:
+                print(hexdump(readback, base))
+        else:
+            n = max(1, min(128, a.len))
+            req = b"R" + struct.pack(">HB", base, n)
+            resp = client.send_and_read(req, 4 + n)
+            hdr, raw = resp[:4], resp[4:]
+            data = raw if base >= 0xF000 else xor_block(raw)
+            print("Read 0x%04X (%d B, hdr=%s):" % (base, n, hdr.hex()))
+            print(hexdump(data, base))
 
         # 6. End session ('E' -> 0x06)
         ack = client.send_and_read(b"E", 1)

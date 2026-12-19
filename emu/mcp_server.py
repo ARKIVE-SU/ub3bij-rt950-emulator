@@ -329,6 +329,34 @@ def bt_inject(text: str = "", hex_bytes: str = "", force_power: bool = False) ->
 
 
 @mcp.tool()
+def send_dtmf(digits: str, chip: str = "bk0") -> str:
+    """Inject a DTMF digit string (0-9, A-D, *, #) into BK4829 REG_0B<11:8> and raise REG_02<11> when enabled."""
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    m = S.need()
+    m.do('%s SendDtmf "%s"' % (chip, digits.replace('"', "")))
+    return "%s REG_0B=%s REG_02=%s" % (chip, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
+
+
+@mcp.tool()
+def send_fsk(hex_bytes: str, chip: str = "bk0") -> str:
+    """Queue big-endian 16-bit words into the BK4829 FSK RX FIFO (REG_5F), set sync/CRC in REG_0B, and raise RX IRQs."""
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    m = S.need()
+    m.do('%s SendFsk "%s"' % (chip, hex_bytes.replace('"', "")))
+    return "%s REG_0B=%s REG_02=%s" % (chip, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
+
+
+@mcp.tool()
+def fsk_tx_read(chip: str = "bk0") -> str:
+    """Read words captured from firmware writes to BK4829 REG_5F (FSK TX FIFO) as uppercase hex."""
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    return S.need().do("%s FskTxHex" % chip).strip().strip('"')
+
+
+@mcp.tool()
 def monitor(command: str) -> str:
     """Escape hatch: any Renode monitor command (see docs/user-guide.md, 'Monitor command reference'),
     e.g. 'sysbus ReadDoubleWord 0x20000000' or 'cpu GetRegister 14'."""

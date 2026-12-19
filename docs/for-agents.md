@@ -116,6 +116,8 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `power_status()` | Read `PWR_HOLD (PA11)`, `BT_PWR (PB9)`, `GPS_PWR_N (PA8)`, `SW (PE0)` |
 | `bt_status()`, `bt_inject(text?, hex_bytes?, force_power?)` | Inspect/inject bytes into the Bluetooth UART (`USART1`, `PB9`) |
 | `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
+| `send_dtmf(digits, chip?)` | Inject DTMF digits (`0-9`, `A-D`, `*`, `#`) into BK4829 `REG_0B<11:8>` and raise `REG_02<11>` |
+| `send_fsk(hex_bytes, chip?)`, `fsk_tx_read(chip?)` | Queue words into BK4829 FSK RX FIFO (`REG_5F`, sync/CRC/IRQs) and read TX words written to `REG_5F` |
 | `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
 | `registers(chip, regs)` | BK4829 registers |
 | `battery(mv)` | Battery voltage the firmware measures |

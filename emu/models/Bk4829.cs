@@ -27,6 +27,8 @@
 //     later CTC2 (0x21CD, mode 1) write does not clobber it. REG_0C<10> when REG_51<12> = 1 (CTCSS mode) and the open
 //     carrier's tone is within 1% of CTC1. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
 //   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
+//   DTMF / FSK FIFO: bk0 SendDtmf "123#" / bk0 DtmfClear (REG_0B<11:8>, REG_02<11>);
+//     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -76,6 +78,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
             squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
+            dtmfQueue.Clear(); lastDtmfCode = 0;
+            fskRxFifo.Clear(); fskTxFifo.Clear(); fskSyncPos = false; fskCrcOk = false;
         }
 
         public uint ReadDoubleWord(long offset) { return 0; }
@@ -136,11 +140,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 word = (word << 1) | (sda ? 1u : 0u);
                 if(++count < 16) { return; }
                 if(reg == 0) { if((word & 0x8000) != 0) { PowerOn(); } }   // REG_00: ID on read, soft reset bit 15
-                else if(reg == 0x02) { regs[0x02] = 0; }                    // writing REG_02 clears the interrupts
+                else if(reg == 0x02)
+                {
+                    regs[0x02] = 0;                                         // writing REG_02 clears the interrupts
+                    if(dtmfQueue.Count > 0) { lastDtmfCode = dtmfQueue.Dequeue(); Raise(11); }
+                }
                 else
                 {
                     regs[reg] = (ushort)word;
                     if(reg == 0x07 && (word & 0xE000) == 0) { ctc1 = (ushort)(word & 0x1FFF); }
+                    else if(reg == 0x59)
+                    {
+                        if((word & 0x8000) != 0) { fskTxFifo.Clear(); }
+                        if((word & 0x4000) != 0) { fskRxFifo.Clear(); fskSyncPos = false; fskCrcOk = false; }
+                        if((word & 0x0800) != 0 && fskTxFifo.Count > 0) { Raise(15); }
+                    }
+                    else if(reg == 0x5F)
+                    {
+                        fskTxFifo.Add((ushort)word);
+                        if((regs[0x59] & 0x0800) != 0) { Raise(14); Raise(15); }
+                    }
                 }
                 Writes++;
                 phase = Phase.Done;
@@ -163,6 +182,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x65: return (ushort)Noise();
             case 0x63: return (ushort)Glitch();
             case 0x02: Update(); return regs[0x02];
+            case 0x0B:
+                return (ushort)(((lastDtmfCode & 0xF) << 8) | (fskSyncPos ? (1 << 6) : 0) | (fskCrcOk ? (1 << 4) : 0));
+            case 0x5F:
+            {
+                if(fskRxFifo.Count == 0) { return 0; }
+                var v = fskRxFifo.Dequeue();
+                if(fskRxFifo.Count == 0) { fskSyncPos = false; }
+                return v;
+            }
             case 0x0C:
             {
                 Update();
@@ -193,6 +221,87 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private bool squelchOpen, toneFound;
         private ushort ctc1;
         private string activeAirWav;
+        private readonly System.Collections.Generic.Queue<byte> dtmfQueue = new System.Collections.Generic.Queue<byte>();
+        private byte lastDtmfCode;
+        private readonly System.Collections.Generic.Queue<ushort> fskRxFifo = new System.Collections.Generic.Queue<ushort>();
+        private readonly System.Collections.Generic.List<ushort> fskTxFifo = new System.Collections.Generic.List<ushort>();
+        private bool fskSyncPos, fskCrcOk;
+
+        // ---- DTMF & FSK injection / inspection ----
+        public void SendDtmf(string digits)
+        {
+            if(string.IsNullOrEmpty(digits)) { return; }
+            var added = false;
+            foreach(var ch in digits)
+            {
+                byte code;
+                if(ch >= '0' && ch <= '9') { code = (byte)(ch - '0'); }
+                else if(ch >= 'A' && ch <= 'D') { code = (byte)(10 + (ch - 'A')); }
+                else if(ch >= 'a' && ch <= 'd') { code = (byte)(10 + (ch - 'a')); }
+                else if(ch == '*') { code = 0xE; }
+                else if(ch == '#') { code = 0xF; }
+                else { continue; }
+                dtmfQueue.Enqueue(code);
+                added = true;
+            }
+            if(added && dtmfQueue.Count > 0)
+            {
+                lastDtmfCode = dtmfQueue.Dequeue();
+                Raise(11);
+            }
+        }
+
+        public void DtmfClear()
+        {
+            dtmfQueue.Clear();
+            lastDtmfCode = 0;
+            regs[0x02] &= unchecked((ushort)~(1 << 11));
+        }
+
+        public void SendFsk(string hex)
+        {
+            if(string.IsNullOrEmpty(hex)) { return; }
+            var clean = new System.Text.StringBuilder(hex.Length);
+            foreach(var ch in hex)
+            {
+                if(ch == ' ' || ch == '\t' || ch == ':' || ch == '-') { continue; }
+                clean.Append(ch);
+            }
+            if(clean.Length < 2) { return; }
+            var byteCount = (clean.Length + 1) / 2;
+            var bytes = new byte[byteCount + (byteCount & 1)];
+            for(var i = 0; i < byteCount; i++)
+            {
+                var hi = clean[i * 2];
+                var lo = (i * 2 + 1 < clean.Length) ? clean[i * 2 + 1] : '0';
+                bytes[i] = Convert.ToByte(new string(new[] { hi, lo }), 16);
+            }
+            for(var i = 0; i < bytes.Length; i += 2)
+            {
+                fskRxFifo.Enqueue((ushort)((bytes[i] << 8) | bytes[i + 1]));
+            }
+            fskSyncPos = true;
+            fskCrcOk = true;
+            Raise(1);
+            Raise(12);
+            Raise(13);
+        }
+
+        public string FskTxHex()
+        {
+            if(fskTxFifo.Count == 0) { return ""; }
+            var sb = new System.Text.StringBuilder(fskTxFifo.Count * 4);
+            foreach(var w in fskTxFifo) { sb.AppendFormat("{0:X4}", w); }
+            return sb.ToString();
+        }
+
+        public void FskClear()
+        {
+            fskRxFifo.Clear();
+            fskTxFifo.Clear();
+            fskSyncPos = false;
+            fskCrcOk = false;
+        }
 
         private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
         private int Noise() { var d = Level(); return d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor)); }
@@ -258,7 +367,25 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private void Raise(int bit)
         {
             if((regs[0x3F] & (1 << bit)) != 0) { regs[0x02] |= (ushort)(1 << bit); }
-            if(Trace) { this.Log(LogLevel.Info, "BK event {0}", bit == 3 ? "squelch found" : bit == 2 ? "squelch lost" : bit == 7 ? "CTCSS found" : "CTCSS lost"); }
+            if(Trace)
+            {
+                string name;
+                switch(bit)
+                {
+                case 1: name = "FSK RX sync"; break;
+                case 2: name = "squelch lost"; break;
+                case 3: name = "squelch found"; break;
+                case 6: name = "CTCSS lost"; break;
+                case 7: name = "CTCSS found"; break;
+                case 11: name = "DTMF/5Tone found"; break;
+                case 12: name = "FSK FIFO almost full"; break;
+                case 13: name = "FSK RX finished"; break;
+                case 14: name = "FSK FIFO almost empty"; break;
+                case 15: name = "FSK TX finished"; break;
+                default: name = "bit " + bit; break;
+                }
+                this.Log(LogLevel.Info, "BK event {0}", name);
+            }
         }
 
         // ---- transmit: REG_30 bit 1 (the transmit chain; receive is 0xBFF1, bit 1 clear) ----
