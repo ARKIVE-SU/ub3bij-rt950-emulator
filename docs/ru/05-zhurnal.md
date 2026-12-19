@@ -438,3 +438,14 @@
 - **Проверки:** сквозной живой тест `spi_dump` → `WriteDoubleWord 0x7000F200 0x11223344` → `spi_dump` →
   `spi_inspect.py --diff` (ровно **4 байта** в секторе `0x00F000`, смещение `0x00F200`, `Calibration / battery gauge`),
   `check_smoke.py` (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.
+
+### Этап 27 — скачивание PNG и живого SPI-флеша из Web UI (`/spi-dump`) и обновление `docs/for-agents.md`
+
+- **`emu/webui.py`:** добавлены потокобезопасный эндпоинт `GET /spi-dump` (`spi2.spiFlash Dump` через очередь
+  монитора), скачивание экрана `GET /lcd.png?download=1`, телеметрия `SPI` (`spi2.spiFlash Summary` в `/state`
+  и интерфейсе) и двуязычные кнопки **Save PNG / Save SPI** (**Скачать PNG / Скачать SPI**).
+- **`docs/for-agents.md`:** актуализированы ограничения (опциональная просадка/разряд АКБ и 7 подменных шрифтов)
+  и таблица MCP-инструментов этапами 14–26 (`battery_dynamic`, `tx_power`, `speaker_state`, `power_enforce`,
+  `power_switch`, `si_audio_status`, `bk_interference`, `spi_dump`, `spi_trace_reads`).
+- **Проверки:** живой HTTP-тест `webui.py` (`STATE SPI: size=16777216`, `/lcd.png?download=1` → 14 710 Б,
+  `/spi-dump` → 16 777 216 Б), `check_smoke.py` (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.

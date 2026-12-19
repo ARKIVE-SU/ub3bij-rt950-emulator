@@ -57,9 +57,9 @@ Be honest with your user about these; do not claim a change "works on the radio"
 - **Timing.** The emulator is not cycle-accurate. Busy-wait delays on the DWT cycle counter end early on purpose;
   peripherals complete at once (SPI transfers, ADC conversions, flash erase). Code that depends on real durations,
   race windows or interrupt latency is not tested by this.
-- **Analog and power.** No battery discharge, no supply sag on transmit, no thermal behaviour, no charging circuit.
+- **Analog and power.** Dynamic battery drain and TX sag are available as an opt-in model (`adc1 BatteryAuto` / `battery_dynamic`), while thermal behaviour and charging are not modelled.
 - **Missing devices.** USB and battery charging. Bluetooth (`USART1`, `PB9`), GPS (`USART3`, `PA8`), and SI4732 RDS (`0A`/`2A`) are modelled behaviourally; the SI4732 accepts an SSB patch download but does not run the patch code.
-- **The stock firmware's resources.** Without a dump from a real radio, stock fonts/icons are absent.
+- **The stock firmware's resources.** Without a dump from a real radio, proprietary icons are absent; `tools/make_stock_fonts.py` generates 7 clean-room stand-in font tables so Stock V0.27/RadMod frequencies and menus are readable.
 - **Speed.** Roughly 5–20× slower than real time. Plan scenarios in virtual seconds and keep them short.
 
 Rule of thumb: the emulator is strong evidence for **logic** (state machines, UI, menus, protocol sequences,
@@ -133,6 +133,13 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
 | `registers(chip, regs)` | BK4829 registers |
 | `battery(mv)` | Battery voltage the firmware measures |
+| `battery_dynamic(enable, base_mv?, sag_mv?, drain_mv_per_sec?)` | Opt-in dynamic battery drain and TX sag scaled by `BK4829 REG_36` |
+| `tx_power(chip?)` | Estimate BK4829 PA power tier (`OFF`, `WARN_BIAS0`, `TX LOW/MID/HIGH`) |
+| `speaker_state(chip?)` | Read-only virtual speaker telemetry (`PE1`, `PC15`, `SQ`, `RSSI`, `T1/T2`, `AF`, `VOL`, `TX`) |
+| `power_enforce(enable)`, `power_switch(on)` | Opt-in `PA11` `PWR_HOLD` latch enforcement (halts CPU with `POWER_OFF` when released) |
+| `si_audio_status()` | Read SI4732 volume/mute (`0x4000`/`0x4001`), mode, signal, and SSB BFO/bandwidth (`0x0101`/`0x0102`) |
+| `bk_interference(enable, chip?)` | Toggle opt-in BK4829 co-channel capture-effect interference and report `REG_43` RX bandwidth |
+| `spi_dump(filename?)`, `spi_trace_reads(enable, min_addr?, max_addr?)` | Dump live SPI flash image (plus write/erase counters) and trace `0x03`/`0x0B` read ranges |
 | `monitor(command)` | Any Renode monitor command ([reference](user-guide.md#monitor-command-reference)) |
 | `shutdown()` | Stop |
 

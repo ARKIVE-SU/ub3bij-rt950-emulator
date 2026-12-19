@@ -96,7 +96,7 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, PA power tier badge,
 live audio playback (`/audio-out`), Web Audio virtual speaker (BK4829 `TONE1`/`TONE2` & squelch hiss gated by `PE1`),
 dynamic Battery & Power panel (`adc1 BatteryAuto` TX sag & drain), opt-in `PA11` power-latch enforcement (`board PowerEnforce`),
-rotary encoder knob (`[`/`]`), live UART4 console, and DCS/DTMF/RDS/VOX controls.
+rotary encoder knob (`[`/`]`), live UART4 console, Save PNG / Save SPI downloads (`/lcd.png?download=1`, `/spi-dump`, `SPI` telemetry), and DCS/DTMF/RDS/VOX controls.
 
 ## Quick start
 

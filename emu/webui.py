@@ -117,6 +117,7 @@ class Emu:
         self.txpower = "OFF"
         self.speaker = ""
         self.battery = ""
+        self.spi_summary = ""
         self.lock = threading.Lock()
         self.uart4_external = uart4_external
         self.uart4_buf = bytearray()
@@ -196,9 +197,23 @@ class Emu:
     def key(self, name, down):
         self.q.put((name, down))
 
+    def dump_spi_bytes(self):
+        path = os.path.join(self.out, "spi_live.img")
+        ev = threading.Event()
+        self.q.put(("SPI_DUMP", (path, ev)))
+        if not ev.wait(timeout=15):
+            raise TimeoutError("SPI dump timed out")
+        return open(path, "rb").read()
+
     def apply(self, name, down):
         if name == "CMD":                      # a monitor command queued by /signal
             self.mon.do(down)
+        elif name == "SPI_DUMP":
+            path, ev = down
+            try:
+                self.mon.do('spi2.spiFlash Dump "%s"' % path.replace("\\", "/"))
+            finally:
+                ev.set()
         elif name in MATRIX and down == "tap":    # a short press, 150 ms of virtual time (/key?d=2)
             self.mon.do('keypad Press "%s" 150' % name)
         elif name in MATRIX:
@@ -222,6 +237,7 @@ class Emu:
             self.txpower = self.mon.do("bk0 RadioPower").strip().strip('"')
             self.speaker = self.mon.do("bk0 SpeakerState").strip().strip('"')
             self.battery = self.mon.do("adc1 BatteryStatus").strip().strip('"')
+            self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
             try:
                 png = ppm_to_png(open(self.ppm, "rb").read())
                 with self.lock:
@@ -252,7 +268,7 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 <img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div>
 <div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
-<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
+<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><div id="spiInfo" style="font-size:12px;color:#9aa"></div><div style="display:flex;gap:6px;margin-top:6px"><a href="/lcd.png?download=1" download="rt950_lcd.png" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlPng">Save PNG</button></a><a href="/spi-dump" download="spi_live.img" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlSpi">Save SPI</button></a></div><p id="hint">Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
@@ -369,7 +385,7 @@ const I18N={
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
   batH:"Battery & Power",batMvLbl:"mV",batAutoLbl:"Auto TX sag",batSagLbl:"Sag mV",batDrainLbl:"Drain mV/s",batApply:"Apply",
-  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",dlPng:"Save PNG",dlSpi:"Save SPI",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
   airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",dcsLbl:"DCS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
@@ -379,7 +395,7 @@ const I18N={
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
   batH:"Аккумулятор и питание",batMvLbl:"мВ",batAutoLbl:"Просадка при TX",batSagLbl:"Просадка мВ",batDrainLbl:"Разряд мВ/с",batApply:"Применить",
-  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",dlPng:"Скачать PNG",dlSpi:"Скачать SPI",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
 const _qp=new URLSearchParams(location.search).get('lang');
@@ -397,6 +413,7 @@ let last=-1,lastU4='',lastAudio='';async function tick(){try{const s=await (awai
  document.getElementById('txp').textContent=(s.txpower&&s.txpower!=='OFF')?s.txpower:'';
  if(s.power)document.getElementById('pw').textContent=s.power;
  if(s.battery)document.getElementById('batst').textContent=s.battery;
+ if(s.spi)document.getElementById('spiInfo').textContent='SPI: '+s.spi;
  updateSpk(s.speaker||'');
  if(s.indicators){const m=/RED=(\d) GREEN=(\d) BL=(\d+) KEYBL=(\d+)/.exec(s.indicators);
   if(m){document.getElementById('ledR').classList.toggle('on',m[1]==='1');
@@ -444,10 +461,13 @@ def main():
         def log_message(self, *x):
             pass
 
-        def _send(self, code, ctype, body):
+        def _send(self, code, ctype, body, extra_headers=None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -456,13 +476,22 @@ def main():
             if path_only == "/":
                 self._send(200, "text/html; charset=utf-8", PAGE.encode())
             elif path_only == "/lcd.png":
+                hdrs = {"Content-Disposition": 'attachment; filename="rt950_lcd.png"'} if "download=1" in self.path else None
                 with emu.lock:
-                    self._send(200, "image/png", emu.png)
+                    self._send(200, "image/png", emu.png, extra_headers=hdrs)
+            elif path_only == "/spi-dump":
+                try:
+                    data = emu.dump_spi_bytes()
+                    self._send(200, "application/octet-stream", data,
+                               extra_headers={"Content-Disposition": 'attachment; filename="spi_live.img"'})
+                except Exception as exc:
+                    self._send(500, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
             elif path_only == "/state":
                 self._send(200, "application/json",
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
                                        "radio": emu.radio, "power": emu.power, "indicators": emu.indicators,
                                        "txpower": emu.txpower, "speaker": emu.speaker, "battery": emu.battery,
+                                       "spi": emu.spi_summary,
                                        "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
             elif path_only == "/audio-out":
                 self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())
