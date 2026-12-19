@@ -287,3 +287,20 @@
 - **`docs/hardware-map.html`:** чистая (CC0) интерактивная EN/RU карта железа с точной пометкой о зарядном USB-C.
 - Проверки: `check_smoke.py` (`make_bundle.py`: **89 чистых файлов, 0 бинарников**), `hello_starter.json` (**5/5**),
   `hw_lint.py --ptt` (`0 FAIL`), регрессия **8/8** попиксельно совпала.
+
+### Этап 15 — избирательность `BK4829`, эффект захвата, аудио/SSB `SI4732` и расширенный `scenario.py`
+
+- **`Bk4829.cs`:** добавлены фильтр полосы `REG_43` (`RxBandwidth`: узкая 12.5 кГц / широкая 25 кГц), опциональный
+  эффект захвата и помеха от второй несущей (`bk0 Interference true` → рост `REG_65` noise и `REG_63` glitch при
+  малом разносе уровней) и индикатор уровня AF `REG_6F` (`0x0050` при активных тонах `TONE1`/`TONE2`).
+- **`Si4732.cs`:** добавлены `Volume` (`0x4000`), `Muted` (`0x4001`), `SsbBfoHz` (`0x0102`), полоса SSB (`0x0101`),
+  телеметрия `si AudioStatus` и `si StationAudio` (стриминг WAV станции в `adc1` с автостопом при mute/power-down/reset).
+  Проверено вживую: FM `vol=63 mute=0` → `mute=1` (стоп `adc1`) → `vol=30 mute=0` → `POWER_DOWN` (стоп `adc1`),
+  а также `mode=SSB freq=7100 valid=1 rssi=25 snr=10 bfo=-500 bw=2.2kHz`.
+- **`emu/scenario.py` и `emu/mcp_server.py`:** добавлены действия/проверки `battery_dynamic`, `power_enforce`,
+  `power_switch`, `si_station`, `assert_tx_power`, `assert_battery`, `assert_speaker`, `assert_halted`, плюс
+  MCP-инструменты `si_audio_status` и `bk_interference`.
+- **Новый сценарий `tests/scenarios/stage15_rf_and_power.json`:** проверен на `hello-rt950` — **16/16 проверок PASS**
+  (просадка/разряд АКБ, `TX HIGH`, `WARN_BIAS0`, узкая/широкая избирательность `0x0040`/`0x0078`, помеха `REG_63=0x0020`,
+  `REG_6F=0x0050`, `T1=1750.0`, `PA11 PowerEnforce` → `POWER_OFF`).
+- Проверки: `check_smoke.py` (**90 чистых файлов, 4 сценария**), регрессия **8/8** попиксельно совпала.

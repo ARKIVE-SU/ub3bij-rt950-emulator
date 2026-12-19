@@ -32,7 +32,8 @@
 //   CDCSS (DCS) & VOX: bk0 SignalDcs 146520000 -73 "023N" (REG_08, REG_69/6A, REG_0C<15:14>, REG_02<9:8>);
 //     bk0 MicLevel 200 (REG_64, REG_31<2>, REG_46/REG_79, REG_0C<2>, REG_02<5:4>).
 //   Tone generator & telemetry: Tone1Hz/Tone2Hz (REG_70..72), TxPower / RadioPower (REG_36 + DAC2),
-//     SpeakerState (PE1 amp, PC15 ACC_DET, squelch, tones, AF sel, volume; read-only).
+//     SpeakerState (PE1 amp, PC15 ACC_DET, squelch, tones, AF sel, volume; read-only),
+//     RxBandwidth (REG_43 narrow 12.5 kHz vs wide 25 kHz), opt-in Interference (capture effect), REG_6F AF level.
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -56,8 +57,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public GPIO Sda { get; } = new GPIO();
         public long Size => 0x10;
         public bool Trace { get; set; }
+        public bool Interference { get; set; } = false;
         public long Writes { get; private set; }
         public long Reads { get; private set; }
+        public string RxBandwidth() { return (((regs[0x43] >> 12) & 7) < 2) ? "NARROW 12.5 kHz" : "WIDE 25 kHz"; }
 
         public void Reset()
         {
@@ -82,6 +85,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
             squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
+            Interference = false;
             cdcssHi = 0; cdcssLo = 0; dcsPosFound = false; dcsNegFound = false; micLevel = 0; voxActive = false;
             dtmfQueue.Clear(); lastDtmfCode = 0;
             fskRxFifo.Clear(); fskTxFifo.Clear(); fskSyncPos = false; fskCrcOk = false;
@@ -197,6 +201,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x65: return (ushort)Noise();
             case 0x64: return micLevel;
             case 0x63: return (ushort)Glitch();
+            case 0x6F:
+            {
+                if(Tone1Hz > 0 || Tone2Hz > 0) { return 0x0050; }
+                if(squelchOpen) { return (ushort)Math.Max(20, Math.Min(90, (int)Math.Round((Level() + 140) * 1.1))); }
+                return 0;
+            }
             case 0x02: Update(); return regs[0x02];
             case 0x0B:
                 return (ushort)(((lastDtmfCode & 0xF) << 8) | (fskSyncPos ? (1 << 6) : 0) | (fskCrcOk ? (1 << 4) : 0));
@@ -335,8 +345,30 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
-        private int Noise() { var d = Level(); return d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor)); }
-        private int Glitch() { return Level() > NoiseFloor + 6 ? 0 : 40; }
+        private int Noise()
+        {
+            double unusedT, second; string unusedW; uint unusedD; bool unusedN;
+            var best = ReceiveCarrierEx(out unusedT, out unusedW, out unusedD, out unusedN, out second);
+            int n = best <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(best - NoiseFloor));
+            if(Interference && best > NoiseFloor && second > NoiseFloor)
+            {
+                double margin = Math.Max(0.0, best - second);
+                if(margin < 15.0) { n = Math.Min(127, n + (int)Math.Round((15.0 - margin) * 2.5)); }
+            }
+            return n;
+        }
+        private int Glitch()
+        {
+            double unusedT, second; string unusedW; uint unusedD; bool unusedN;
+            var best = ReceiveCarrierEx(out unusedT, out unusedW, out unusedD, out unusedN, out second);
+            int g = best > NoiseFloor + 6 ? 0 : 40;
+            if(Interference && best > NoiseFloor && second > NoiseFloor)
+            {
+                double margin = Math.Max(0.0, best - second);
+                if(margin < 6.0) { g = Math.Min(255, g + (int)Math.Round((6.0 - margin) * 8.0)); }
+            }
+            return g;
+        }
         private double ToneFactor() { var m = (regs[0x3C] >> 6) & 3; return (m == 1 || m == 3) ? 20.97152 : 20.64888; }
 
         private void Update()
@@ -652,20 +684,43 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private double ReceiveCarrier(out double tone, out string wav, out uint dcsWord, out bool dcsNeg)
         {
+            double unusedSecond;
+            return ReceiveCarrierEx(out tone, out wav, out dcsWord, out dcsNeg, out unusedSecond);
+        }
+
+        private double ReceiveCarrierEx(out double tone, out string wav, out uint dcsWord, out bool dcsNeg, out double secondBest)
+        {
             var f = TunedHz;
             var best = NoiseFloor;
+            secondBest = NoiseFloor;
             tone = 0;
             wav = null;
             dcsWord = 0;
             dcsNeg = false;
+            bool narrow = ((regs[0x43] >> 12) & 7) < 2;
+            long maxOff = narrow ? 7500 : 12500;
+            long attenOff = narrow ? 3500 : 6250;
+            double attenDb = narrow ? 25.0 : 30.0;
             lock(air)
             {
                 foreach(var kv in air)
                 {
                     var off = Math.Abs(kv.Key - f);
-                    if(off > 12500) { continue; }
-                    var d = kv.Value.Dbm - (off > 6250 ? 30 : 0);
-                    if(d > best) { best = d; tone = kv.Value.Tone; wav = kv.Value.Wav; dcsWord = kv.Value.DcsWord; dcsNeg = kv.Value.DcsNeg; }
+                    if(off > maxOff) { continue; }
+                    var d = kv.Value.Dbm - (off > attenOff ? attenDb : 0.0);
+                    if(d > best)
+                    {
+                        secondBest = best;
+                        best = d;
+                        tone = kv.Value.Tone;
+                        wav = kv.Value.Wav;
+                        dcsWord = kv.Value.DcsWord;
+                        dcsNeg = kv.Value.DcsNeg;
+                    }
+                    else if(d > secondBest)
+                    {
+                        secondBest = d;
+                    }
                 }
             }
             return best;

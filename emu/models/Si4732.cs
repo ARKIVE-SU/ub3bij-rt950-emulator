@@ -9,9 +9,9 @@
 // 0x15 starts a block, 0x16 continues it, CTS after each. The model counts records and bytes; the patch content
 // is not run. After the first other command the chip counts as patched; GET_REV RESP4/5 then report a patch ID
 // (here: the 16-bit sum of the patch bytes, our choice). A record outside patch mode answers with ERR (bit 6).
-// Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20 / si PartNumber 0x3F
+// Monitor: si Status / si AudioStatus / si Trace true / si Rssi 40 / si Snr 20 / si PartNumber 0x3F
 //   si Rds "UB3BIJ" / si RdsText "RT-950 Pro Emulator" / si RdsClear
-//   si Station 10150 55 28 "MAYAK" "Radio Mayak" / si Stations / si StationsClear
+//   si Station 10150 55 28 "MAYAK" "Radio Mayak" / si StationAudio 10150 55 28 "MAYAK" "RT" "file.wav" / si Stations / si StationsClear
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
@@ -44,11 +44,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public int PatchRecords { get; private set; }
         public int PatchBytes { get; private set; }
         public bool Patched { get; private set; }
+        public int Volume => Prop(0x4000, 63) & 0x3F;
+        public bool Muted => (Prop(0x4001, 0) & 0x03) == 0x03;
+        public int SsbBfoHz => (short)Prop(0x0102, 0);
 
         public void Reset()
         {
             sda = true; scl = true; phase = Phase.Idle; slaveLow = false;
             powered = false; func = -1; freq = 0; stc = false; reply = new byte[] { 0x80 };
+            StopStationAudio();
             ClearPatch();
         }
 
@@ -88,14 +92,84 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void Station(int freqVal, int rssi = 50, int snr = 25, string ps = "", string rt = "")
         {
-            stations[freqVal] = new StationInfo { Freq = freqVal, Rssi = rssi, Snr = snr, Ps = ps ?? "", Rt = rt ?? "" };
-            if(freq == freqVal) { ApplyStationRds(); }
+            stations[freqVal] = new StationInfo { Freq = freqVal, Rssi = rssi, Snr = snr, Ps = ps ?? "", Rt = rt ?? "", Wav = "" };
+            if(freq == freqVal) { ApplyStationRds(); UpdateStationAudio(); }
+        }
+
+        public void StationAudio(int freqVal, int rssi, int snr, string ps, string rt, string wavPath)
+        {
+            stations[freqVal] = new StationInfo { Freq = freqVal, Rssi = rssi, Snr = snr, Ps = ps ?? "", Rt = rt ?? "", Wav = wavPath ?? "" };
+            if(freq == freqVal) { ApplyStationRds(); UpdateStationAudio(); }
         }
 
         public void StationsClear()
         {
             stations.Clear();
+            StopStationAudio();
             if(stationDrivenRds) { RdsClear(); }
+        }
+
+        public string AudioStatus()
+        {
+            var mode = func == 0 ? "FM" : func == 1 ? (Patched && props.ContainsKey(0x0101) ? "SSB" : "AM") : func < 0 ? "-" : func.ToString();
+            int cr, cs; bool valid;
+            CurrentSignal(out cr, out cs, out valid);
+            var s = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "vol={0} mute={1} mode={2} freq={3} valid={4} rssi={5} snr={6}",
+                Volume, Muted ? 1 : 0, mode, freq, valid ? 1 : 0, cr, cs);
+            if(mode == "SSB")
+            {
+                int bwIdx = Prop(0x0101, 0) & 0xF;
+                string bwName;
+                switch(bwIdx)
+                {
+                case 0: bwName = "1.2kHz"; break;
+                case 1: bwName = "2.2kHz"; break;
+                case 2: bwName = "3.0kHz"; break;
+                case 3: bwName = "4.0kHz"; break;
+                case 4: bwName = "0.5kHz"; break;
+                case 5: bwName = "1.0kHz"; break;
+                default: bwName = bwIdx.ToString(); break;
+                }
+                s += string.Format(System.Globalization.CultureInfo.InvariantCulture, " bfo={0} bw={1}", SsbBfoHz, bwName);
+            }
+            return s;
+        }
+
+        private void UpdateStationAudio()
+        {
+            StationInfo st;
+            if(powered && !inReset && !Muted && Volume > 0 && stations.TryGetValue(freq, out st) && !string.IsNullOrEmpty(st.Wav))
+            {
+                if(activeStationWav != st.Wav) { StartStationAudio(st.Wav); }
+            }
+            else if(activeStationWav != null)
+            {
+                StopStationAudio();
+            }
+        }
+
+        private void StartStationAudio(string path)
+        {
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus.adc1", out per) || per == null) { return; }
+            var mi = per.GetType().GetMethod("Stream", new[] { typeof(string), typeof(bool) });
+            if(mi != null)
+            {
+                mi.Invoke(per, new object[] { path, false });
+                activeStationWav = path;
+                if(Trace) { this.Log(LogLevel.Info, "SI4732 station audio -> adc1: {0}", path); }
+            }
+        }
+
+        private void StopStationAudio()
+        {
+            if(activeStationWav == null) { return; }
+            activeStationWav = null;
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus.adc1", out per) || per == null) { return; }
+            var mi = per.GetType().GetMethod("StreamStop", Type.EmptyTypes);
+            mi?.Invoke(per, null);
         }
 
         public string Stations()
@@ -203,7 +277,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             case 2:
                 if(Trace) { this.Log(LogLevel.Info, "SI4732 RST# {0}", value); }
-                if(!value && !inReset) { inReset = true; powered = false; func = -1; phase = Phase.Idle; ClearPatch(); Drive(true); }
+                if(!value && !inReset) { inReset = true; powered = false; func = -1; phase = Phase.Idle; StopStationAudio(); ClearPatch(); Drive(true); }
                 else if(value) { inReset = false; }
                 break;
             }
@@ -321,10 +395,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             case 0x11: // POWER_DOWN
                 powered = false; func = -1;
+                StopStationAudio();
                 reply = new byte[] { s };
                 break;
             case 0x12: // SET_PROPERTY 0, grp, idx, hi, lo
-                if(c.Length >= 6) { props[(Arg(c, 2) << 8) | Arg(c, 3)] = (ushort)((Arg(c, 4) << 8) | Arg(c, 5)); }
+                if(c.Length >= 6) { props[(Arg(c, 2) << 8) | Arg(c, 3)] = (ushort)((Arg(c, 4) << 8) | Arg(c, 5)); UpdateStationAudio(); }
                 reply = new byte[] { s };
                 break;
             case 0x13: // GET_PROPERTY
@@ -340,6 +415,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x40: // AM_TUNE_FREQ / SSB_TUNE_FREQ: flags, hi, lo (kHz)
                 freq = (Arg(c, 2) << 8) | Arg(c, 3); stc = true; bltf = false;
                 ApplyStationRds();
+                UpdateStationAudio();
                 reply = new byte[] { s };
                 break;
             case 0x21: // FM_SEEK_START
@@ -369,6 +445,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     }
                     freq = next;
                     ApplyStationRds();
+                    UpdateStationAudio();
                 }
                 stc = true;
                 reply = new byte[] { s };
@@ -470,11 +547,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly int sdaPin, address;
         private readonly List<byte> rx = new List<byte>();
         private readonly Dictionary<int, ushort> props = new Dictionary<int, ushort>();
-        private struct StationInfo { public int Freq; public int Rssi; public int Snr; public string Ps; public string Rt; }
+        private struct StationInfo { public int Freq; public int Rssi; public int Snr; public string Ps; public string Rt; public string Wav; }
         private readonly SortedDictionary<int, StationInfo> stations = new SortedDictionary<int, StationInfo>();
         private readonly Queue<ushort[]> rdsQueue = new Queue<ushort[]>();
         private ushort[] rdsLast;
         private bool stationDrivenRds, bltf;
+        private string activeStationWav;
         private IGPIOReceiver port;
         private Phase phase;
         private bool sda, scl, slaveLow, addrPhase, reading, masterAck, powered, stc, patchMode, inReset = true;

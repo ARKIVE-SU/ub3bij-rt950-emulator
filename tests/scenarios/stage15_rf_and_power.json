@@ -1,0 +1,53 @@
+{
+  "name": "Stage 15 RF selectivity, interference, battery sag & PA11 power-off",
+  "steps": [
+    { "op": "run_for", "seconds": 0.4 },
+    { "op": "assert_power", "contains": "PWR_HOLD(PA11)=1" },
+    { "op": "assert_uart_contains", "text": "Hello RT-950 Pro" },
+    { "op": "assert_uart_contains", "text": "0x4829" },
+
+    { "op": "battery_dynamic", "enable": true, "base_mv": 7800, "sag_mv": 600, "drain_mv_per_sec": 100 },
+    { "op": "run_for", "seconds": 1.0 },
+    { "op": "assert_battery", "contains": "auto=on", "min_mv": 7680, "max_mv": 7720 },
+
+    { "op": "monitor", "cmd": "bk0 Poke 0x36 0xAA3F" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x30 0xBFF3" },
+    { "op": "run_for", "seconds": 0.2 },
+    { "op": "assert_tx_power", "contains": "TX HIGH bias=170" },
+    { "op": "assert_battery", "contains": "sag 480 mV" },
+
+    { "op": "monitor", "cmd": "bk0 Poke 0x36 0x003F" },
+    { "op": "assert_tx_power", "startswith": "WARN_BIAS0" },
+
+    { "op": "monitor", "cmd": "bk0 Poke 0x30 0xBFF1" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x39 0x00DF" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x38 0x9260" },
+
+    { "op": "signal", "mhz": 146.529, "dbm": -70 },
+    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x0040" },
+    { "op": "assert_reg", "chip": "bk0", "reg": "0x67", "equals": "0x0040" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x4040" },
+    { "op": "assert_reg", "chip": "bk0", "reg": "0x67", "equals": "0x0078" },
+
+    { "op": "clear_air" },
+    { "op": "monitor", "cmd": "bk0 Interference true" },
+    { "op": "signal", "mhz": 146.520, "dbm": -70 },
+    { "op": "assert_reg", "chip": "bk0", "reg": "0x65", "equals": "0x000E" },
+    { "op": "signal", "mhz": 146.522, "dbm": -72 },
+    { "op": "assert_reg", "chip": "bk0", "reg": "0x63", "equals": "0x0020" },
+
+    { "op": "monitor", "cmd": "bk0 Poke 0x70 0x8050" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x71 0x4694" },
+    { "op": "assert_reg", "chip": "bk0", "reg": "0x6F", "equals": "0x0050" },
+    { "op": "assert_speaker", "contains": "T1=1750.0" },
+
+    { "op": "power_enforce", "enable": true },
+    { "op": "power_switch", "on": false },
+    { "op": "run_for", "seconds": 0.15 },
+    { "op": "assert_halted", "equals": false },
+    { "op": "monitor", "cmd": "sysbus WriteDoubleWord 0x40010814 0x0800" },
+    { "op": "run_for", "seconds": 0.1 },
+    { "op": "assert_halted", "equals": true },
+    { "op": "assert_power", "contains": "POWER_OFF" }
+  ]
+}

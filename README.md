@@ -75,8 +75,8 @@ and RAD950), key matrix, side keys and PTT, accessory detect & audio route pins 
 GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART (`USART1`, `PB9`, `--bt-port`),
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
-squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
-SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, always ready), watchdog.
+squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, `REG_43` narrow/wide selectivity, opt-in `Interference` capture effect, `REG_6F` AF level, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
+SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, `AudioStatus` vol/mute/SSB BFO/BW & `StationAudio` WAV streaming, always ready), watchdog.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `adc1 Tone`/`Tone2` synthesizes live
 tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`

@@ -251,6 +251,22 @@ def si_stations_clear() -> str:
 
 
 @mcp.tool()
+def si_audio_status() -> str:
+    """Read SI4732 volume/mute (0x4000/0x4001), mode, signal, and SSB BFO/bandwidth (0x0101/0x0102)."""
+    return S.need().do("si AudioStatus").strip().strip('"')
+
+
+@mcp.tool()
+def bk_interference(enable: bool = True, chip: str = "bk0") -> str:
+    """Enable/disable opt-in BK4829 co-channel capture-effect interference and report REG_43 RX bandwidth."""
+    if chip not in ("bk0", "bk1"):
+        raise ValueError("chip must be bk0 or bk1")
+    m = S.need()
+    m.do("%s Interference %s" % (chip, "true" if enable else "false"))
+    return "%s interference=%s, %s" % (chip, enable, m.do("%s RxBandwidth" % chip).strip().strip('"'))
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")

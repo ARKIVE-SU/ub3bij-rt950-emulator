@@ -35,11 +35,19 @@ REQUIRED_FIELDS = {
     "clear_air": [],
     "mic_level": ["amplitude"],
     "gps_fix": ["lat", "lon"],
+    "battery_dynamic": ["enable"],
+    "power_enforce": ["enable"],
+    "power_switch": ["on"],
+    "si_station": ["freq"],
     "uart_write": ["text"],
     "monitor": ["cmd"],
     "screenshot": ["out"],
     "repeat": ["count", "steps"],
     "assert_radio": [],
+    "assert_tx_power": [],
+    "assert_battery": [],
+    "assert_speaker": ["contains"],
+    "assert_halted": ["equals"],
     "assert_tuned_hz": [],
     "assert_reg": ["reg", "equals"],
     "assert_power": ["contains"],
@@ -184,6 +192,23 @@ class Runner:
                 if st.get("force_power", True):
                     self.mon.do("gps ForcePower true")
                 self.mon.do("gps SendNow")
+            elif op == "battery_dynamic":
+                if "base_mv" in st:
+                    self.mon.do("adc1 BatteryMv %d" % int(st["base_mv"]))
+                if "sag_mv" in st:
+                    self.mon.do("adc1 BatterySagMv %d" % int(st["sag_mv"]))
+                if "drain_mv_per_sec" in st:
+                    self.mon.do("adc1 BatteryDrainMvPerSec %s" % float(st["drain_mv_per_sec"]))
+                self.mon.do("adc1 BatteryAuto %s" % ("true" if st["enable"] else "false"))
+            elif op == "power_enforce":
+                self.mon.do("board PowerEnforce %s" % ("true" if st["enable"] else "false"))
+            elif op == "power_switch":
+                self.mon.do("board PowerSwitch %s" % ("true" if st["on"] else "false"))
+            elif op == "si_station":
+                ps = str(st.get("ps", "")).replace('"', "")
+                rt = str(st.get("rt", "")).replace('"', "")
+                self.mon.do('si Station %d %d %d "%s" "%s"' % (
+                    int(st["freq"]), int(st.get("rssi", 50)), int(st.get("snr", 25)), ps, rt))
             elif op == "uart_write":
                 port = int(st.get("port", 4))
                 self.attach_uart(port)
@@ -209,6 +234,35 @@ class Runner:
                     self._check(val.startswith(st["startswith"]), "radio startswith %r (got %r)" % (st["startswith"], val))
                 else:
                     self._check(bool(val), "radio non-empty (got %r)" % val)
+            elif op == "assert_tx_power":
+                val = self.mon.do("bk0 RadioPower").strip().strip('"')
+                ok = True
+                if "equals" in st and val != st["equals"]:
+                    ok = False
+                if "contains" in st and st["contains"] not in val:
+                    ok = False
+                if "startswith" in st and not val.startswith(st["startswith"]):
+                    ok = False
+                self._check(ok, "tx_power %r" % val)
+            elif op == "assert_battery":
+                val = self.mon.do("adc1 BatteryStatus").strip().strip('"')
+                mv = int(val.split()[0]) if val.split() and val.split()[0].isdigit() else -1
+                ok = True
+                if "contains" in st and st["contains"] not in val:
+                    ok = False
+                if "min_mv" in st and mv < int(st["min_mv"]):
+                    ok = False
+                if "max_mv" in st and mv > int(st["max_mv"]):
+                    ok = False
+                self._check(ok, "battery %r (mv=%d)" % (val, mv))
+            elif op == "assert_speaker":
+                val = self.mon.do("bk0 SpeakerState").strip().strip('"')
+                want = st["contains"]
+                self._check(want in val, "speaker contains %r (got %r)" % (want, val))
+            elif op == "assert_halted":
+                val = "true" in self.mon.do("cpu IsHalted").strip().lower()
+                exp = bool(st["equals"])
+                self._check(val == exp, "cpu IsHalted == %s (got %s)" % (exp, val))
             elif op == "assert_tuned_hz":
                 chip = st.get("chip", "bk0")
                 hz = _parse_int(self.mon.do("%s TunedHz" % chip))
