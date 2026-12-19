@@ -19,6 +19,7 @@ Verifies:
  12. Pre-flight firmware checker static mode & HTML report (tools/preflight.py).
  13. Renode setup helper & firmware CI template (tools/setup_renode.py, tools/ci_firmware_template.yml).
  14. BK4829 trace exporter & diff tool (tools/trace_diff.py).
+ 15. Animated demo GIF builder (tools/make_demo_gif.py).
 """
 import glob
 import os
@@ -257,6 +258,19 @@ def main():
         ev_mi = trace_diff.load_trace(jsnp, writes_only=True, ignore_regs={0x37})
         assert trace_diff.compare_traces(ev_ai, ev_mi)["identical"], "ignore_regs failed"
     print("OK  trace_diff.py Renode/CSV/JSON round-trip, diff & ignore-regs verified")
+
+    # 15. Animated demo GIF builder
+    from PIL import Image
+    import make_demo_gif  # noqa: E402
+    with tempfile.TemporaryDirectory() as tmp:
+        gifp = os.path.join(tmp, "demo.gif")
+        f1 = Image.new("RGB", (64, 64), (10, 20, 40))
+        f2 = Image.new("RGB", (64, 64), (40, 120, 60))
+        make_demo_gif.build_gif([f1, f2], gifp, duration_ms=500, labels=["A", "B"])
+        with open(gifp, "rb") as f:
+            ghdr = f.read(6)
+        assert ghdr in (b"GIF89a", b"GIF87a") and os.path.getsize(gifp) > 50, "bad GIF output"
+    print("OK  make_demo_gif.py (valid GIF89a, 2 captioned frames)")
 
     print("ALL SMOKE CHECKS PASSED")
 

@@ -87,6 +87,7 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `tools/setup_renode.py` installs portable Renode 1.17.1 in one command and `tools/ci_firmware_template.yml` adds automated pre-flight CI to any firmware repository (see [CI for firmware authors](docs/ci-for-firmware-authors.md));
 `tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass);
 `tools/trace_diff.py` exports and compares BK4829 register traces between real-hardware logic analyzer captures (CSV/JSON) and `renode.log`;
+`tools/make_demo_gif.py` builds captioned animated GIF showcases from LCD screenshots (example: [Stock V0.27 + 7 stand-in fonts](docs/media/stock-fonts-demo.gif));
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, PTT);
 `docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
 `tools/make_bundle.py` builds a clean portable ZIP (`Dockerfile` runs the emulator in a container);
