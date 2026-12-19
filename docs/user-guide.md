@@ -301,8 +301,9 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **Inspect or diff SPI flash images:** `python tools/spi_inspect.py spi.img` · `--hexdump 0xF200 --len 64` · `--diff before.img after.img`.
 - **Compare BK4829 traces (hardware CSV/JSON vs `renode.log`):** `python tools/trace_diff.py hardware.csv emu/out/<run>/renode.log --writes-only --ignore-regs 0x67,0x65,0x63,0x02,0x0C --markdown work/diff.md`.
 - **Visual LCD screenshot diff:** `python tools/screen_diff.py before.png after.png --out diff.png [--fail-on-diff]` (`emu/regress.py` generates `diff.png` automatically when a case differs).
-- **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
-  in that rectangle; look the PC up in your firmware's map file.
+- **Who draws a pixel:** `python rt950.py who-drew IMAGE --rect 60,40,85,50 [--pixel 100,230] [--elf app.elf] [--json]`
+  wraps buffered `lcd WatchRect x0 y0 x1 y1 @who.txt` + `lcd WatchStop`, aggregates callsites by `(PC, LR)`, and symbolizes
+  C file/line names via `arm-none-eabi-addr2line` when `--elf` is passed (offline: `--from-log watch.txt`).
 - **Where it is now:** `state.txt` has the final PC and SP; Renode's `cpu PC`, `cpu GetRegister 14` work in `--then`.
 - **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,
   `target remote :3333`. Renode's GDB stub supports breakpoints, watchpoints and stepping.
@@ -345,7 +346,7 @@ Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and 
 
 | Device | Commands |
 |---|---|
-| `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
+| `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `WatchStop` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
 | `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` · `PowerEnforce true/false` · `PowerSwitch true/false` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |

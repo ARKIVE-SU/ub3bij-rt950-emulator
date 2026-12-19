@@ -15,6 +15,7 @@
 //   lcd Info                         window, write position, MADCTL, pixel count
 //   lcd WatchRect x0 y0 x1 y1 @f.txt  log every pixel written inside the rectangle (time, colour, PC, LR):
 //                                    finds the firmware code that draws something
+//   lcd WatchStop                    flush buffered WatchRect log and stop watching
 // Fast paths (called by run.py hooks instead of the firmware's own byte-by-byte loops; same result):
 //   DataBytes(address, length)       send that many data bytes from memory
 //   DataPixels16(address, count)     send count little-endian RGB565 pixels (Hiram/RAD950 loop)
@@ -46,6 +47,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void Reset()
         {
+            FlushWatch();
             command = -1; argIndex = 0; highByte = -1; madctl = 0;
             colStart = 0; colEnd = Side - 1; rowStart = 0; rowEnd = Side - 1;
             col = 0; row = 0;
@@ -104,6 +106,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void Screenshot(string path)
         {
+            FlushWatch();
             using(var f = File.Create(path))
             {
                 var header = Encoding.ASCII.GetBytes(string.Format("P6\n{0} {1}\n255\n", Width, Height));
@@ -125,14 +128,32 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public string Info()
         {
+            FlushWatch();
             return string.Format("window x {0}-{1} y {2}-{3} cursor {4},{5} madctl 0x{6:X2} pixels {7}",
                 colStart, colEnd, rowStart, rowEnd, col, row, madctl, PixelWrites);
         }
 
         public void WatchRect(int x0, int y0, int x1, int y1, string path)
         {
+            FlushWatch();
             watch = new[] { x0, y0, x1, y1 };
             watchPath = path;
+        }
+
+        public void WatchStop()
+        {
+            FlushWatch();
+            watchPath = null;
+        }
+
+        private void FlushWatch()
+        {
+            if(watchPath != null && watchBuf.Length > 0)
+            {
+                File.AppendAllText(watchPath, watchBuf.ToString());
+                watchBuf.Clear();
+                watchBufCount = 0;
+            }
         }
 
         // One byte from the bus: a command (D/C# low) or its data.
@@ -192,8 +213,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 if(regs != null) { lr = regs.GetRegister(14).RawValue; }
                 break;
             }
-            File.AppendAllText(watchPath, string.Format("{0} {1},{2} colour 0x{3:X4} pc 0x{4:X8} lr 0x{5:X8}\n",
-                machine.ElapsedVirtualTime.TimeElapsed, col, row, colour, pc, lr));
+            watchBuf.AppendFormat("{0} {1},{2} colour 0x{3:X4} pc 0x{4:X8} lr 0x{5:X8}\n",
+                machine.ElapsedVirtualTime.TimeElapsed, col, row, colour, pc, lr);
+            if(++watchBufCount >= 256) { FlushWatch(); }
         }
 
         private const int Side = 512;   // controller memory kept square and large enough for any window
@@ -207,5 +229,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private int colStart, colEnd, rowStart, rowEnd, col, row;
         private int[] watch = new int[4];
         private string watchPath;
+        private readonly StringBuilder watchBuf = new StringBuilder();
+        private int watchBufCount;
     }
 }

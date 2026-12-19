@@ -45,7 +45,7 @@ def main() -> None:
 
     cmd = [
         gcc,
-        "-mcpu=cortex-m4", "-mthumb", "-Os",
+        "-mcpu=cortex-m4", "-mthumb", "-Os", "-g",
         "-Wall", "-Wextra", "-Werror",
         "-ffreestanding", "-fno-builtin", "-nostdlib",
         "-T", os.path.join(HERE, "rt950.ld"),

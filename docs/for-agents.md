@@ -142,6 +142,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `bk_interference(enable, chip?)` | Toggle opt-in BK4829 co-channel capture-effect interference and report `REG_43` RX bandwidth |
 | `spi_dump(filename?)`, `spi_trace_reads(enable, min_addr?, max_addr?)` | Dump live SPI flash image (plus write/erase counters) and trace `0x03`/`0x0B` read ranges |
 | `crash_report(elf?)` | Inspect Cortex-M4 SCB fault registers (`ICSR`/`CFSR`/`HFSR`/`MMFAR`/`BFAR`), unwind stacked frame, and optionally symbolize with an ELF |
+| `lcd_watch(x0, y0, x1, y1, enable?, elf?, top?)` | Start/stop buffered `WatchRect` tracing; returns aggregated `(PC, LR)` callsites (+ C symbols with `elf`) |
 | `monitor(command)` | Any Renode monitor command ([reference](user-guide.md#monitor-command-reference)) |
 | `shutdown()` | Stop |
 

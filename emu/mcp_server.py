@@ -302,6 +302,24 @@ def crash_report(elf: str = "") -> str:
 
 
 @mcp.tool()
+def lcd_watch(x0: int = 0, y0: int = 0, x1: int = 239, y1: int = 319, enable: bool = True, elf: str = "", top: int = 15) -> str:
+    """Start or stop tracing which firmware PC/LR drew pixels in an LCD rectangle. When enable=False, stops tracing and returns aggregated JSON (+ symbols if elf is given)."""
+    m = S.need()
+    path = os.path.join(S.out, "mcp_watch.txt")
+    if enable:
+        if os.path.exists(path):
+            os.remove(path)
+        m.do('lcd WatchRect %d %d %d %d @%s' % (int(x0), int(y0), int(x1), int(y1), path.replace("\\", "/")))
+        return "lcd_watch enabled for (%d,%d)..(%d,%d) -> %s" % (int(x0), int(y0), int(x1), int(y1), path)
+    m.do("lcd WatchStop")
+    tools_dir = os.path.join(ROOT, "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import who_drew as _wd  # noqa: E402
+    return json.dumps(_wd.analyze_watch_file(path, elf=elf, top=top), indent=2)
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")

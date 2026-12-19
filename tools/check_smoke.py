@@ -439,6 +439,25 @@ def main():
     assert any(s["op"] == "run_for" for s in rec_doc["steps"]), rec_doc
     print("OK  webui.ScenarioRecorder delta run_for & schema validation verified")
 
+    # 25. Stage 36: who_drew pixel/rect tracer parser & aggregation
+    import who_drew  # noqa: E402
+    assert who_drew.parse_rect("20,210,219,263", "") == (20, 210, 219, 263)
+    assert who_drew.parse_rect("", "100,230") == (100, 230, 100, 230)
+    wl = who_drew.parse_watch_line("00:00:00.1234000 100,230 colour 0x03E0 pc 0x08003456 lr 0x08003789")
+    assert wl and wl["x"] == 100 and wl["y"] == 230 and wl["colour"] == "0x03E0" and wl["pc"] == 0x08003456, wl
+    with tempfile.TemporaryDirectory() as tmp:
+        wf = os.path.join(tmp, "watch.txt")
+        open(wf, "w", encoding="utf-8").write(
+            "00:00:00.1000000 20,210 colour 0x03E0 pc 0x08003456 lr 0x08003789\n"
+            "00:00:00.1001000 21,210 colour 0x03E0 pc 0x08003456 lr 0x08003789\n"
+            "00:00:00.2000000 74,224 colour 0xFFFF pc 0x08003500 lr 0x08003789\n"
+        )
+        wrep = who_drew.analyze_watch_file(wf, top=5)
+        assert wrep["total_hits"] == 3 and wrep["unique_callsites"] == 2, wrep
+        assert wrep["callsites"][0]["hits"] == 2 and wrep["callsites"][0]["bbox"] == [20, 210, 21, 210], wrep
+    assert "who-drew" in p_h.stdout, p_h.stdout
+    print("OK  who_drew.py rect/pixel parsers, aggregation & rt950.py who-drew verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 
