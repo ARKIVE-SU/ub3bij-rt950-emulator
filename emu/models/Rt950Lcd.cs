@@ -17,6 +17,7 @@
 //                                    finds the firmware code that draws something
 // Fast paths (called by run.py hooks instead of the firmware's own byte-by-byte loops; same result):
 //   DataBytes(address, length)       send that many data bytes from memory
+//   DataPixels16(address, count)     send count little-endian RGB565 pixels (Hiram/RAD950 loop)
 //   Repeat(colour, count)            send one RGB565 colour count times
 using System;
 using System.IO;
@@ -79,6 +80,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             foreach(var b in bytes) { Latch(b); }
             dataMode = mode;
             FastBytes += length;
+        }
+
+        public void DataPixels16(ulong address, int count)
+        {
+            if(count <= 0) { return; }
+            var bytes = machine.SystemBus.ReadBytes(address, count * 2);
+            var mode = dataMode;
+            dataMode = true;
+            for(int i = 0; i + 1 < bytes.Length; i += 2) { Latch(bytes[i + 1]); Latch(bytes[i]); }
+            dataMode = mode;
+            FastBytes += bytes.Length;
         }
 
         public void Repeat(int colour, long count)

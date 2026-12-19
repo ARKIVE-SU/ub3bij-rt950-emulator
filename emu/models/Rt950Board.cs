@@ -11,6 +11,7 @@
 //   board Set "E3" false         hold PE3 low (PTT pressed) until changed
 //   board Press "E5" 150         hold PE5 low for 150 ms of virtual time, then back to its idle level
 //   board Levels                 list every driven pin and its level
+//   board Power                  read PWR_HOLD(PA11), BT_PWR(PB9), GPS_PWR_N(PA8), SW(PE0)
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -66,6 +67,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public string Levels()
         {
             return string.Join(" ", level.OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + (kv.Value ? "1" : "0")));
+        }
+
+        public string Power()
+        {
+            return string.Format("PWR_HOLD(PA11)={0} BT_PWR(PB9)={1} GPS_PWR_N(PA8)={2} SW(PE0)={3}",
+                ReadPin("A", 11), ReadPin("B", 9), ReadPin("A", 8), ReadPin("E", 0));
+        }
+
+        private int ReadPin(string portLetter, int pin)
+        {
+            IPeripheral p;
+            if(!machine.TryGetByName("sysbus.gpioPort" + portLetter, out p)) { return -1; }
+            var dwp = p as IDoubleWordPeripheral;
+            if(dwp == null) { return -1; }
+            return (int)((dwp.ReadDoubleWord(0x08) >> pin) & 1);
         }
 
         private void Tick()

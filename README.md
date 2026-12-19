@@ -70,9 +70,11 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
 flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
-SPI flash, display, key matrix, side keys and PTT, two BK4829 (register file, RSSI, noise, squelch, transmit state,
-squelch with hysteresis, interrupts, CTCSS detection, frequency scan; a shared "air" with the carriers you place),
-SI4732 (command set, SSB patch download, always ready), watchdog.
+SPI flash (`w25q128` 16 MB or `--flash zbit4m` 4 MB, JEDEC `5E 40 16`), display (with fast paths for Ferrite, Hiram
+and RAD950), key matrix, side keys and PTT, power/enable pin telemetry (`board Power`: `PA11`, `PB9`, `PA8`, `PE0`),
+GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), two BK4829 (`AfterFall` read timing, register file, RSSI, noise,
+squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, frequency scan; shared "air"),
+SI4732 (command set, SSB patch download, configurable `PartNumber`, always ready), watchdog.
 
 ## Quick start
 
@@ -112,7 +114,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
-- **Missing:** the Bluetooth module, GPS, USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
+- **Missing:** the Bluetooth module, USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), real RDS, battery charging, the stock
   bootloader's update mode (the bootloader itself can be loaded with `--boot`).
 - **Stock resources:** the stock firmware's fonts and icons are in the radio's SPI flash. They are Radtel's and are
   not distributed here; read them from your own radio (for example with a read-only flash backup tool).
@@ -154,6 +156,6 @@ Alex Harvey VA7IF and the [Ferrite](https://github.com/FerriteFW/ferrite) projec
 hardware is wired; [JKI757](https://github.com/JKI757/radtel-950-pro) for the pinout and the V0.27 analysis;
 theint3rn, whose [D168UV-EMU](https://github.com/theint3rn/D168UV-EMU) showed that an AT32F403A radio can be emulated
 in Renode; Matt Murphy NQ6N and the RAD950 / Hiram project; SQ5FOX for PocketFox; Kārlis Goba for ft8_lib;
-nicsure for nicFW and the BK4829 register table. Details in [PROVENANCE.md](PROVENANCE.md).
+nicsure for nicFW and the BK4829 register table; Jason Martin (`jaymart1983`) for the `Bk4829.cs` read-timing bug report and hardware confirmations (`2×BK4829`, Zbit 4 MB flash, `PA11`/`PB9`, `SI4732` PN). Details in [PROVENANCE.md](PROVENANCE.md).
 
 <p align="center"><sub>Made at the UB3BIJ station, KO85, Moscow · <a href="https://ub3bij.ru">ub3bij.ru</a> · 73 & 88</sub></p>

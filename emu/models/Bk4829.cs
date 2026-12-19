@@ -2,8 +2,9 @@
 // BK4829 RF transceiver on the RT-950 Pro, two chips on one bit-banged 3-wire bus:
 // SCK PE10, SDA PE11 (bidirectional), CS# PE8 (chip 0, VHF) / PE15 (chip 1, UHF)  [Ferrite board.rs, JKI757 pinout.md].
 // Frame: CS# low, 8 address bits (bit 7 = read), 16 data bits, MSB first, latched on SCK rising.
-// Read: the chip drives data bit 15 right after the 8th rising edge and the next bit after each falling edge
-// (Ferrite drivers/bk4829/src/wire.rs, "BeforeFall" alignment).
+// Read: the chip drives data bit 15 on the first SCK falling edge after the 8th address bit, and bits 14..0 on each
+// following falling edge ("AfterFall" alignment: OEM V0.29 BK4829_ReadRegister_Chip1/2, real hardware, and BK4819
+// datasheet Fig. 7; Ferrite and PocketFox auto-detect it).
 // GPIO inputs: 0 = CS#, 1 = SCK, 2 = SDA (MCU -> chip). Output Sda -> gpioPortE@11.
 // REG_00 reads 0x4829 (chip ID); writing REG_00 with bit 15 set is a soft reset to the power-on values.
 //
@@ -21,8 +22,9 @@
 //     threshold (REG_4D<7:0> / REG_4E<7:0>).
 //   Interrupts: an event sets its REG_02 flag when its REG_3F enable is set; REG_0C<0> = any flag pending; writing
 //     REG_02 clears them. Events: squelch found <3> / lost <2>, CTCSS found <7> / lost <6>.
-//   CTCSS: REG_07 (mode <13> = 0) holds CTC1 = Hz * 20.64888 (26 MHz crystal, REG_3C<7:6>); REG_0C<10> when the
-//     open carrier's tone is within 1% of it. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
+//   CTCSS: REG_07 (mode <15:13> = 0) holds CTC1 = Hz * 20.64888 (26 MHz crystal, REG_3C<7:6>); kept separately so a
+//     later CTC2 (0x21CD, mode 1) write does not clobber it. REG_0C<10> when REG_51<12> = 1 (CTCSS mode) and the open
+//     carrier's tone is within 1% of CTC1. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
 //   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
 using System;
 using Antmicro.Renode.Core;
@@ -72,24 +74,30 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
-            squelchOpen = false; toneFound = false;
+            squelchOpen = false; toneFound = false; ctc1 = 0;
         }
 
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }
 
         public ushort Peek(int reg) { return ReadReg(reg & 0x7F); }
-        public void Poke(int reg, ushort value) { regs[reg & 0x7F] = value; }
+        public void Poke(int reg, ushort value)
+        {
+            var r = reg & 0x7F;
+            regs[r] = value;
+            if(r == 0x07 && (value & 0xE000) == 0) { ctc1 = (ushort)(value & 0x1FFF); }
+        }
         public string Stats() { return string.Format("reads {0}, writes {1}", Reads, Writes); }
 
         // ---- the 3-wire bus, as a small state machine ----
         // Address phase: 8 bits in on SCK rising edges (bit 7 = read). Write: 16 more bits in, stored after the last.
-        // Read: the chip puts register bit 15 on SDA at once, then bit 14..0 one per SCK falling edge.
+        // Read: the chip puts bit 15 on the first SCK falling edge after the address, then bit 14..0 on each next falling edge.
         public void OnGPIO(int number, bool value)
         {
             if(number == 0)
             {
                 if(!value && cs) { phase = Phase.Address; count = 0; word = 0; }   // CS# falling: a new frame
+                else if(value) { phase = Phase.Done; }                             // CS# rising: end frame
                 cs = value;
                 return;
             }
@@ -117,7 +125,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     phase = Phase.ReadOut;
                     readValue = ReadReg(reg);
-                    DriveSda((readValue & 0x8000) != 0);
                     Reads++;
                     if(Trace) { this.Log(LogLevel.Info, "BK read  0x{0:X2} = 0x{1:X4}", reg, readValue); }
                 }
@@ -129,7 +136,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 if(++count < 16) { return; }
                 if(reg == 0) { if((word & 0x8000) != 0) { PowerOn(); } }   // REG_00: ID on read, soft reset bit 15
                 else if(reg == 0x02) { regs[0x02] = 0; }                    // writing REG_02 clears the interrupts
-                else { regs[reg] = (ushort)word; }
+                else
+                {
+                    regs[reg] = (ushort)word;
+                    if(reg == 0x07 && (word & 0xE000) == 0) { ctc1 = (ushort)(word & 0x1FFF); }
+                }
                 Writes++;
                 phase = Phase.Done;
                 if(Trace) { this.Log(LogLevel.Info, "BK write 0x{0:X2} = 0x{1:X4}", reg, word & 0xFFFF); }
@@ -138,9 +149,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private void ClockOut()
         {
-            count++;                                         // falling edge n (1..15) puts out bit 15 - n
-            DriveSda(count <= 15 && ((readValue >> (15 - count)) & 1) != 0);
-            if(count >= 16) { phase = Phase.Done; }
+            DriveSda(((readValue >> (15 - count)) & 1) != 0);
+            if(++count >= 16) { phase = Phase.Done; }
         }
 
         private ushort ReadReg(int r)
@@ -180,6 +190,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- receiver state: squelch with hysteresis, CTCSS, interrupts ----
         private bool squelchOpen, toneFound;
+        private ushort ctc1;
 
         private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
         private int Noise() { var d = Level(); return d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor)); }
@@ -197,9 +208,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(open != squelchOpen) { squelchOpen = open; Raise(open ? 3 : 2); }
 
             var found = false;
-            if(open && (regs[0x07] & 0x2000) == 0)
+            if(open && ctc1 != 0 && (regs[0x51] & 0x1000) != 0)
             {
-                var want = (regs[0x07] & 0x1FFF) / ToneFactor();
+                var want = ctc1 / ToneFactor();
                 var t = Tone();
                 found = want > 0 && t > 0 && Math.Abs(t - want) <= want * 0.01;
             }

@@ -305,3 +305,7 @@ gpioPortB:
 
 gpioPortA:
     6 -> si@2
+    8 -> gps@0
+
+// GPS receiver: NMEA-0183 on USART3 (PB10/PB11, 9600 8N1), powered by PA8 (GPS_PWR_N, active-low). Own model Rt950Gps.cs.
+gps: Miscellaneous.Rt950Gps @ sysbus <0x5FFF0700, +0x10>

@@ -9,7 +9,7 @@
 // 0x15 starts a block, 0x16 continues it, CTS after each. The model counts records and bytes; the patch content
 // is not run. After the first other command the chip counts as patched; GET_REV RESP4/5 then report a patch ID
 // (here: the 16-bit sum of the patch bytes, our choice). A record outside patch mode answers with ERR (bit 6).
-// Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20
+// Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20 / si PartNumber 0x3F
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
@@ -34,6 +34,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Trace { get; set; }
         public int Rssi { get; set; } = 25;
         public int Snr { get; set; } = 10;
+        public byte PartNumber { get; set; } = 32;
         public int Commands { get; private set; }
         public int PatchRecords { get; private set; }
         public int PatchBytes { get; private set; }
@@ -188,10 +189,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 ClearPatch(); patchMode = (Arg(c, 1) & 0x20) != 0;
                 reply = new byte[] { s };
                 break;
-            case 0x10: // GET_REV: part 32 (Si4732), fw 6.0, patch ID, comp 3.0, chip rev C (as Ferrite's mock)
+            case 0x10: // GET_REV: part (default 32 = Si4732; some units report 0x3F), fw 6.0, patch ID, comp 3.0, chip rev C
             {
                 var id = Patched ? patchSum : 0;
-                reply = new byte[] { s, 32, (byte)'6', (byte)'0', (byte)(id >> 8), (byte)id, (byte)'3', (byte)'0', (byte)'C' };
+                reply = new byte[] { s, PartNumber, (byte)'6', (byte)'0', (byte)(id >> 8), (byte)id, (byte)'3', (byte)'0', (byte)'C' };
                 break;
             }
             case 0x11: // POWER_DOWN

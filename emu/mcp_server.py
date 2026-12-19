@@ -113,13 +113,13 @@ def state_line():
 
 
 @mcp.tool()
-def boot(image: str, spi: str = "", name: str = "mcp", exact: bool = False) -> str:
+def boot(image: str, spi: str = "", name: str = "mcp", exact: bool = False, flash: str = "w25q128") -> str:
     """Start the emulator with a firmware image: path to mcu.bin (an application linked at 0x08003000, e.g. made by
-    tools/fwunpack.py from a .btf). spi: optional SPI flash image (default spi.img next to the image). Stops any
-    running session. The firmware has not run yet: call run(seconds) next."""
+    tools/fwunpack.py from a .btf). spi: optional SPI flash image (default spi.img next to the image). flash: w25q128
+    (16 MB, default) or zbit4m (4 MB, JEDEC 5E 40 16). Stops any running session. Call run_for(seconds) next."""
     S.stop()
     port = free_port()
-    argv = [image, "--name", name, "--serve", str(port)] + (["--spi", spi] if spi else []) + (["--exact"] if exact else [])
+    argv = [image, "--name", name, "--serve", str(port), "--flash", flash] + (["--spi", spi] if spi else []) + (["--exact"] if exact else [])
     with contextlib.redirect_stdout(sys.stderr):   # stdout carries the MCP protocol
         S.proc = run.main(argv)
     S.out = os.path.join(HERE, "out", name)
@@ -265,6 +265,24 @@ def battery(mv: int) -> str:
     """Set the battery voltage the firmware measures, in millivolts (e.g. 7400)."""
     S.need().do("adc1 BatteryMv %d" % mv)
     return "battery %d mV" % mv
+
+
+@mcp.tool()
+def gps_fix(lat: float, lon: float, alt: float = 150.0, force_power: bool = False) -> str:
+    """Enable NMEA-0183 GPS output on USART3 ($GPGGA/$GPVTG/$GPZDA) at the given coordinates (degrees, metres).
+    Set force_power=true to send sentences even while GPS_PWR_N (PA8) is held high."""
+    m = S.need()
+    m.do("gps Fix %s %s %s" % (lat, lon, alt))
+    if force_power:
+        m.do("gps ForcePower true")
+    m.do("gps SendNow")
+    return m.do("gps Status").strip()
+
+
+@mcp.tool()
+def power_status() -> str:
+    """Read board power/control GPIO levels: PWR_HOLD (PA11), BT_PWR (PB9), GPS_PWR_N (PA8), SW (PE0)."""
+    return S.need().do("board Power").strip().strip('"')
 
 
 @mcp.tool()

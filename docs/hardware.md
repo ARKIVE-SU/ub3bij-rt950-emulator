@@ -12,9 +12,10 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | **Beken BK4829** ×2 | VHF (chip 0) and UHF (chip 1) transceivers | `Bk4829.cs` |
 | **Skyworks SI4732** | AM / FM broadcast, shortwave (SSB with a patch) | `Si4732.cs` |
 | **ST7789V**-type controller, 240×320 TFT | Display, 8-bit 8080 parallel bus | `Rt950Lcd.cs` |
-| **Winbond W25Q128** (16 MB) | SPI NOR flash: settings, channels, calibration, stock fonts and splash | `W25qFlash.cs` |
+| **Winbond W25Q128** (16 MB) or **Zbit 4 MB** (`--flash zbit4m`, JEDEC `5E 40 16`) | SPI NOR flash: settings, channels, calibration, stock fonts and splash | `W25qFlash.cs` |
 | Key matrix 4×4 + 4 grounded keys | Front panel | `Rt950Keypad.cs` |
-| Bluetooth module, GPS | On UARTs | not modelled yet |
+| GPS (NMEA-0183) | `USART3` (PB10/PB11, 9600 8N1), power `PA8` active-low | `Rt950Gps.cs` |
+| Bluetooth module | On `USART1` (PA9/PA10), power `PB9` active-high | not modelled yet |
 
 ## Memory map (MCU)
 
@@ -38,8 +39,11 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | Side keys | PE5, PA12 | active low |
 | Other key / detect inputs | PE2, PE6, PB4/PB5 (encoder), PC7, PC8, PC15 | idle high in the model |
 | Power switch sense | PE0 | low = on |
-| BK4829 3-wire bus | SCK PE10, SDA PE11 (both ways), CS# PE8 (VHF) / PE15 (UHF) | 8-bit address (bit 7 = read) + 16-bit data, MSB first |
-| SI4732 I²C (bit-banged) | SCL PB6, SDA PB7, RST# PA6 | address 0x11 |
+| Main power hold latch | PA11 | active-high (`PWR_HOLD`, cleared on shutdown); read via `board Power` |
+| Bluetooth power enable | PB9 | active-high (`BT_PWR_EN`); read via `board Power` |
+| GPS power enable | PA8 | active-low (`GPS_PWR_N`); wired to `gps@0`, read via `board Power` |
+| BK4829 3-wire bus | SCK PE10, SDA PE11 (both ways), CS# PE8 (VHF) / PE15 (UHF) | 8-bit address (bit 7 = read) + 16-bit data, MSB first, `AfterFall` read timing |
+| SI4732 I²C (bit-banged) | SCL PB6, SDA PB7, RST# PA6 | address 0x11; `GET_REV` PN configurable (`si PartNumber 0x3F`) |
 | SPI flash | SPI2 (PB13/14/15), CS# PB12 | |
 | Battery | PA1 = ADC1 channel 1 | mV ≈ (raw >> 4) × 48.2 |
 | Receive audio (BK4829 EARO) | PA2 = ADC1 channel 2 | sampled with TMR4 CH4 trigger → DMA1 channel 1 |
@@ -47,6 +51,7 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | PA drive level | PA5 = DAC2 | static value |
 | Backlight | TMR8 PWM, ≈31.7 kHz | |
 | Programming cable / console | UART4 | PocketFox console 115200 8N1 |
+| GPS NMEA input | USART3 (PB10/PB11) | 9600 8N1; `$GPGGA`, `$GPVTG`, `$GPZDA` from `Rt950Gps.cs` |
 
 ## SPI flash layout (stock V0.27)
 
@@ -80,7 +85,7 @@ The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM reg
 | REG_0C | bit 0 interrupt pending, bit 1 squelch open, bit 10 CTCSS found | from the air |
 | REG_78, REG_4D/4E/4F | Squelch open / close thresholds: RSSI, noise, glitch | read; squelch has hysteresis |
 | REG_3F / REG_02 | Interrupt enables / flags (squelch found 3, lost 2, CTCSS found 7, lost 6); writing REG_02 clears | events |
-| REG_07 | CTCSS tone (CTC1 = Hz × 20.64888) | compared with the carrier's tone |
+| REG_07 / REG_51 | CTCSS tone (`CTC1` = Hz × 20.64888, mode `<15:13>` = 0) & mode (`REG_51<12>`) | `CTC1` kept separate from `CTC2` (`0x21CD`) writes; compared with carrier tone when `REG_51<12>` = 1 |
 | REG_68 | CTCSS scan result | the carrier's tone |
 | REG_32 bit 0, REG_0D/0E | Frequency scan on / strongest carrier found (10 Hz) | from the air |
 | REG_00 write bit 15 | Soft reset | power-on values (BK4819 V3 register list) |

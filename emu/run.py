@@ -21,7 +21,7 @@ RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1
 # --boot: the stock bootloader (not included; dump it from your radio). Default place: work/bootloader.bin.
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",
@@ -41,6 +41,7 @@ def fwd(p):
 # so they work for any build. Same results, far fewer MMIO exits (idea credit: theint3rn's D890UV-EMU).
 #   Ferrite <bus::Flash as Spi>::read(buf, len): len x spi2_xfer(0) -> W25qFlash.BulkRead
 FERRITE_FLASH_READ = bytes.fromhex("b0b502af0c46054634b10020")   # push {r4,r5,r7,lr}; add r7; mov r4,r1; mov r5,r0; cbz; movs r0,#0
+HIRAM_LCD_LOOP = bytes.fromhex("022b80f0458052004ff47f4c0124002a00f09380")   # Hiram/RAD950 16-bit LE pixel copy loop
 HOOK_HEAD = ("from Antmicro.Renode.Core import EmulationManager; "
              "m = list(EmulationManager.Instance.CurrentEmulation.Machines)[0]; ")
 
@@ -81,6 +82,16 @@ def fast_paths(image):
                    "b.WriteDoubleWord(0x%08X, (b.ReadDoubleWord(0x%08X) + %s) & 0xFFFFFFFF); self.PC = self.GetRegister(14)\""
                    % (addr, HOOK_HEAD, call, counter, counter, n))
         print("fast path: Ferrite LCD %s at 0x%08X (LCD_BYTES 0x%08X)" % (name, addr, counter))
+    # Hiram / RAD950 pixel strobe loop: r1 = pixel ptr, r2 = count (uint16_t LE); jumps over both branches to addr + 0x13A.
+    j = data.find(HIRAM_LCD_LOOP)
+    if j >= 0:
+        addr = APP_BASE + j
+        done = addr + 0x13A
+        out.append("cpu AddHook 0x%08X \"%sm['sysbus.lcd'].DataPixels16(self.GetRegister(1).RawValue, "
+                   "int(self.GetRegister(2).RawValue)); "
+                   "from Antmicro.Renode.Peripherals.CPU import RegisterValue; "
+                   "self.PC = RegisterValue.Create(0x%08X, 32)\"" % (addr, HOOK_HEAD, done))
+        print("fast path: Hiram/RAD950 LCD pixels at 0x%08X -> 0x%08X" % (addr, done))
     return out
 
 
@@ -93,9 +104,17 @@ def renode_config(out):
     return ["--config", fwd(cfg)]
 
 
-def make_platform(out):
+def make_platform(out, flash_profile="w25q128"):
     src = open(os.path.join(HERE, "rt950.repl"), encoding="utf-8").read()
     src = src.replace('"MODELS/', '"%s/' % fwd(os.path.join(HERE, "models")))
+    if flash_profile == "zbit4m":
+        src = src.replace(
+            "spiFlashMem: Memory.MappedMemory @ sysbus 0x70000000\n    size: 0x1000000",
+            "spiFlashMem: Memory.MappedMemory @ sysbus 0x70000000\n    size: 0x400000",
+            1,
+        )
+        src = src.replace("manufacturerId: 0xEF", "manufacturerId: 0x5E", 1)
+        src = src.replace("capacityCode: 0x18", "capacityCode: 0x16", 1)
     dst = os.path.join(out, "platform.repl")
     open(dst, "w", encoding="utf-8").write(src)
     return dst
@@ -116,6 +135,8 @@ def main(argv=None):
     ap.add_argument("--name")
     ap.add_argument("--extra", action="append", default=[], help="monitor command before start")
     ap.add_argument("--spi", help="SPI flash image (default: spi.img next to the image)")
+    ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128",
+                    help="SPI flash chip profile: w25q128 (16 MB, EF 40 18) or zbit4m (4 MB, 5E 40 16)")
     ap.add_argument("--then", action="append", default=[],
                     help='after the main run: "SECONDS|COMMAND" (COMMAND "shot" = screenshot), e.g. "0|keypad Press \\"MENU\\" 150"')
     ap.add_argument("--serve", type=int, default=0, help="interactive: start Renode with its monitor on this TCP port")
@@ -131,7 +152,7 @@ def main(argv=None):
 
     lines = ["include @%s" % fwd(os.path.join(HERE, "models", m)) for m in MODELS_CS]
     lines += ['mach create "rt950"',
-             "machine LoadPlatformDescription @%s" % fwd(make_platform(out)),
+             "machine LoadPlatformDescription @%s" % fwd(make_platform(out, a.flash)),
              "logFile @%s True" % log,
              "logLevel 1",
              "sysbus LogAllPeripheralsAccess %s" % ("true" if a.trace else "false"),
