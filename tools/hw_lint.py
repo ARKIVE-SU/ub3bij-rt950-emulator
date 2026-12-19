@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, EMU)
 import fwunpack  # noqa: E402
 import run  # noqa: E402
-from webui import Monitor  # noqa: E402
+from webui import Monitor, ppm_to_png  # noqa: E402
 
 
 def _free_port() -> int:
@@ -42,7 +42,7 @@ def _to_int(s: str) -> int:
 
 
 def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
-         ptt: bool = False, ptt_seconds: float = 0.8) -> dict:
+         ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "") -> dict:
     checks = []
 
     def add(level: str, check: str, detail: str) -> None:
@@ -106,6 +106,15 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         ind = mon.do("board Indicators").strip().strip('"')
         add("OK", "indicators", ind)
 
+        if screenshot_out:
+            ppm = os.path.join(out_dir, "lint_lcd.ppm").replace("\\", "/")
+            mon.do("lcd Screenshot @%s" % ppm)
+            ppm_fs = ppm.replace("/", os.sep)
+            if os.path.isfile(ppm_fs):
+                os.makedirs(os.path.dirname(os.path.abspath(screenshot_out)), exist_ok=True)
+                with open(screenshot_out, "wb") as f:
+                    f.write(ppm_to_png(open(ppm_fs, "rb").read()))
+
         if ptt:
             mon.do('board Set "E3" false')
             mon.do('emulation RunFor "%s"' % ptt_seconds)
@@ -161,7 +170,13 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
 
     fails = sum(1 for c in checks if c["level"] == "FAIL")
     warns = sum(1 for c in checks if c["level"] == "WARN")
-    return {"image": os.path.abspath(image), "fails": fails, "warns": warns, "checks": checks}
+    return {
+        "image": os.path.abspath(image),
+        "fails": fails,
+        "warns": warns,
+        "checks": checks,
+        "screenshot": os.path.abspath(screenshot_out) if (screenshot_out and os.path.isfile(screenshot_out)) else "",
+    }
 
 
 def main() -> None:
@@ -173,11 +188,12 @@ def main() -> None:
     ap.add_argument("--name", default="hw-lint")
     ap.add_argument("--ptt", action="store_true", help="hold PTT and verify BK4829 TX/PA registers and clean return to RX")
     ap.add_argument("--ptt-seconds", type=float, default=0.8, help="virtual seconds to hold PTT with --ptt")
+    ap.add_argument("--screenshot", default="", help="optional path to save LCD screenshot PNG after boot")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
     res = lint(a.image, spi=a.spi, flash=a.flash, seconds=a.seconds, name=a.name,
-               ptt=a.ptt, ptt_seconds=a.ptt_seconds)
+               ptt=a.ptt, ptt_seconds=a.ptt_seconds, screenshot_out=a.screenshot)
     if a.json:
         print(json.dumps(res, indent=2))
     else:

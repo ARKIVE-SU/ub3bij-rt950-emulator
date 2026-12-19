@@ -16,6 +16,7 @@ Verifies:
   9. Declarative scenario JSON validation (emu/scenario.py --validate-only).
  10. KISS TNC framing and AX.25 UI codec round-trip (tools/kiss_probe.py).
  11. BTF firmware packer round-trip (tools/fwpack.py <-> tools/fwunpack.py).
+ 12. Pre-flight firmware checker static mode & HTML report (tools/preflight.py).
 """
 import glob
 import os
@@ -148,7 +149,7 @@ def main():
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_bundle.py"), "--out", zpath], check=True, capture_output=True)
         with zipfile.ZipFile(zpath, "r") as zf:
             names = set(zf.namelist())
-        for req in ("emu/run.py", "emu/webui.py", "start-webui.bat", "start-webui.sh", "Dockerfile"):
+        for req in ("emu/run.py", "emu/webui.py", "start-webui.bat", "start-webui.sh", "start-preflight.bat", "start-preflight.sh", "Dockerfile"):
             assert req in names, "bundle missing %s" % req
         bad = [n for n in names if n.lower().endswith((".bin", ".btf", ".ffw", ".img", ".tar.gz"))]
         assert not bad, "bundle contains forbidden binaries: %s" % bad
@@ -194,6 +195,19 @@ def main():
         assert got_key == key and unpacked == expected, "BTF round-trip failed for key %s" % key.hex()
         assert fwunpack.describe(unpacked)["problems"] == [], "BTF header check failed"
     print("OK  fwpack.py <-> fwunpack.py round-trip (3 keys x 4096 bytes)")
+
+    # 12. Pre-flight checker (static mode + HTML report)
+    import preflight  # noqa: E402
+    good_btf = fwpack.image_to_btf(synth_bytes, stamp_tag=True)
+    rep_ok = preflight.check_firmware(good_btf, "good.btf", static_only=True)
+    assert rep_ok["verdict"] == "PASS" and rep_ok["fails"] == 0, "expected PASS, got %r" % (rep_ok,)
+    html_ok = preflight.render_html(rep_ok)
+    assert "PASS" in html_ok and rep_ok["sha256"] in html_ok, "invalid preflight HTML"
+
+    bad_btf = fwpack.image_to_btf(synth_bytes, stamp_tag=False)
+    rep_bad = preflight.check_firmware(bad_btf, "bad.btf", static_only=True)
+    assert rep_bad["verdict"] == "FAIL" and rep_bad["fails"] >= 1, "expected FAIL, got %r" % (rep_bad,)
+    print("OK  preflight.py static PASS/FAIL & standalone HTML report verified")
 
     print("ALL SMOKE CHECKS PASSED")
 

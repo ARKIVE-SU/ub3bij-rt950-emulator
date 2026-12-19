@@ -28,6 +28,8 @@ ROOT_FILES = [
     "PROVENANCE.md",
     "start-webui.bat",
     "start-webui.sh",
+    "start-preflight.bat",
+    "start-preflight.sh",
     "Dockerfile",
     ".dockerignore",
     ".gitignore",
@@ -96,9 +98,10 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
         txt = re.sub(r"`?[A-Z]:\\[^`\s]+`?", "локальный архив", txt)
         open(zh, "w", encoding="utf-8", newline="\n").write(txt)
 
-    sh = os.path.join(stage, "start-webui.sh")
-    if os.path.isfile(sh):
-        open(sh, "wb").write(open(sh, "rb").read().replace(b"\r\n", b"\n"))
+    for sh_name in ("start-webui.sh", "start-preflight.sh"):
+        sh = os.path.join(stage, sh_name)
+        if os.path.isfile(sh):
+            open(sh, "wb").write(open(sh, "rb").read().replace(b"\r\n", b"\n"))
 
     count = 0
     for _, _, fns in os.walk(stage):

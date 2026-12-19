@@ -304,6 +304,7 @@ python tools/check_smoke.py           # fast clean-room self-test (no Renode or 
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
 python tools/hw_lint.py work/ferrite-0.9.14/mcu.bin --spi work/ferrite-0.9.14/spi-cal.img --ptt
+python tools/preflight.py firmware.btf --ptt --html report.html   # or --serve (port 8951)
 python emu/scenario.py tests/scenarios/pocketfox_console.json --image work/pocketfox-rt950pro-0.9.5/mcu.bin
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen

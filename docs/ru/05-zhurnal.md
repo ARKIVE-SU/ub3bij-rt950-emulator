@@ -316,3 +316,15 @@
   полная трасса записей RX/TX (630 записей `BK4829`), проверены все 48 блоков калибровки (`0/48` изменили целевые
   регистры на канале по умолчанию при `XOR 0x01`), зафиксированы значения `REG_37` в RX и перед TX.
 - Проверки: `check_smoke.py` (25 Python-файлов, **91 чистый файл**), регрессия **8/8** попиксельно совпала.
+
+### Этап 17 — предполётная проверка прошивок (`tools/preflight.py`, drag-and-drop Web UI и лаунчеры)
+
+- **`tools/hw_lint.py`:** добавлен флаг `--screenshot` (сохраняет PNG экрана после загрузки).
+- **`tools/preflight.py`:** чистая (0BSD, stdlib) предполётная проверка `.btf`, `.ffw` и `.bin` для радиолюбителей:
+  CLI-режим (`--html`, `--json`, `--ptt`, `--static-only`) и drag-and-drop веб-интерфейс (`--serve`, порт `8951`,
+  `GET /`, `GET /health`, `POST /api/check`), который выдаёт вердикт **PASS / WARN / FAIL**, таблицу проверок,
+  SHA-256 и встроенный скриншот LCD в автономном RU/EN HTML-отчёте.
+- **Лаунчеры `start-preflight.bat` и `start-preflight.sh`:** запуск в один клик (добавлены в `tools/make_bundle.py`).
+- **Проверки:** `hello.btf` CLI (`PREFLIGHT WARN: 0 FAIL, 1 WARN`), сломанный `.btf` без тега `0x7E0`
+  (`PREFLIGHT FAIL`, код возврата `1`), живой HTTP API (`POST /api/check`), `check_smoke.py` (26 Python-файлов,
+  **94 чистых файла**), регрессия **8/8** попиксельно совпала.
