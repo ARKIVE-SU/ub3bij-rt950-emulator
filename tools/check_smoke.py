@@ -317,11 +317,14 @@ def main():
     hd = spi_inspect.format_hexdump(bytes(base_spi), 0x00F200, 32)
     assert "0000F200:" in hd and "0000F210:" in hd, hd
     aprs_errs = _scen.validate_scenario({
-        "name": "aprs schema test",
-        "steps": [{"op": "aprs_stream", "src": "UB3BIJ-7", "info": "!5545.00N/03737.00E>Test"}],
+        "name": "aprs and spi_dump schema test",
+        "steps": [
+            {"op": "aprs_stream", "src": "UB3BIJ-7", "info": "!5545.00N/03737.00E>Test"},
+            {"op": "spi_dump", "out": "after.img"},
+        ],
     })
     assert not aprs_errs, aprs_errs
-    print("OK  spi_inspect.py map/diff/hexdump & aprs_stream schema verified")
+    print("OK  spi_inspect.py map/diff/hexdump & aprs_stream/spi_dump schema verified")
 
     print("ALL SMOKE CHECKS PASSED")
 

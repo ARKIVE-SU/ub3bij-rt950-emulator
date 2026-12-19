@@ -41,6 +41,7 @@ REQUIRED_FIELDS = {
     "si_station": ["freq"],
     "ft8_stream": ["message"],
     "aprs_stream": ["src", "info"],
+    "spi_dump": ["out"],
     "uart_write": ["text"],
     "monitor": ["cmd"],
     "screenshot": ["out"],
@@ -217,6 +218,11 @@ class Runner:
                     self.mon.do('bk0 SignalAudio %d %g %g "%s"' % (hz, dbm, tone, wav_fwd))
                 else:
                     self.mon.do("adc1 Stream @%s%s" % (wav_fwd, " true" if st.get("loop") else ""))
+            elif op == "spi_dump":
+                out_p = st["out"]
+                if not os.path.isabs(out_p):
+                    out_p = os.path.join(self.out_dir, out_p)
+                self.mon.do('spi2.spiFlash Dump "%s"' % out_p.replace("\\", "/"))
             elif op == "signal":
                 hz = round(float(st["mhz"]) * 1e6)
                 self.mon.do("bk0 SignalTone %d %s %s" % (hz, float(st.get("dbm", -73.0)), float(st.get("ctcss_hz", 0.0))))

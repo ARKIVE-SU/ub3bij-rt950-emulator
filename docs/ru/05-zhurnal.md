@@ -427,3 +427,14 @@
 - **`tools/check_smoke.py`:** добавлен тест #17 для `spi_inspect.py` и валидации схемы `aprs_stream`.
 - **Проверки:** живой прогон `aprs_stream` (`scen_aprs.wav`, 23 284 Б, 55 байт AX.25, `SCENARIO PASS`),
   `check_smoke.py` (**30 Python-файлов, 102 чистых файла**), регрессия **8/8** попиксельно совпала.
+
+### Этап 26 — `W25qFlash.Dump` / счётчики записи, шаг `spi_dump` и MCP-инструменты SPI
+
+- **`emu/models/W25qFlash.cs`:** добавлены счётчики `ProgramBytes` и `EraseOps`, метод `Summary()` и
+  поблочная выгрузка живого SPI-флеша `Dump(path)` (чанки по 64 КБ). Поведение по умолчанию не изменилось.
+- **`emu/scenario.py`:** добавлен шаг `spi_dump` (`{"op": "spi_dump", "out": "after.img"}`) для снимков
+  SPI-флеша в любой момент сценария.
+- **`emu/mcp_server.py`:** добавлены инструменты `spi_dump` и `spi_trace_reads` для ИИ-агентов.
+- **Проверки:** сквозной живой тест `spi_dump` → `WriteDoubleWord 0x7000F200 0x11223344` → `spi_dump` →
+  `spi_inspect.py --diff` (ровно **4 байта** в секторе `0x00F000`, смещение `0x00F200`, `Calibration / battery gauge`),
+  `check_smoke.py` (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.

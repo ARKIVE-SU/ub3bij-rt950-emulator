@@ -346,6 +346,6 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `timer3`, `timer8` | `Lazy` · `Frequency` |
 | `flashCtrl` | `Erases` |
 | `dwt` | `Step n` · `Reads` |
-| `spi2.spiFlash` | `Stats` · `TraceReads true/false` · `TraceMin addr` · `TraceMax addr` |
+| `spi2.spiFlash` | `Stats` · `Summary` · `Dump "file.img"` · `TraceReads true/false` · `TraceMin addr` · `TraceMax addr` |
 | `sysbus.usartN` | `WriteChar n` |
 | Renode itself | `cpu PC` · `cpu GetRegister n` · `machine StartGdbServer 3333` · `sysbus ReadDoubleWord addr` · `logLevel` · see [Renode docs](https://renode.readthedocs.io) |

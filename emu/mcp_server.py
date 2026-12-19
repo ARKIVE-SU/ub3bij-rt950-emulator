@@ -267,6 +267,31 @@ def bk_interference(enable: bool = True, chip: str = "bk0") -> str:
 
 
 @mcp.tool()
+def spi_dump(filename: str = "spi_dump.img") -> str:
+    """Dump the live SPI flash contents into the emulator output directory and report write/erase counters."""
+    m = S.need()
+    safe_name = os.path.basename(filename)
+    if not safe_name:
+        raise ValueError("invalid filename")
+    out_path = os.path.join(S.out, safe_name)
+    dumped = m.do('spi2.spiFlash Dump "%s"' % out_path.replace("\\", "/")).strip().strip('"')
+    summary = m.do("spi2.spiFlash Summary").strip().strip('"')
+    return "%s\n%s" % (dumped, summary)
+
+
+@mcp.tool()
+def spi_trace_reads(enable: bool = True, min_addr: int = 0, max_addr: int = -1) -> str:
+    """Enable/disable W25qFlash read-range tracing (0x03/0x0B) into renode.log, optionally bounded to [min_addr, max_addr]."""
+    m = S.need()
+    m.do("spi2.spiFlash TraceReads %s" % ("true" if enable else "false"))
+    m.do("spi2.spiFlash TraceMin %d" % int(min_addr))
+    m.do("spi2.spiFlash TraceMax %d" % int(max_addr))
+    return "spi_trace_reads=%s range=[0x%X, %s]" % (
+        enable, int(min_addr), ("0x%X" % int(max_addr)) if int(max_addr) >= 0 else "end"
+    )
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")

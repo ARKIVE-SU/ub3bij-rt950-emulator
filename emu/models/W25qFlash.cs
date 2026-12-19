@@ -7,6 +7,7 @@
 // Monitor: spi2.spiFlash Stats    -> counts of commands seen
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -51,7 +52,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                     case 0x06: sr1 |= WEL; break;
                     case 0x04: sr1 &= unchecked((byte)~WEL); break;
                     case 0x50: break;                       // volatile SR write enable
-                    case 0xC7: case 0x60: if(Wel()) { Fill(0, size); } break;
+                    case 0xC7: case 0x60: if(Wel()) { EraseOps++; Fill(0, size); } break;
                     case 0xB9: case 0x66: case 0x99: break; // power down, reset enable, reset
                 }
                 return 0xFF;
@@ -81,12 +82,13 @@ namespace Antmicro.Renode.Peripherals.SPI
                     {
                         long a = (addr & ~0xFFL) | ((addr + pageOffset) & 0xFF);
                         pageOffset++;
+                        ProgramBytes++;
                         mem.WriteByte(a % size, (byte)(mem.ReadByte(a % size) & data));
                     }
                     return 0xFF;
-                case 0x20: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { Fill(addr & ~0xFFFL, 0x1000); } } else { addr = (addr << 8) | data; } return 0xFF;
-                case 0x52: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { Fill(addr & ~0x7FFFL, 0x8000); } } else { addr = (addr << 8) | data; } return 0xFF;
-                case 0xD8: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { Fill(addr & ~0xFFFFL, 0x10000); } } else { addr = (addr << 8) | data; } return 0xFF;
+                case 0x20: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { EraseOps++; Fill(addr & ~0xFFFL, 0x1000); } } else { addr = (addr << 8) | data; } return 0xFF;
+                case 0x52: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { EraseOps++; Fill(addr & ~0x7FFFL, 0x8000); } } else { addr = (addr << 8) | data; } return 0xFF;
+                case 0xD8: if(i == 3) { addr = (addr << 8) | data; if(Wel()) { EraseOps++; Fill(addr & ~0xFFFFL, 0x10000); } } else { addr = (addr << 8) | data; } return 0xFF;
                 default:
                     if(i == 1) { this.Log(LogLevel.Warning, "W25Q: unhandled command 0x{0:X2}", cmd); }
                     return 0xFF;
@@ -106,6 +108,31 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         public long BulkReads { get; private set; }
         public long BulkBytes { get; private set; }
+        public long ProgramBytes { get; private set; }
+        public long EraseOps { get; private set; }
+
+        public string Summary()
+        {
+            return string.Format("size={0} programBytes={1} erases={2} bulkReads={3} bulkBytes={4}",
+                size, ProgramBytes, EraseOps, BulkReads, BulkBytes);
+        }
+
+        public string Dump(string path)
+        {
+            var dir = Path.GetDirectoryName(path);
+            if(!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
+            using(var fs = File.Create(path))
+            {
+                const int chunk = 65536;
+                for(long off = 0; off < size; off += chunk)
+                {
+                    int n = (int)Math.Min(chunk, size - off);
+                    var buf = mem.ReadBytes(off, n);
+                    fs.Write(buf, 0, buf.Length);
+                }
+            }
+            return string.Format("dumped {0} bytes -> {1}", size, path);
+        }
 
         // Opt-in read-range logging (0x03/0x0B): one summary line per CS transaction.
         public bool TraceReads { get; set; }
