@@ -13,6 +13,7 @@ Verifies:
   6. Clean-room SPDX license header audit across emu/ and tools/.
   7. Audio tone/DTMF generation (tonegen.py) and analysis (wavinfo.py) round-trip.
   8. Clean-room portable bundle builder (make_bundle.py) contents & exclusion check.
+  9. Declarative scenario JSON validation (emu/scenario.py --validate-only).
 """
 import glob
 import os
@@ -146,6 +147,14 @@ def main():
         bad = [n for n in names if n.lower().endswith((".bin", ".btf", ".ffw", ".img", ".tar.gz"))]
         assert not bad, "bundle contains forbidden binaries: %s" % bad
     print("OK  make_bundle.py (%d clean files, 0 binaries)" % len(names))
+
+    # 9. Scenario JSON validation
+    scen_files = sorted(glob.glob(os.path.join(ROOT, "tests", "scenarios", "*.json")))
+    assert scen_files, "no scenario JSON files found"
+    for sf in scen_files:
+        subprocess.run([sys.executable, os.path.join(ROOT, "emu", "scenario.py"), sf, "--validate-only"],
+                       check=True, capture_output=True)
+    print("OK  scenario.py schema validation (%d scenarios)" % len(scen_files))
 
     print("ALL SMOKE CHECKS PASSED")
 

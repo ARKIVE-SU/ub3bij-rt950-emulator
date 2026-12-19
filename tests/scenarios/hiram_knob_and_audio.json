@@ -1,0 +1,23 @@
+{
+  "name": "Hiram startup audio and EC11 rotary encoder",
+  "steps": [
+    { "op": "run_for", "seconds": 6.0 },
+    { "op": "assert_audio", "file": "play_1.wav", "min_dur_s": 0.5, "freq_hz": 1610, "freq_tol_hz": 100 },
+    {
+      "op": "repeat",
+      "count": 9,
+      "steps": [
+        { "op": "press", "key": "MENU", "ms": 150 },
+        { "op": "run_for", "seconds": 0.7 }
+      ]
+    },
+    { "op": "run_for", "seconds": 0.5 },
+    { "op": "assert_tuned_hz", "chip": "bk0", "equals": 146520000 },
+    { "op": "knob", "steps": 1 },
+    { "op": "run_for", "seconds": 0.5 },
+    { "op": "assert_tuned_hz", "chip": "bk0", "equals": 146525000 },
+    { "op": "knob", "steps": -1 },
+    { "op": "run_for", "seconds": 0.5 },
+    { "op": "assert_tuned_hz", "chip": "bk0", "equals": 146520000 }
+  ]
+}

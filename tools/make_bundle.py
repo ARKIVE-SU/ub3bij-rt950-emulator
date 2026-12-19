@@ -77,6 +77,13 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
     _copy_tree(src_root, stage, "tools")
     _copy_tree(src_root, stage, "docs", filter_docs=True)
     _copy_tree(src_root, stage, "LICENSES")
+    scen_src = os.path.join(src_root, "tests", "scenarios")
+    if os.path.isdir(scen_src):
+        scen_dst = os.path.join(stage, "tests", "scenarios")
+        os.makedirs(scen_dst, exist_ok=True)
+        for fn in os.listdir(scen_src):
+            if fn.endswith(".json"):
+                shutil.copyfile(os.path.join(scen_src, fn), os.path.join(scen_dst, fn))
     svd = os.path.join(src_root, "ref", "at32f403a.svd")
     if os.path.isfile(svd):
         os.makedirs(os.path.join(stage, "ref"), exist_ok=True)

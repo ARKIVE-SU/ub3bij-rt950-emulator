@@ -11,6 +11,7 @@
 // (here: the 16-bit sum of the patch bytes, our choice). A record outside patch mode answers with ERR (bit 6).
 // Monitor: si Status / si Trace true / si Rssi 40 / si Snr 20 / si PartNumber 0x3F
 //   si Rds "UB3BIJ" / si RdsText "RT-950 Pro Emulator" / si RdsClear
+//   si Station 10150 55 28 "MAYAK" "Radio Mayak" / si Stations / si StationsClear
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
@@ -80,8 +81,72 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             RdsPs = "";
             RdsRt = "";
+            stationDrivenRds = false;
             rdsQueue.Clear();
             rdsLast = null;
+        }
+
+        public void Station(int freqVal, int rssi = 50, int snr = 25, string ps = "", string rt = "")
+        {
+            stations[freqVal] = new StationInfo { Freq = freqVal, Rssi = rssi, Snr = snr, Ps = ps ?? "", Rt = rt ?? "" };
+            if(freq == freqVal) { ApplyStationRds(); }
+        }
+
+        public void StationsClear()
+        {
+            stations.Clear();
+            if(stationDrivenRds) { RdsClear(); }
+        }
+
+        public string Stations()
+        {
+            if(stations.Count == 0) { return "none"; }
+            var parts = new List<string>();
+            foreach(var kv in stations)
+            {
+                var st = kv.Value;
+                parts.Add(string.Format("{0} rssi={1} snr={2}{3}", st.Freq, st.Rssi, st.Snr,
+                    !string.IsNullOrEmpty(st.Ps) ? " ps=\"" + st.Ps + "\"" : ""));
+            }
+            return string.Join("; ", parts);
+        }
+
+        private int Prop(int key, int fallback)
+        {
+            ushort v;
+            return props.TryGetValue(key, out v) ? v : fallback;
+        }
+
+        private void CurrentSignal(out int curRssi, out int curSnr, out bool valid)
+        {
+            if(stations.Count == 0) { curRssi = Rssi; curSnr = Snr; valid = true; return; }
+            StationInfo st;
+            if(stations.TryGetValue(freq, out st)) { curRssi = st.Rssi; curSnr = st.Snr; valid = true; }
+            else { curRssi = 5; curSnr = 0; valid = false; }
+        }
+
+        private void ApplyStationRds()
+        {
+            if(stations.Count == 0) { return; }
+            StationInfo st;
+            if(stations.TryGetValue(freq, out st) && (!string.IsNullOrEmpty(st.Ps) || !string.IsNullOrEmpty(st.Rt)))
+            {
+                RdsPs = string.IsNullOrEmpty(st.Ps) ? "" : (st.Ps.Length > 8 ? st.Ps.Substring(0, 8) : st.Ps.PadRight(8));
+                if(string.IsNullOrEmpty(st.Rt)) { RdsRt = ""; }
+                else
+                {
+                    var rt = st.Rt.Length > 64 ? st.Rt.Substring(0, 64) : st.Rt;
+                    var rem = rt.Length % 4;
+                    if(rem != 0) { rt = rt.PadRight(rt.Length + (4 - rem)); }
+                    RdsRt = rt;
+                }
+                stationDrivenRds = true;
+                RebuildRds();
+            }
+            else if(stationDrivenRds)
+            {
+                RdsClear();
+            }
         }
 
         private void RebuildRds()
@@ -273,23 +338,60 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 break;
             case 0x20: // FM_TUNE_FREQ 0, hi, lo (10 kHz)
             case 0x40: // AM_TUNE_FREQ / SSB_TUNE_FREQ: flags, hi, lo (kHz)
-                freq = (Arg(c, 2) << 8) | Arg(c, 3); stc = true;
+                freq = (Arg(c, 2) << 8) | Arg(c, 3); stc = true; bltf = false;
+                ApplyStationRds();
                 reply = new byte[] { s };
                 break;
             case 0x21: // FM_SEEK_START
             case 0x41: // AM_SEEK_START
+            {
+                bool seekUp = (Arg(c, 1) & 0x08) != 0;
+                bool wrap = (Arg(c, 1) & 0x04) != 0;
+                int bot = c[0] == 0x21 ? Prop(0x1401, 8750) : Prop(0x3401, 520);
+                int top = c[0] == 0x21 ? Prop(0x1402, 10800) : Prop(0x3402, 30000);
+                bltf = false;
+                if(stations.Count > 0)
+                {
+                    var band = new List<int>();
+                    foreach(var k in stations.Keys) { if(k >= bot && k <= top) { band.Add(k); } }
+                    int next = -1;
+                    if(seekUp)
+                    {
+                        foreach(var k in band) { if(k > freq) { next = k; break; } }
+                        if(next < 0 && wrap && band.Count > 0) { next = band[0]; bltf = true; }
+                        else if(next < 0) { next = top; bltf = true; }
+                    }
+                    else
+                    {
+                        for(int i = band.Count - 1; i >= 0; i--) { if(band[i] < freq) { next = band[i]; break; } }
+                        if(next < 0 && wrap && band.Count > 0) { next = band[band.Count - 1]; bltf = true; }
+                        else if(next < 0) { next = bot; bltf = true; }
+                    }
+                    freq = next;
+                    ApplyStationRds();
+                }
                 stc = true;
                 reply = new byte[] { s };
                 break;
+            }
             case 0x22: // FM_TUNE_STATUS
             case 0x42: // AM_TUNE_STATUS
+            {
                 if((Arg(c, 1) & 0x01) != 0) { stc = false; }       // INTACK
-                reply = new byte[] { s, 0x01, (byte)(freq >> 8), (byte)freq, (byte)Rssi, (byte)Snr, 0, 0 };
+                int cr, cs; bool valid;
+                CurrentSignal(out cr, out cs, out valid);
+                var r1 = (byte)((valid ? 0x01 : 0x00) | (bltf ? 0x80 : 0x00));
+                reply = new byte[] { s, r1, (byte)(freq >> 8), (byte)freq, (byte)cr, (byte)cs, 0, 0 };
                 break;
+            }
             case 0x23: // FM_RSQ_STATUS
             case 0x43: // AM_RSQ_STATUS
-                reply = new byte[] { s, 0, 0x01, 0, (byte)Rssi, (byte)Snr, 0, 0 };
+            {
+                int cr, cs; bool valid;
+                CurrentSignal(out cr, out cs, out valid);
+                reply = new byte[] { s, 0, (byte)(valid ? 0x01 : 0x00), 0, (byte)cr, (byte)cs, 0, 0 };
                 break;
+            }
             case 0x24: // FM_RDS_STATUS (AN332): empty FIFO unless RDS PS/RT is configured
             {
                 var arg1 = Arg(c, 1);
@@ -368,8 +470,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly int sdaPin, address;
         private readonly List<byte> rx = new List<byte>();
         private readonly Dictionary<int, ushort> props = new Dictionary<int, ushort>();
+        private struct StationInfo { public int Freq; public int Rssi; public int Snr; public string Ps; public string Rt; }
+        private readonly SortedDictionary<int, StationInfo> stations = new SortedDictionary<int, StationInfo>();
         private readonly Queue<ushort[]> rdsQueue = new Queue<ushort[]>();
         private ushort[] rdsLast;
+        private bool stationDrivenRds, bltf;
         private IGPIOReceiver port;
         private Phase phase;
         private bool sda, scl, slaveLow, addrPhase, reading, masterAck, powered, stc, patchMode, inReset = true;

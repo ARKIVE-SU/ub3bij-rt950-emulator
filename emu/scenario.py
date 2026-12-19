@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Declarative JSON scenario runner for automated RT-950 Pro firmware testing.
+
+    python emu/scenario.py tests/scenarios/pocketfox_console.json --image work/pocketfox-rt950pro-0.9.5/mcu.bin
+    python emu/scenario.py tests/scenarios/hiram_knob_and_audio.json --validate-only
+"""
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+TOOLS = os.path.join(ROOT, "tools")
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+
+import run  # noqa: E402
+from webui import MATRIX, PINS, Monitor, ppm_to_png  # noqa: E402
+import wavinfo  # noqa: E402
+
+REQUIRED_FIELDS = {
+    "run_for": ["seconds"],
+    "press": ["key"],
+    "hold": ["key", "down"],
+    "knob": ["steps"],
+    "signal": ["mhz"],
+    "signal_dcs": ["mhz", "dcs"],
+    "clear_air": [],
+    "mic_level": ["amplitude"],
+    "gps_fix": ["lat", "lon"],
+    "uart_write": ["text"],
+    "monitor": ["cmd"],
+    "screenshot": ["out"],
+    "repeat": ["count", "steps"],
+    "assert_radio": [],
+    "assert_tuned_hz": [],
+    "assert_reg": ["reg", "equals"],
+    "assert_power": ["contains"],
+    "assert_uart_contains": ["text"],
+    "assert_audio": ["file"],
+}
+
+
+def validate_steps(steps, prefix="") -> list:
+    errs = []
+    if not isinstance(steps, list) or not steps:
+        return [prefix + "steps must be a non-empty list"]
+    for i, st in enumerate(steps):
+        loc = "%s[%d]" % (prefix, i)
+        if not isinstance(st, dict):
+            errs.append("%s: step must be an object" % loc)
+            continue
+        op = st.get("op")
+        if op not in REQUIRED_FIELDS:
+            errs.append("%s: unknown op %r" % (loc, op))
+            continue
+        for req in REQUIRED_FIELDS[op]:
+            if req not in st:
+                errs.append("%s (%s): missing required field %r" % (loc, op, req))
+        if op == "repeat":
+            errs.extend(validate_steps(st.get("steps"), loc + ".steps"))
+    return errs
+
+
+def validate_scenario(doc: dict) -> list:
+    errs = []
+    if not isinstance(doc, dict):
+        return ["scenario root must be a JSON object"]
+    if not isinstance(doc.get("name"), str) or not doc["name"].strip():
+        errs.append("missing non-empty 'name' string")
+    errs.extend(validate_steps(doc.get("steps"), "steps"))
+    return errs
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _parse_int(s: str) -> int:
+    s = s.strip().strip('"')
+    return int(s, 16) if s.lower().startswith("0x") else int(s)
+
+
+class Runner:
+    def __init__(self, mon: Monitor, out_dir: str):
+        self.mon = mon
+        self.out_dir = out_dir
+        self.uart_buf = {}
+        self.uart_sock = {}
+        self.uart_lock = threading.Lock()
+        self.assertions = 0
+        self.failures = []
+
+    def attach_uart(self, port: int) -> None:
+        if port in self.uart_sock:
+            return
+        tp = _free_port()
+        self.mon.do('emulation CreateServerSocketTerminal %d "scen_uart%d" false' % (tp, port))
+        self.mon.do("connector Connect sysbus.usart%d scen_uart%d" % (port, port))
+        sock = socket.create_connection(("127.0.0.1", tp), timeout=10)
+        sock.settimeout(None)
+        self.uart_sock[port] = sock
+        self.uart_buf[port] = bytearray()
+        threading.Thread(target=self._reader, args=(port, sock), daemon=True).start()
+
+    def _reader(self, port: int, sock: socket.socket) -> None:
+        while True:
+            try:
+                d = sock.recv(4096)
+            except OSError:
+                return
+            if not d:
+                return
+            with self.uart_lock:
+                self.uart_buf[port].extend(d)
+
+    def uart_text(self, port: int) -> str:
+        time.sleep(0.1)
+        with self.uart_lock:
+            return bytes(self.uart_buf.get(port, b"")).decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        for s in self.uart_sock.values():
+            try:
+                s.close()
+            except OSError:
+                pass
+        self.uart_sock.clear()
+
+    def _check(self, ok: bool, msg: str) -> None:
+        self.assertions += 1
+        if ok:
+            print("[PASS] %s" % msg)
+        else:
+            print("[FAIL] %s" % msg)
+            self.failures.append(msg)
+
+    def run_steps(self, steps: list) -> None:
+        for st in steps:
+            op = st["op"]
+            if op == "repeat":
+                for _ in range(int(st["count"])):
+                    self.run_steps(st["steps"])
+            elif op == "run_for":
+                self.mon.do('emulation RunFor "%s"' % st["seconds"])
+            elif op == "press":
+                key = st["key"].upper()
+                if key not in MATRIX:
+                    raise ValueError("unknown matrix key %r" % key)
+                self.mon.do('keypad Press "%s" %d' % (key, int(st.get("ms", 150))))
+            elif op == "hold":
+                key = st["key"].upper()
+                down = bool(st["down"])
+                if key in PINS:
+                    self.mon.do('board Set "%s" %s' % (PINS[key], "false" if down else "true"))
+                elif key in MATRIX:
+                    self.mon.do('keypad Hold "%s" %s' % (key, "true" if down else "false"))
+                else:
+                    raise ValueError("unknown key %r" % key)
+            elif op == "knob":
+                self.mon.do("board Knob %d" % int(st["steps"]))
+            elif op == "signal":
+                hz = round(float(st["mhz"]) * 1e6)
+                self.mon.do("bk0 SignalTone %d %s %s" % (hz, float(st.get("dbm", -73.0)), float(st.get("ctcss_hz", 0.0))))
+            elif op == "signal_dcs":
+                hz = round(float(st["mhz"]) * 1e6)
+                self.mon.do('bk0 SignalDcs %d %s "%s"' % (hz, float(st.get("dbm", -73.0)), st["dcs"]))
+            elif op == "clear_air":
+                self.mon.do("bk0 Clear")
+            elif op == "mic_level":
+                chip = st.get("chip", "bk0")
+                self.mon.do("%s MicLevel %d" % (chip, int(st["amplitude"])))
+            elif op == "gps_fix":
+                self.mon.do("gps Fix %s %s %s" % (float(st["lat"]), float(st["lon"]), float(st.get("alt", 150.0))))
+                if st.get("force_power", True):
+                    self.mon.do("gps ForcePower true")
+                self.mon.do("gps SendNow")
+            elif op == "uart_write":
+                port = int(st.get("port", 4))
+                self.attach_uart(port)
+                text = st["text"] + ("\r" if st.get("newline", True) else "")
+                for ch in text:
+                    self.mon.do("sysbus.usart%d WriteChar %d" % (port, ord(ch)))
+            elif op == "monitor":
+                self.mon.do(st["cmd"])
+            elif op == "screenshot":
+                out_png = st["out"]
+                if not os.path.isabs(out_png):
+                    out_png = os.path.join(self.out_dir, out_png)
+                ppm = os.path.join(self.out_dir, "scen_tmp.ppm").replace("\\", "/")
+                self.mon.do("lcd Screenshot @%s" % ppm)
+                os.makedirs(os.path.dirname(out_png), exist_ok=True)
+                with open(out_png, "wb") as f:
+                    f.write(ppm_to_png(open(ppm, "rb").read()))
+            elif op == "assert_radio":
+                val = self.mon.do("bk0 Radio").strip().strip('"')
+                if "equals" in st:
+                    self._check(val == st["equals"], "radio == %r (got %r)" % (st["equals"], val))
+                elif "startswith" in st:
+                    self._check(val.startswith(st["startswith"]), "radio startswith %r (got %r)" % (st["startswith"], val))
+                else:
+                    self._check(bool(val), "radio non-empty (got %r)" % val)
+            elif op == "assert_tuned_hz":
+                chip = st.get("chip", "bk0")
+                hz = _parse_int(self.mon.do("%s TunedHz" % chip))
+                if "equals" in st:
+                    exp = int(st["equals"])
+                    self._check(hz == exp, "%s TunedHz == %d (got %d)" % (chip, exp, hz))
+                if "min" in st:
+                    lo = int(st["min"])
+                    self._check(hz >= lo, "%s TunedHz >= %d (got %d)" % (chip, lo, hz))
+                if "max" in st:
+                    hi = int(st["max"])
+                    self._check(hz <= hi, "%s TunedHz <= %d (got %d)" % (chip, hi, hz))
+            elif op == "assert_reg":
+                chip = st.get("chip", "bk0")
+                reg = int(str(st["reg"]), 0)
+                val = _parse_int(self.mon.do("%s Peek 0x%X" % (chip, reg)))
+                mask = int(str(st["mask"]), 0) if "mask" in st else 0xFFFF
+                exp = int(str(st["equals"]), 0)
+                self._check((val & mask) == exp, "%s REG_%02X & 0x%04X == 0x%04X (got 0x%04X)" % (chip, reg, mask, exp, val))
+            elif op == "assert_power":
+                pw = self.mon.do("board Power").strip().strip('"')
+                want = st["contains"]
+                self._check(want in pw, "power contains %r (got %r)" % (want, pw))
+            elif op == "assert_uart_contains":
+                port = int(st.get("port", 4))
+                self.attach_uart(port)
+                txt = self.uart_text(port)
+                want = st["text"]
+                self._check(want in txt, "usart%d contains %r (%d chars)" % (port, want, len(txt)))
+            elif op == "assert_audio":
+                fp = os.path.join(self.out_dir, st["file"])
+                if not os.path.isfile(fp):
+                    self._check(False, "audio file missing: %s" % st["file"])
+                    continue
+                info = wavinfo.analyze_wav(fp)
+                ok = True
+                notes = ["dur=%.3fs" % info["duration_s"], "dom=%.1fHz" % info["dominant_hz"]]
+                if "min_dur_s" in st and info["duration_s"] < float(st["min_dur_s"]):
+                    ok = False
+                    notes.append("min_dur_s=%.3f" % float(st["min_dur_s"]))
+                if "max_dur_s" in st and info["duration_s"] > float(st["max_dur_s"]):
+                    ok = False
+                    notes.append("max_dur_s=%.3f" % float(st["max_dur_s"]))
+                if "freq_hz" in st:
+                    tol = float(st.get("freq_tol_hz", 50.0))
+                    if abs(info["dominant_hz"] - float(st["freq_hz"])) > tol:
+                        ok = False
+                        notes.append("expected %.1f+/-%.1fHz" % (float(st["freq_hz"]), tol))
+                if "dtmf" in st and info["dtmf"] != st["dtmf"]:
+                    ok = False
+                    notes.append("dtmf=%r expected %r" % (info["dtmf"], st["dtmf"]))
+                self._check(ok, "audio %s (%s)" % (st["file"], ", ".join(notes)))
+
+
+def _needs_uart_ports(steps: list) -> set:
+    ports = set()
+    for st in steps:
+        op = st.get("op")
+        if op in ("uart_write", "assert_uart_contains"):
+            ports.add(int(st.get("port", 4)))
+        elif op == "repeat":
+            ports.update(_needs_uart_ports(st.get("steps", [])))
+    return ports
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("scenario", help="path to scenario JSON file")
+    ap.add_argument("--image", default="", help="firmware mcu.bin path")
+    ap.add_argument("--spi", default="", help="optional SPI flash image")
+    ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128")
+    ap.add_argument("--name", default="", help="output folder name under emu/out/")
+    ap.add_argument("--validate-only", action="store_true", help="validate JSON schema and exit")
+    a = ap.parse_args()
+
+    doc = json.load(open(a.scenario, "r", encoding="utf-8"))
+    errs = validate_scenario(doc)
+    if errs:
+        for e in errs:
+            print("SCHEMA ERROR:", e)
+        sys.exit(1)
+    if a.validate_only:
+        print("SCHEMA OK: %s (%d top-level steps)" % (doc["name"], len(doc["steps"])))
+        return
+
+    if not a.image:
+        sys.exit("--image is required unless --validate-only is given")
+
+    name = a.name or ("scen-" + os.path.splitext(os.path.basename(a.scenario))[0])
+    out_dir = os.path.join(HERE, "out", name)
+    mport = _free_port()
+    argv = [a.image, "--name", name, "--serve", str(mport), "--flash", a.flash]
+    if a.spi:
+        argv += ["--spi", a.spi]
+    proc = run.main(argv)
+    runner = None
+    try:
+        mon = Monitor(mport)
+        runner = Runner(mon, out_dir)
+        # Attach any UARTs used by the scenario BEFORE virtual time advances so boot output is captured.
+        for p in sorted(_needs_uart_ports(doc["steps"])):
+            runner.attach_uart(p)
+        runner.run_steps(doc["steps"])
+        try:
+            mon.do("quit")
+        except Exception:
+            pass
+    finally:
+        if runner:
+            runner.close()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    if runner and runner.failures:
+        print("SCENARIO FAIL: %s (%d/%d failed)" % (doc["name"], len(runner.failures), runner.assertions))
+        sys.exit(1)
+    print("SCENARIO PASS: %s (%d assertions)" % (doc["name"], runner.assertions if runner else 0))
+
+
+if __name__ == "__main__":
+    main()

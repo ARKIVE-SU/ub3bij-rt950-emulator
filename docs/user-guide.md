@@ -267,9 +267,14 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
+python emu/scenario.py tests/scenarios/pocketfox_console.json --image work/pocketfox-rt950pro-0.9.5/mcu.bin
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
 ```
+
+`emu/scenario.py` runs declarative JSON test scenarios (`run_for`, `press`, `knob`, `signal`, `signal_dcs`, `mic_level`,
+`gps_fix`, `uart_write`, `repeat`, plus assertions `assert_radio`, `assert_tuned_hz`, `assert_reg`, `assert_power`,
+`assert_uart_contains`, `assert_audio`). Example scenarios live in `tests/scenarios/`.
 
 Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu/regress.py`; cases whose
 `work/<dir>/mcu.bin` is missing are skipped.
@@ -290,7 +295,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
 | `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
-| `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Trace true` · `Rssi n` · `Snr n` |
+| `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |

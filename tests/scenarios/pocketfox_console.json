@@ -1,0 +1,11 @@
+{
+  "name": "PocketFox UART4 console and power pins",
+  "steps": [
+    { "op": "run_for", "seconds": 2.5 },
+    { "op": "assert_power", "contains": "PWR_HOLD(PA11)=1" },
+    { "op": "uart_write", "port": 4, "text": "help" },
+    { "op": "run_for", "seconds": 0.5 },
+    { "op": "assert_uart_contains", "port": 4, "text": "PocketFox" },
+    { "op": "assert_uart_contains", "port": 4, "text": "help" }
+  ]
+}

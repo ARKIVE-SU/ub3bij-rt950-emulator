@@ -37,7 +37,8 @@ likes, with nothing at risk.
 | Same input → same output? | Runs are deterministic for a given image and script | compare files |
 
 Runs are **repeatable**: the same image and the same `--then` script give the same screens, which makes A/B checks
-and bisecting reliable.
+and bisecting reliable. For automated CI/agent checks with assertions (radio, tuned Hz, registers, power pins, live
+UART output, WAV audio analysis), use `emu/scenario.py` with JSON files in `tests/scenarios/`.
 
 ## What it cannot tell you (read this)
 
@@ -117,6 +118,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `power_status()` | Read `PWR_HOLD (PA11)`, `BT_PWR (PB9)`, `GPS_PWR_N (PA8)`, `SW (PE0)` |
 | `bt_status()`, `bt_inject(text?, hex_bytes?, force_power?)` | Inspect/inject bytes into the Bluetooth UART (`USART1`, `PB9`) |
 | `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
+| `si_station(freq, rssi?, snr?, ps?, rt?)`, `si_stations_clear()` | Register virtual SI4732 broadcast stations (FM: 10 kHz, AM/SW: kHz) for seek & auto-RDS |
 | `send_dtmf(digits, chip?)` | Inject DTMF digits (`0-9`, `A-D`, `*`, `#`) into BK4829 `REG_0B<11:8>` and raise `REG_02<11>` |
 | `send_fsk(hex_bytes, chip?)`, `fsk_tx_read(chip?)` | Queue words into BK4829 FSK RX FIFO (`REG_5F`, sync/CRC/IRQs) and read TX words written to `REG_5F` |
 | `signal_dcs(mhz, dcs, dbm?)` | Put a carrier with a CDCSS/DCS code (e.g. `"023N"`, `"023I"`, or `"0x763813"`) on the air |

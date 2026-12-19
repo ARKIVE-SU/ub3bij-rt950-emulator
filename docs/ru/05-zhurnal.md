@@ -216,3 +216,15 @@
 - **`tools/make_bundle.py`:** чистый сборщик переносимого ZIP-архива со строгой проверкой `audit_clean.py --strict`
   и опциональным `--renode-dir`.
 - Все 19 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.
+
+### Этап 10 — станции/поиск SI4732 и декларативный прогон сценариев (`scenario.py`)
+
+- **`Si4732.cs`:** добавлены виртуальные вещательные станции (`si Station freq rssi snr "PS" "RT"`, `si Stations`,
+  `si StationsClear`), реальный поиск FM/AM (`0x21`/`0x41` с границами диапазонов и `wrap`/`BLTF`), зависимые от
+  частоты `RSSI`/`SNR`/valid и автообновление RDS при настройке на станцию. При пустом списке поведение прежнее.
+- **`emu/scenario.py` + `tests/scenarios/*.json`:** декларативный прогон сценариев с проверками радио, частоты,
+  регистров, питания, живого UART и WAV-записей. Проверено вживую на PocketFox (`pocketfox_console.json`, **3/3**)
+  и Hiram (`hiram_knob_and_audio.json`, **4/4**, включая `play_1.wav` 1.689 с / 1610 Гц и энкодер).
+- **`emu/mcp_server.py`:** добавлены `si_station` и `si_stations_clear`.
+- **`tools/make_bundle.py`:** включает `tests/scenarios/*.json` (80 чистых файлов).
+- Все 20 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.

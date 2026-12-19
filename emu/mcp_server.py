@@ -234,6 +234,23 @@ def rds_set(ps: str = "", rt: str = "", pi: int = 0x5254) -> str:
 
 
 @mcp.tool()
+def si_station(freq: int, rssi: int = 50, snr: int = 25, ps: str = "", rt: str = "") -> str:
+    """Register a virtual SI4732 broadcast station (FM: 10 kHz units e.g. 10150; AM/SW: kHz e.g. 7100) for seek & RDS."""
+    m = S.need()
+    m.do('si Station %d %d %d "%s" "%s"' % (
+        int(freq), int(rssi), int(snr), ps.replace('"', ""), rt.replace('"', "")
+    ))
+    return m.do("si Stations").strip().strip('"')
+
+
+@mcp.tool()
+def si_stations_clear() -> str:
+    """Clear all virtual SI4732 broadcast stations (reverts to constant Rssi/Snr)."""
+    S.need().do("si StationsClear")
+    return "stations cleared"
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")
