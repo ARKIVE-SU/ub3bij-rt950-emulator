@@ -64,6 +64,19 @@ python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
 selects session key 0, reads the requested 128-byte block, and closes the session cleanly.
 
+## Flashing through the stock bootloader
+
+With `--boot --serve 1350 --uart4-port 9950`, `tools/flash_btf.py` holds the two side keys (`PA12` + `PE5`) during boot
+to enter `UPDATE` mode, probes the bootloader (`0x0A`, `0x02`), and optionally writes a `.btf` file in 1 KB blocks
+(`0x04`, `0x03`, `0x45`):
+
+```bash
+python tools/flash_btf.py --port 9950 --monitor 1350 --btf firmware.btf --quit
+```
+
+On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start-webui.bat` to unpack and open the Web UI in
+one step.
+
 ## Two radios in one virtual ether
 
 ```bash

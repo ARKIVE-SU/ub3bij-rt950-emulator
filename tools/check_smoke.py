@@ -76,6 +76,15 @@ def main():
         assert dec == sample, "CPS XOR round-trip failed for key %r" % (key,)
     print("OK  cps_probe.xor_block round-trip (4 keys x 256 bytes)")
 
+    # 4. Bootloader CRC-16/XMODEM & frame round-trip
+    import flash_btf  # noqa: E402
+    assert flash_btf.crc16_ccitt(b"123456789") == 0x31C3, "CRC16 mismatch"
+    fr = flash_btf.build_frame(0x42, 0, b"")
+    assert fr == bytes.fromhex("AA420000000055EB55"), "probe frame mismatch: %s" % fr.hex()
+    cmd, st = flash_btf.parse_reply(bytes.fromhex("AA4200060000E74B55"))
+    assert (cmd, st) == (0x42, 0x06), "reply parse mismatch: %s" % ((cmd, st),)
+    print("OK  flash_btf CRC16 and framing vectors verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

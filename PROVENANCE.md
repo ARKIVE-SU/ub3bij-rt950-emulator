@@ -36,6 +36,7 @@ publication and are not in this repository's history.
 | `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records; `FM_RDS_STATUS` 0A/2A groups) | Response values as in Ferrite's SI4732 test mock (facts); configurable `PartNumber` (`0x3F` seen on hardware by Jason Martin / `jaymart1983`) |
 | `emu/link_radios.py` | — | Two-session lockstep virtual ether (carrier, CTCSS, WAV forwarding) |
 | `tools/check_smoke.py`, `tools/ci_check.yml` | — | Clean-room smoke test suite and GitHub Actions CI template |
+| `tools/flash_btf.py`, `start-webui.bat` | — | Bootloader UART4 framing (`0x0A`, `0x02`, `0x04`, `0x03`, `0x45`, CRC-16/XMODEM): community notes (facts) |
 | `tools/make_dummy_ssbpatch.py` | — | Bundle layout PFXSSB01: PocketFox `src/drivers/ssbpatch.c` (facts); contains no Silicon Labs code |
 | `emu/models/W25qFlash.cs` | Winbond W25Q128JV datasheet | Zbit 4 MB profile (`--flash zbit4m`, JEDEC `5E 40 16`): Jason Martin (`jaymart1983`) |
 | `tools/fwunpack.py` | — | BTF container format: Ferrite `tools/btf.py`, nicsure's 950Crypt / Hex2BTF950 (facts) |

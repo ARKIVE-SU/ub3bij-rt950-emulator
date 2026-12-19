@@ -97,7 +97,8 @@ def fast_paths(image):
 
 def renode_config(out):
     """Each Renode its own config and command history (history-path): parallel runs and the web panel's Renode
-    fought over the shared %APPDATA%/renode/history file and one of them died."""
+    fought over the shared %APPDATA%/renode/history file and one of them died.
+    compiler-cache-enabled stays False: Renode 1.17.1 on Windows fails to reload its cached dynamic assembly GUID."""
     cfg = os.path.join(out, "renode.config")
     open(cfg, "w").write("[general]\nterminal = Termsharp\ncompiler-cache-enabled = False\nhistory-path = %s\n"
                          "[monitor]\nnumber-format = Hexadecimal\n" % os.path.join(out, "history"))
