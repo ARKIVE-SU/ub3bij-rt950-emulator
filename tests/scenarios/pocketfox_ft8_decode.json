@@ -1,0 +1,12 @@
+{
+  "name": "PocketFox end-to-end FT8 decode (CQ UB3BIJ KO85)",
+  "steps": [
+    { "op": "run_for", "seconds": 3.0 },
+    { "op": "uart_write", "port": 4, "text": "time 1765800000000\r" },
+    { "op": "run_for", "seconds": 15.0 },
+    { "op": "ft8_stream", "message": "CQ UB3BIJ KO85", "hz": 1000, "slots": 2 },
+    { "op": "run_for", "seconds": 33.0 },
+    { "op": "assert_uart_contains", "port": 4, "text": "CQ UB3BIJ KO85" },
+    { "op": "screenshot", "out": "ft8_decode.png" }
+  ]
+}

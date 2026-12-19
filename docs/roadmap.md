@@ -40,7 +40,10 @@ This is a work in progress, published early so others can use it and help. Order
 - **BK4829 trace exporter & diff tool** (`tools/trace_diff.py`): compares real-hardware CSV/JSON captures against `renode.log` (or two firmware runs) with volatile register filtering.
 - **Turnkey CI kit for firmware authors** (`tools/setup_renode.py`, `tools/ci_firmware_template.yml`, `docs/ci-for-firmware-authors.md`): one-command portable Renode 1.17.1 setup and ready-to-copy GitHub Actions pre-flight workflow.
 - **Pre-flight firmware safety checker** (`tools/preflight.py`, `start-preflight.bat`/`.sh`): drag-and-drop `.btf`/`.ffw`/`.bin` web UI & CLI generating standalone RU/EN HTML reports with embedded LCD screenshots and PASS/WARN/FAIL verdict.
-- **Hardware map & bootloader safety:** CC0 EN/RU `docs/hardware-map.html`, `hw_lint.py --ptt` / `--screenshot`, and `0x7E0` stock bootloader tag validation across `fwunpack.py`/`fwpack.py`/`hello-rt950`.
+- **Hardware map & bootloader safety:** CC0 EN/RU `docs/hardware-map.html`, `hw_lint.py --ptt` / `--boot` / `--screenshot`, `preflight.py --boot` (CLI + Web UI auto-detection via `/health`), and `0x7E0` stock bootloader tag validation across `fwunpack.py`/`fwpack.py`/`hello-rt950`.
+- **W25Q read-range tracer & read-guided `caltrace.py`:** opt-in `W25qFlash` `TraceReads` / `TraceMin` / `TraceMax` logs exact `0x03`/`0x0B` read ranges per CS transaction, skipping unread calibration blocks automatically.
+- **`hello-rt950` v2 & portable bundle checksums:** live `ADC1` ch1 `VBAT` readout, `BK4829 #0` TX + 1750 Hz tone on PTT (`preflight.py --ptt` → `0 FAIL, 0 WARN`), and `make_bundle.py --sha256`.
+- **Automated end-to-end FT8 scenario:** `scenario.py` `ft8_stream` op synthesizes FT8 WAVs via `ft8gen.py` on the fly; `tests/scenarios/pocketfox_ft8_decode.json` verifies live PocketFox decode of `CQ UB3BIJ KO85` with zero binary WAVs in git.
 - Regression (8/8 pixel-identical); transmit audio capture; `At32GpioPort` input-pin warning cleanup.
 - MCP server for AI agents (`emu/mcp_server.py`) with `knob`, `indicators`, `signal_dcs`, `mic_level`, `analyze_audio`, `si_station`, `adc_tone`, `accessory`, `audio_route`, GPS, Bluetooth, power, RDS, `signal_audio`, DTMF, and FSK tools.
 - All code our own, 0BSD (the FT8 generator is an MIT port of ft8_lib).

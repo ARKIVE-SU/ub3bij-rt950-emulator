@@ -302,6 +302,7 @@ code{background:#21262d;padding:1px 4px;border-radius:4px;font-size:12px}
 </div>
 <div class="opts">
   <label><input type="checkbox" id="ptt" checked> <span id="lPtt">Проверить PTT (BK4829 PA)</span></label>
+  <label id="bootWrap" style="display:none"><input type="checkbox" id="boot"> <span id="lBoot">Через загрузчик (--boot)</span></label>
   <label><span id="lSec">Загрузка (с)</span>: <input id="sec" type="number" min="0.5" max="15" step="0.5" value="3.0" style="width:64px"></label>
   <label>Flash: <select id="flash"><option value="w25q128">W25Q128 (16 MB)</option><option value="zbit4m">Zbit (4 MB)</option></select></label>
   <button id="go" disabled onclick="runCheck()">Проверить прошивку</button>
@@ -324,17 +325,17 @@ code{background:#21262d;padding:1px 4px;border-radius:4px;font-size:12px}
 let file=null,last=null,lang='ru';
 const T={
  ru:{h:'Предполётная проверка прошивки RT-950 Pro',d:'Перетащите файл <b>.btf</b>, <b>.ffw</b> или <b>.bin</b> сюда (или нажмите для выбора)',
-     ptt:'Проверить PTT (BK4829 PA)',sec:'Загрузка (с)',go:'Проверить прошивку',run:'Проверка в эмуляторе (обычно 30–60 с)...',
+     ptt:'Проверить PTT (BK4829 PA)',boot:'Через загрузчик (--boot)',sec:'Загрузка (с)',go:'Проверить прошивку',run:'Проверка в эмуляторе (обычно 30–60 с)...',
      bh:'Скачать HTML-отчёт',bj:'Скачать JSON',lb:'EN',
      PASS:'МОЖНО ЗАГРУЖАТЬ (PASS)',WARN:'ЕСТЬ ПРЕДУПРЕЖДЕНИЯ (WARN)',FAIL:'НЕ ПРОШИВАТЬ (FAIL)'},
  en:{h:'RT-950 Pro Pre-Flight Firmware Check',d:'Drop a <b>.btf</b>, <b>.ffw</b>, or <b>.bin</b> file here (or click to choose)',
-     ptt:'Test PTT (BK4829 PA)',sec:'Boot (s)',go:'Check firmware',run:'Running in emulator (typically 30–60 s)...',
+     ptt:'Test PTT (BK4829 PA)',boot:'Verify stock bootloader (--boot)',sec:'Boot (s)',go:'Check firmware',run:'Running in emulator (typically 30–60 s)...',
      bh:'Download HTML report',bj:'Download JSON',lb:'RU',
      PASS:'SAFE TO BOOT (PASS)',WARN:'WARNINGS FOUND (WARN)',FAIL:'DO NOT FLASH (FAIL)'}
 };
 function toggleLang(){lang=lang==='ru'?'en':'ru';const t=T[lang];
  document.getElementById('tH').textContent=t.h;document.getElementById('dTxt').innerHTML=t.d;
- document.getElementById('lPtt').textContent=t.ptt;document.getElementById('lSec').textContent=t.sec;
+ document.getElementById('lPtt').textContent=t.ptt;document.getElementById('lBoot').textContent=t.boot;document.getElementById('lSec').textContent=t.sec;
  document.getElementById('go').textContent=t.go;document.getElementById('bHtml').textContent=t.bh;
  document.getElementById('bJson').textContent=t.bj;document.getElementById('langBtn').textContent=t.lb;
  if(last)render(last);}
@@ -347,10 +348,11 @@ drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTran
 async function runCheck(){if(!file)return;const t=T[lang];
  document.getElementById('go').disabled=true;document.getElementById('status').textContent=t.run;
  const ptt=document.getElementById('ptt').checked?1:0;
+ const boot=document.getElementById('boot').checked?1:0;
  const sec=encodeURIComponent(document.getElementById('sec').value||'3.0');
  const fl=encodeURIComponent(document.getElementById('flash').value);
  try{
-  const url='/api/check?name='+encodeURIComponent(file.name)+'&seconds='+sec+'&ptt='+ptt+'&flash='+fl;
+  const url='/api/check?name='+encodeURIComponent(file.name)+'&seconds='+sec+'&ptt='+ptt+'&boot='+boot+'&flash='+fl;
   const r=await fetch(url,{method:'POST',body:await file.arrayBuffer()});
   const j=await r.json();
   if(!r.ok){document.getElementById('status').textContent='Error: '+(j.error||r.status);return}
@@ -374,6 +376,7 @@ function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 function dl(name,content,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:mime}));a.download=name;a.click();}
 function dlHtml(){if(last)dl(last.filename+'.preflight.html',last.report_html,'text/html;charset=utf-8');}
 function dlJson(){if(last){const c=Object.assign({},last);delete c.report_html;dl(last.filename+'.preflight.json',JSON.stringify(c,null,2),'application/json');}}
+fetch('/health').then(r=>r.json()).then(h=>{if(h.has_bootloader)document.getElementById('bootWrap').style.display='inline';}).catch(()=>{});
 </script></body></html>
 """
 

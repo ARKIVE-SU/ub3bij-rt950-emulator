@@ -39,6 +39,7 @@ REQUIRED_FIELDS = {
     "power_enforce": ["enable"],
     "power_switch": ["on"],
     "si_station": ["freq"],
+    "ft8_stream": ["message"],
     "uart_write": ["text"],
     "monitor": ["cmd"],
     "screenshot": ["out"],
@@ -176,6 +177,24 @@ class Runner:
                     raise ValueError("unknown key %r" % key)
             elif op == "knob":
                 self.mon.do("board Knob %d" % int(st["steps"]))
+            elif op == "ft8_stream":
+                wav = os.path.join(self.out_dir, "scen_ft8.wav")
+                cmd = [
+                    sys.executable,
+                    os.path.join(HERE, "ft8gen.py"),
+                    str(st["message"]),
+                    wav,
+                    "--hz", str(st.get("hz", 1000)),
+                    "--rate", str(st.get("rate", 12000)),
+                    "--snr", str(st.get("snr", 10)),
+                    "--slots", str(st.get("slots", 2)),
+                ]
+                subprocess.run(cmd, check=True)
+                wav_fwd = wav.replace("\\", "/")
+                if st.get("loop"):
+                    self.mon.do("adc1 Stream @%s true" % wav_fwd)
+                else:
+                    self.mon.do("adc1 Stream @%s" % wav_fwd)
             elif op == "signal":
                 hz = round(float(st["mhz"]) * 1e6)
                 self.mon.do("bk0 SignalTone %d %s %s" % (hz, float(st.get("dbm", -73.0)), float(st.get("ctcss_hz", 0.0))))

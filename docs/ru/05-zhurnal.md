@@ -402,3 +402,16 @@
   (`OK bootloader_handoff`, `OK ptt_tx`, `OK ptt_release`, `0 FAIL`), `hello_starter.json` (**9/9 PASS**),
   `stage15_rf_and_power.json` (**16/16 PASS**), `make_bundle.py --sha256` (OK), `check_smoke.py`
   (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.
+
+### Этап 24 — сквозной FT8-сценарий `ft8_stream`, чекбокс `--boot` в Web UI `preflight.py` и обновление roadmap
+
+- **`emu/scenario.py` + `tests/scenarios/pocketfox_ft8_decode.json`:** добавлен шаг `ft8_stream` (на лету
+  синтезирует FT8 WAV через `emu/ft8gen.py` и подаёт в `adc1`, без бинарных WAV в git). Сценарий
+  `pocketfox_ft8_decode.json` прошёл на PocketFox 0.9.5 (**`SCENARIO PASS`**): на `UART4` и на экране
+  получен чистый декод **`D 12:00:30  11 +0.1 1000 CQ UB3BIJ KO85`**.
+- **`tools/preflight.py`:** в drag-and-drop Web UI добавлен двуязычный (RU/EN) чекбокс `--boot`, который
+  автоматически показывается, если `GET /health` возвращает `has_bootloader: true`, и передаёт `&boot=0|1`
+  в `POST /api/check`.
+- **`docs/roadmap.md`, `README.md`, `README.ru.md`:** синхронизированы возможности этапов 22–24.
+- **Проверки:** Web UI `/health` + `bootWrap` (OK), `check_smoke.py` (**101 чистый файл, 5 сценариев**),
+  регрессия **8/8** попиксельно совпала.
