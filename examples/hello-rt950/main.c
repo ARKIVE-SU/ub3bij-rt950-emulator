@@ -126,13 +126,17 @@ static void uart4_put_u32(uint32_t v) {
     uart4_puts(buf);
 }
 
-// ---- ADC1 channel 1 (PA1) battery voltage readout ----
-static uint32_t adc1_read_vbat_mv(void) {
-    gpio_mode(GPIOA_BASE, 1, 0x0u);   // PA1 analog input
-    ADC1_OSQ3 = 1u;                   // ordinary sequence channel 1
+// ---- ADC1 channel reader (ch1 = PA1 battery, ch16 = internal temp sensor) ----
+static uint32_t adc1_read_ch(uint32_t ch) {
+    ADC1_OSQ3 = ch & 0x1Fu;
     ADC1_CTRL2 = (1u << 0) | (1u << 22);  // ADCON | OCSWTRG
     while ((ADC1_STS & 0x02u) == 0u) {}
-    uint32_t raw = ADC1_ODT & 0xFFFu;
+    return ADC1_ODT & 0xFFFu;
+}
+
+static uint32_t adc1_read_vbat_mv(void) {
+    gpio_mode(GPIOA_BASE, 1, 0x0u);   // PA1 analog input
+    uint32_t raw = adc1_read_ch(1u);
     return ((raw >> 4) * 482u) / 10u; // matches At32Adc / Ferrite scaling
 }
 
@@ -381,7 +385,7 @@ static void bk4829_tx_146520(void) {
 
 static void handle_cmd(const char *cmd) {
     if (str_eq(cmd, "help")) {
-        uart4_puts("CMDS: help id vbat rx tx rssi\r\n");
+        uart4_puts("CMDS: help id vbat temp rx tx rssi fsktx fskrx\r\n");
     } else if (str_eq(cmd, "id")) {
         uart4_puts("BK4829 VHF ID: ");
         uart4_put_hex16(bk4829_read0(0x00u));
@@ -390,6 +394,18 @@ static void handle_cmd(const char *cmd) {
         uart4_puts("VBAT: ");
         uart4_put_u32(adc1_read_vbat_mv());
         uart4_puts(" mV\r\n");
+    } else if (str_eq(cmd, "temp")) {
+        uint32_t raw = adc1_read_ch(16u);
+        int32_t c = 25 + ((1774 - (int32_t)raw) * 33000) / 172032;
+        uart4_puts("TEMP: ");
+        uart4_put_hex16((uint16_t)raw);
+        uart4_puts(" (");
+        if (c < 0) {
+            uart4_putc('-');
+            c = -c;
+        }
+        uart4_put_u32((uint32_t)c);
+        uart4_puts(" C)\r\n");
     } else if (str_eq(cmd, "rx")) {
         bk4829_rx_146520();
         gpio_clr(GPIOC_BASE, 13);
@@ -400,6 +416,26 @@ static void handle_cmd(const char *cmd) {
         gpio_set(GPIOC_BASE, 13);
         gpio_clr(GPIOC_BASE, 14);
         uart4_puts("MODE: TX 146.520\r\n");
+    } else if (str_eq(cmd, "fsktx")) {
+        bk4829_tx_146520();
+        bk4829_write0(0x59u, 0x8800u);  // clear FSK TX FIFO + TX enable
+        bk4829_write0(0x59u, 0x0800u);
+        bk4829_write0(0x5Fu, 0xCAFEu);
+        bk4829_write0(0x5Fu, 0xBABEu);
+        gpio_set(GPIOC_BASE, 13);
+        gpio_clr(GPIOC_BASE, 14);
+        uart4_puts("FSK TX: CAFEBABE\r\n");
+    } else if (str_eq(cmd, "fskrx")) {
+        uint16_t r0b = bk4829_read0(0x0Bu);
+        uint16_t w0 = bk4829_read0(0x5Fu);
+        uint16_t w1 = bk4829_read0(0x5Fu);
+        uart4_puts("FSK RX: 0B=");
+        uart4_put_hex16(r0b);
+        uart4_puts(" W0=");
+        uart4_put_hex16(w0);
+        uart4_puts(" W1=");
+        uart4_put_hex16(w1);
+        uart4_puts("\r\n");
     } else if (str_eq(cmd, "rssi")) {
         uint32_t r67 = bk4829_read0(0x67u) & 0x01FFu;
         uint32_t sq = (bk4829_read0(0x0Cu) >> 1) & 1u;

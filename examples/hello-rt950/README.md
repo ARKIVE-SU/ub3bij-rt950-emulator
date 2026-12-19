@@ -14,8 +14,9 @@ What it does:
 7. Polls `PTT` (`PE3`, active-low): holding PTT flips LEDs (`PC13` red / `PC14` green), drives `BK4829 #0` TX on
    146.520 MHz (`REG_36=0xAA3F`, `REG_37=0x9F1F`) with a 1750 Hz tone (`REG_70`/`REG_71`), updates the screen to
    `TX ACTIVE`, and logs `PTT DOWN` / `PTT UP` on `UART4`. Releasing PTT cleanly returns to RX.
-8. Non-blocking `UART4` command console (`115200 8N1`): `help`, `id`, `vbat`, `rx` (tune 146.520 MHz RX),
-   `tx` (key 146.520 MHz TX), and `rssi` (reads `BK4829 REG_67` & squelch bit `REG_0C<1>`).
+8. Non-blocking `UART4` command console (`115200 8N1`): `help`, `id`, `vbat`, `temp` (`ADC1` ch16 internal temp sensor),
+   `rx` (tune 146.520 MHz RX), `tx` (key 146.520 MHz TX), `rssi` (reads `BK4829 REG_67` & squelch bit `REG_0C<1>`),
+   `fsktx` (sends `CAFEBABE` via `BK4829 REG_5F`), and `fskrx` (reads `REG_0B` and 2 words from `REG_5F`).
 
 ## Build, lint, and run (60 seconds)
 

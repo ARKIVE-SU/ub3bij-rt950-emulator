@@ -153,7 +153,9 @@ Both sessions advance in **parallel** lockstep virtual-time slices. When either 
 level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other radio's air, receiver `bk0 Level` is recorded
 (`--assert-link` fails if no carrier was heard above −120 dBm), and the carrier is removed when TX stops.
 New non-empty DAC recordings (`play_<n>.wav`) are automatically streamed to the receiver's `adc1` input unless
-`--no-audio` is passed.
+`--no-audio` is passed. Words written to either BK4829's FSK TX FIFO (`REG_5F`) during TX are also automatically
+popped via `PopFskTxHex` and delivered to a tuned receiver via `SendFsk` unless `--no-fsk` is passed (`fsk_forwarded`
+in `--json`).
 
 PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT;
 `[` / `]` = rotary encoder CCW / CW; `V` = V/M;
@@ -348,9 +350,9 @@ Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and 
 | `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` · `PowerEnforce true/false` · `PowerSwitch true/false` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Interference true/false` · `RxBandwidth` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `TxPower` · `RadioPower` · `SpeakerState` · `Tone1Hz` · `Tone2Hz` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Interference true/false` · `RxBandwidth` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `TxPower` · `RadioPower` · `SpeakerState` · `Tone1Hz` · `Tone2Hz` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `PopFskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `AudioStatus` (vol, mute, SSB BFO/BW) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `StationAudio freq rssi snr "PS" "RT" "file.wav"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
-| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `BatteryAuto true/false` · `BatteryBaseMv mv` · `BatterySagMv mv` · `BatteryDrainMvPerSec r` · `BatteryStatus` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
+| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `BatteryAuto true/false` · `BatteryBaseMv mv` · `BatterySagMv mv` · `BatteryDrainMvPerSec r` · `BatteryCharge true/false` · `ChargeRateMvPerSec r` · `BatteryMaxMv mv` · `BatteryStatus` · `TempC deg` · `TempStatus` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
 | `dma1`, `dma2` | `Status` · `Transfers` |

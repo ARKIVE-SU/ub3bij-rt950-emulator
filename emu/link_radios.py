@@ -94,6 +94,7 @@ def main():
     ap.add_argument("--dbm", type=float, default=-73.0, help="carrier level heard by the receiving radio (dBm)")
     ap.add_argument("--fast", action="store_true", help="enable --fast (0.25x MIPS, real timers) on both radios")
     ap.add_argument("--no-audio", action="store_true", help="do not forward DAC WAV recordings to receiver ADC1")
+    ap.add_argument("--no-fsk", action="store_true", help="do not forward BK4829 FSK TX FIFO packets to receiver FSK RX FIFO")
     ap.add_argument("--then-a", action="append", default=[], help='scheduled command for A: "SECONDS|CMD"')
     ap.add_argument("--then-b", action="append", default=[], help='scheduled command for B: "SECONDS|CMD"')
     ap.add_argument("--uart-a", action="append", default=[], help='scheduled UART4 line for A: "SECONDS|LINE"')
@@ -125,6 +126,7 @@ def main():
         vtime = 0.0
         link_events = []
         audio_forwarded = []
+        fsk_forwarded = []
         peak_rx_dbm = -128.0
 
         with ThreadPoolExecutor(2) as pool:
@@ -156,31 +158,62 @@ def main():
                 ):
                     cur = parse_radio_full(src_mon.do("bk0 RadioFull"))
                     prev = tx_state[src_lbl]
-                    if cur != prev:
-                        if prev[0] and (not cur[0] or cur[1] != prev[1]):
+                    if cur != prev and cur[0]:
+                        if prev[0] and cur[1] != prev[1]:
                             dst_mon.do("bk0 Remove %d" % prev[1])
                             print("[t=%.2fs] %s RX -> %s remove %d Hz" % (vtime, src_lbl, dst_lbl, prev[1]))
-                        if cur[0]:
-                            dst_mon.do("bk0 SignalTone %d %s %s" % (cur[1], a.dbm, cur[2]))
-                            rx_dbm = parse_level_dbm(dst_mon.do("bk0 Level"))
-                            if rx_dbm > peak_rx_dbm:
-                                peak_rx_dbm = rx_dbm
-                            link_events.append({
-                                "t": round(vtime, 3),
-                                "src": src_lbl,
-                                "dst": dst_lbl,
-                                "hz": cur[1],
-                                "tx_dbm": a.dbm,
-                                "ctcss_hz": cur[2],
-                                "rx_dbm": rx_dbm,
-                            })
-                            print("[t=%.2fs] %s TX -> %s: %d Hz, %.1f dBm, CTCSS %.1f Hz (rx=%.1f dBm)" % (
-                                vtime, src_lbl, dst_lbl, cur[1], a.dbm, cur[2], rx_dbm))
-                        tx_state[src_lbl] = cur
+                        dst_mon.do("bk0 SignalTone %d %s %s" % (cur[1], a.dbm, cur[2]))
+                        rx_dbm = parse_level_dbm(dst_mon.do("bk0 Level"))
+                        if rx_dbm > peak_rx_dbm:
+                            peak_rx_dbm = rx_dbm
+                        link_events.append({
+                            "t": round(vtime, 3),
+                            "src": src_lbl,
+                            "dst": dst_lbl,
+                            "hz": cur[1],
+                            "tx_dbm": a.dbm,
+                            "ctcss_hz": cur[2],
+                            "rx_dbm": rx_dbm,
+                        })
+                        print("[t=%.2fs] %s TX -> %s: %d Hz, %.1f dBm, CTCSS %.1f Hz (rx=%.1f dBm)" % (
+                            vtime, src_lbl, dst_lbl, cur[1], a.dbm, cur[2], rx_dbm))
                     elif cur[0]:
                         rx_dbm = parse_level_dbm(dst_mon.do("bk0 Level"))
                         if rx_dbm > peak_rx_dbm:
                             peak_rx_dbm = rx_dbm
+
+                    if not a.no_fsk and (cur[0] or prev[0]):
+                        for src_chip in ("bk0", "bk1"):
+                            hex_pkt = src_mon.do("%s PopFskTxHex" % src_chip).strip().strip('"')
+                            if not hex_pkt:
+                                continue
+                            lvl0 = parse_level_dbm(dst_mon.do("bk0 Level"))
+                            lvl1 = parse_level_dbm(dst_mon.do("bk1 Level"))
+                            if lvl0 > -120.0:
+                                dst_chip, lvl = "bk0", lvl0
+                            elif lvl1 > -120.0:
+                                dst_chip, lvl = "bk1", lvl1
+                            else:
+                                dst_chip, lvl = None, -128.0
+                            if dst_chip:
+                                dst_mon.do('%s SendFsk "%s"' % (dst_chip, hex_pkt))
+                                fsk_forwarded.append({
+                                    "t": round(vtime, 3),
+                                    "src": src_lbl,
+                                    "dst": dst_lbl,
+                                    "src_chip": src_chip,
+                                    "dst_chip": dst_chip,
+                                    "hex": hex_pkt,
+                                    "rx_dbm": lvl,
+                                })
+                                print("[t=%.2fs] %s FSK -> %s (%s): %s (rx=%.1f dBm)" % (
+                                    vtime, src_lbl, dst_lbl, dst_chip, hex_pkt, lvl))
+
+                    if cur != prev and prev[0] and not cur[0]:
+                        dst_mon.do("bk0 Remove %d" % prev[1])
+                        print("[t=%.2fs] %s RX -> %s remove %d Hz" % (vtime, src_lbl, dst_lbl, prev[1]))
+
+                    tx_state[src_lbl] = cur
 
                     if not a.no_audio and prev[0] and not cur[0]:
                         now_wavs = list_wavs(src_out)
@@ -205,6 +238,7 @@ def main():
                 run.ppm_to_png(ppm, os.path.join(out_dir, "lcd.png"))
             print("%s final: %s | air: %s" % (lbl, mon.do("bk0 RadioFull").strip(), mon.do("bk0 Air").strip()))
         print("Link events (TX carriers forwarded): %d" % len(link_events))
+        print("FSK packets forwarded: %d" % len(fsk_forwarded))
         print("Peak RX level heard: %.1f dBm" % peak_rx_dbm)
         if a.json:
             os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
@@ -214,6 +248,7 @@ def main():
                 "fast": a.fast,
                 "events": link_events,
                 "audio_forwarded": audio_forwarded,
+                "fsk_forwarded": fsk_forwarded,
                 "peak_rx_dbm": peak_rx_dbm,
             }
             open(a.json, "w", encoding="utf-8").write(json.dumps(report, indent=2) + "\n")

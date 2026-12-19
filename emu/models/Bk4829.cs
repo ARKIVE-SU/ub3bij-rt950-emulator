@@ -28,7 +28,7 @@
 //     carrier's tone is within 1% of CTC1. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
 //   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
 //   DTMF / FSK FIFO: bk0 SendDtmf "123#" / bk0 DtmfClear (REG_0B<11:8>, REG_02<11>);
-//     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
+//     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 PopFskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
 //   CDCSS (DCS) & VOX: bk0 SignalDcs 146520000 -73 "023N" (REG_08, REG_69/6A, REG_0C<15:14>, REG_02<9:8>);
 //     bk0 MicLevel 200 (REG_64, REG_31<2>, REG_46/REG_79, REG_0C<2>, REG_02<5:4>).
 //   Tone generator & telemetry: Tone1Hz/Tone2Hz (REG_70..72), TxPower / RadioPower (REG_36 + DAC2),
@@ -334,6 +334,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var sb = new System.Text.StringBuilder(fskTxFifo.Count * 4);
             foreach(var w in fskTxFifo) { sb.AppendFormat("{0:X4}", w); }
             return sb.ToString();
+        }
+
+        public string PopFskTxHex()
+        {
+            var hex = FskTxHex();
+            fskTxFifo.Clear();
+            return hex;
         }
 
         public void FskClear()

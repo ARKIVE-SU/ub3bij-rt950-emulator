@@ -16,7 +16,7 @@ This is a work in progress, published early so others can use it and help. Order
 - Boots stock V0.27, Ferrite, Hiram, RAD950, nicAI950, PocketFox (with dummy SSB patch), RadMod.
 - Display (with fast paths for Ferrite, Hiram, RAD950), keys, side keys, PTT, **EC11 rotary encoder** (`board Knob`, `PB4`/`PB5`), **accessory detect & audio routing** (`board Accessory`, `board AudioRoute`: `PC15`/`PE1`/`PB8`/`PC12`), power pin telemetry (`PA11`/`PB9`/`PA8`/`PE0`).
 - Two BK4829s (`AfterFall` read timing, separate `CTC1`/`CTC2`, **CDCSS/DCS** Golay(23,12), **VOX**, hysteresis squelch, interrupts, scan, **DTMF & FSK RX/TX FIFO**, shared air).
-- **Two radios on one virtual ether** (`emu/link_radios.py`: carrier, CTCSS, finished WAV forwarding).
+- **Two radios on one virtual ether** (`emu/link_radios.py`: parallel lockstep, carrier, CTCSS, **BK4829 FSK TX→RX packet relay**, finished WAV forwarding, `--uart-a`/`--uart-b`, `--assert-link`, `--json`).
 - **Receive audio from the air** (`bk0 SignalAudio`: squelch- and CTCSS-gated WAV streaming into `adc1`).
 - **SI4732** (SSB patch download, configurable `PartNumber`, **RDS Group 0A/2A** generator, **virtual broadcast stations & FM/AM seek**).
 - **SPI flash** profiles (`w25q128` 16 MB and `--flash zbit4m` 4 MB, JEDEC `5E 40 16`).
@@ -34,7 +34,7 @@ This is a work in progress, published early so others can use it and help. Order
 - **Declarative JSON scenario runner** (`emu/scenario.py` + `tests/scenarios/*.json`) with radio, PA power, battery, speaker, halt, register, power, UART, and WAV audio assertions.
 - **BK4829 selectivity, capture effect & audio telemetry:** `REG_43` narrow 12.5 kHz / wide 25 kHz filter (`RxBandwidth`), opt-in `Interference` (co-channel noise/glitch), `REG_6F` AF level, `TONE1`/`TONE2` (`REG_70..72`), PA power estimator (`TxPower`/`RadioPower`), and read-only `SpeakerState`.
 - **SI4732 audio & SSB telemetry:** volume/mute (`0x4000`/`0x4001`), SSB BFO/bandwidth (`0x0101`/`0x0102`), `StationAudio` WAV streaming into `adc1` gated by mute/volume/power.
-- **Dynamic battery & power latch:** opt-in `adc1 BatteryAuto` (drain + TX sag scaled by `REG_36`), `board PowerEnforce`/`PowerSwitch` (`PA11` latch halt).
+- **Dynamic battery, charging, temp sensor & power latch:** opt-in `adc1 BatteryAuto` (drain, charging via `BatteryCharge`/`ChargeRateMvPerSec`/`BatteryMaxMv`, and TX sag scaled by `REG_36`), `adc1 TempC`/`TempStatus` (`ch16`), `board PowerEnforce`/`PowerSwitch` (`PA11` latch halt).
 - **Animated demo GIF builder** (`tools/make_demo_gif.py` + `docs/media/stock-fonts-demo.gif`): creates captioned looping GIF showcases from emulator LCD screenshots.
 - **Full Stock V0.27 / RadMod stand-in fonts** (`tools/make_stock_fonts.py`): renders all 7 verified SPI font tables (large/small white & amber RGB565 digits + `13×24`, `8×16`, `6×12` 1-bpp ASCII) so frequencies, VFO labels, and menus are readable without a dump.
 - **BK4829 trace exporter & diff tool** (`tools/trace_diff.py`): compares real-hardware CSV/JSON captures against `renode.log` (or two firmware runs) with volatile register filtering.

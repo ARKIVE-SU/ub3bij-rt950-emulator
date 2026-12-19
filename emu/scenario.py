@@ -37,6 +37,7 @@ REQUIRED_FIELDS = {
     "mic_level": ["amplitude"],
     "gps_fix": ["lat", "lon"],
     "battery_dynamic": ["enable"],
+    "adc_temp": ["celsius"],
     "power_enforce": ["enable"],
     "power_switch": ["on"],
     "si_station": ["freq"],
@@ -50,6 +51,7 @@ REQUIRED_FIELDS = {
     "assert_radio": [],
     "assert_tx_power": [],
     "assert_battery": [],
+    "assert_temp": [],
     "assert_speaker": ["contains"],
     "assert_halted": ["equals"],
     "assert_tuned_hz": [],
@@ -249,7 +251,15 @@ class Runner:
                     self.mon.do("adc1 BatterySagMv %d" % int(st["sag_mv"]))
                 if "drain_mv_per_sec" in st:
                     self.mon.do("adc1 BatteryDrainMvPerSec %s" % float(st["drain_mv_per_sec"]))
+                if "charge" in st:
+                    self.mon.do("adc1 BatteryCharge %s" % ("true" if st["charge"] else "false"))
+                if "charge_mv_per_sec" in st:
+                    self.mon.do("adc1 ChargeRateMvPerSec %s" % float(st["charge_mv_per_sec"]))
+                if "max_mv" in st:
+                    self.mon.do("adc1 BatteryMaxMv %s" % float(st["max_mv"]))
                 self.mon.do("adc1 BatteryAuto %s" % ("true" if st["enable"] else "false"))
+            elif op == "adc_temp":
+                self.mon.do("adc1 TempC %s" % float(st["celsius"]))
             elif op == "power_enforce":
                 self.mon.do("board PowerEnforce %s" % ("true" if st["enable"] else "false"))
             elif op == "power_switch":
@@ -305,6 +315,20 @@ class Runner:
                 if "max_mv" in st and mv > int(st["max_mv"]):
                     ok = False
                 self._check(ok, "battery %r (mv=%d)" % (val, mv))
+            elif op == "assert_temp":
+                val = self.mon.do("adc1 TempStatus").strip().strip('"')
+                try:
+                    temp_c = float(val.split()[0])
+                except (IndexError, ValueError):
+                    temp_c = float("nan")
+                ok = True
+                if "contains" in st and st["contains"] not in val:
+                    ok = False
+                if "min_c" in st and not (temp_c >= float(st["min_c"])):
+                    ok = False
+                if "max_c" in st and not (temp_c <= float(st["max_c"])):
+                    ok = False
+                self._check(ok, "temp %r (c=%.1f)" % (val, temp_c))
             elif op == "assert_speaker":
                 val = self.mon.do("bk0 SpeakerState").strip().strip('"')
                 want = st["contains"]

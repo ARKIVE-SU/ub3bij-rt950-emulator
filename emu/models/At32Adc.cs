@@ -5,9 +5,10 @@
 // Per-channel values: the preempted group's channel is PSQ4 (0x38 bits 19:15, single conversion), the ordinary
 // group's first is OSQ3 (0x34 bits 4:0). Defaults: ch1 = PA1 battery 7.8 V (Ferrite txcal.rs: mV = (raw>>4)*48.2),
 // ch16 = temperature sensor ~25 C, ch17 = internal reference 1.2 V. Others: Value.
-// Monitor: adc1 Channel 1 0xA20 / adc1 BatteryMv 8100 / adc1 Value 0x800
+// Monitor: adc1 Channel 1 0xA20 / adc1 BatteryMv 8100 / adc1 Value 0x800 / adc1 TempC 25 / adc1 TempStatus
 // Dynamic battery (opt-in, off by default): adc1 BatteryAuto true / adc1 BatteryBaseMv 7800 / adc1 BatterySagMv 600
-//   / adc1 BatteryDrainMvPerSec 10 / adc1 BatteryStatus
+//   / adc1 BatteryDrainMvPerSec 10 / adc1 BatteryCharge true / adc1 ChargeRateMvPerSec 50 / adc1 BatteryMaxMv 8400
+//   / adc1 BatteryStatus
 // Audio in (receive audio, the BK4829s' EARO on PA2 = channel 2; PocketFox may use channel 3): adc1 Stream @file.wav
 //   [loop]. Ferrite/PocketFox capture with the ordinary group triggered by TMR4 CH4 and DMA1 channel 1 reading ODT
 //   (Ferrite hal/audio.rs, PocketFox drivers/capture.c). Once a millisecond this model works out how many
@@ -48,7 +49,11 @@ namespace Antmicro.Renode.Peripherals.Analog
         public double BatteryBaseMv { get; set; } = 7800.0;
         public double BatterySagMv { get; set; } = 600.0;
         public double BatteryDrainMvPerSec { get; set; } = 0.0;
+        public bool BatteryCharge { get; set; } = false;
+        public double ChargeRateMvPerSec { get; set; } = 0.0;
+        public double BatteryMaxMv { get; set; } = 8400.0;
         public double BatteryCurrentMv { get; private set; } = 7800.0;
+        public double TempCurrentC { get; private set; } = 25.0;
 
         public void Reset()
         {
@@ -59,7 +64,11 @@ namespace Antmicro.Renode.Peripherals.Analog
             BatteryBaseMv = 7800.0;
             BatterySagMv = 600.0;
             BatteryDrainMvPerSec = 0.0;
+            BatteryCharge = false;
+            ChargeRateMvPerSec = 0.0;
+            BatteryMaxMv = 8400.0;
             BatteryCurrentMv = 7800.0;
+            TempCurrentC = 25.0;
             lastSagMv = 0.0;
             batTick = 0;
             UpdateClock();
@@ -85,11 +94,23 @@ namespace Antmicro.Renode.Peripherals.Analog
             int raw8 = Math.Min(0xFF, (int)Math.Round(clamped * 10.0 / 482.0));
             chans[1] = (uint)(raw8 << 4);
         }
+        public void TempC(double celsius)
+        {
+            double c = Math.Max(-40.0, Math.Min(125.0, celsius));
+            TempCurrentC = c;
+            int raw = Math.Max(0, Math.Min(0xFFF, (int)Math.Round(0x6EE + (c - 25.0) * (-4.2) * 4096.0 / 3300.0)));
+            chans[16] = (uint)raw;
+        }
+        public string TempStatus()
+        {
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{0:F1} C (raw 0x{1:X3})", TempCurrentC, chans[16]);
+        }
         public string BatteryStatus()
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0:F0} mV (base {1:F0} mV, sag {2:F0} mV, auto={3}, raw 0x{4:X3})",
-                BatteryCurrentMv, BatteryBaseMv, lastSagMv, BatteryAuto ? "on" : "off", chans[1]);
+                "{0:F0} mV (base {1:F0} mV, sag {2:F0} mV, auto={3}, chg={4}, raw 0x{5:X3})",
+                BatteryCurrentMv, BatteryBaseMv, lastSagMv, BatteryAuto ? "on" : "off", BatteryCharge ? "on" : "off", chans[1]);
         }
 
         private uint Conv(int ch)
@@ -265,7 +286,11 @@ namespace Antmicro.Renode.Peripherals.Analog
         {
             if(BatteryAuto)
             {
-                if(BatteryDrainMvPerSec > 0)
+                if(BatteryCharge && ChargeRateMvPerSec > 0)
+                {
+                    BatteryBaseMv = Math.Min(BatteryMaxMv, BatteryBaseMv + ChargeRateMvPerSec / 1000.0);
+                }
+                else if(BatteryDrainMvPerSec > 0)
                 {
                     BatteryBaseMv = Math.Max(5000.0, BatteryBaseMv - BatteryDrainMvPerSec / 1000.0);
                 }

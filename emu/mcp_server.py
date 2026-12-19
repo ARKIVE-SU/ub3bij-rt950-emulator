@@ -408,14 +408,33 @@ def battery(mv: int) -> str:
 
 
 @mcp.tool()
-def battery_dynamic(enable: bool = True, base_mv: int = 7800, sag_mv: int = 600, drain_mv_per_sec: float = 0.0) -> str:
-    """Configure dynamic battery voltage sag under TX and gradual drain on ADC1."""
+def battery_dynamic(
+    enable: bool = True,
+    base_mv: int = 7800,
+    sag_mv: int = 600,
+    drain_mv_per_sec: float = 0.0,
+    charge: bool = False,
+    charge_mv_per_sec: float = 0.0,
+    max_mv: int = 8400,
+) -> str:
+    """Configure dynamic battery voltage sag under TX, gradual drain, and optional charging on ADC1."""
     m = S.need()
     m.do("adc1 BatteryMv %d" % int(base_mv))
     m.do("adc1 BatterySagMv %d" % int(sag_mv))
     m.do("adc1 BatteryDrainMvPerSec %s" % float(drain_mv_per_sec))
+    m.do("adc1 BatteryCharge %s" % ("true" if charge else "false"))
+    m.do("adc1 ChargeRateMvPerSec %s" % float(charge_mv_per_sec))
+    m.do("adc1 BatteryMaxMv %s" % float(max_mv))
     m.do("adc1 BatteryAuto %s" % ("true" if enable else "false"))
     return m.do("adc1 BatteryStatus").strip().strip('"')
+
+
+@mcp.tool()
+def adc_temp(celsius: float) -> str:
+    """Set the AT32F403A internal ADC1 ch16 temperature sensor value (degrees Celsius, -40..125)."""
+    m = S.need()
+    m.do("adc1 TempC %s" % float(celsius))
+    return m.do("adc1 TempStatus").strip().strip('"')
 
 
 @mcp.tool()

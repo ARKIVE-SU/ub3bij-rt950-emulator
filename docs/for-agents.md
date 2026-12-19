@@ -133,7 +133,8 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
 | `registers(chip, regs)` | BK4829 registers |
 | `battery(mv)` | Battery voltage the firmware measures |
-| `battery_dynamic(enable, base_mv?, sag_mv?, drain_mv_per_sec?)` | Opt-in dynamic battery drain and TX sag scaled by `BK4829 REG_36` |
+| `battery_dynamic(enable, base_mv?, sag_mv?, drain_mv_per_sec?, charge?, charge_mv_per_sec?, max_mv?)` | Opt-in dynamic battery drain, charging, and TX sag scaled by `BK4829 REG_36` |
+| `adc_temp(celsius)` | Set AT32F403A internal `ADC1` ch16 temperature sensor (−40..125 °C) |
 | `tx_power(chip?)` | Estimate BK4829 PA power tier (`OFF`, `WARN_BIAS0`, `TX LOW/MID/HIGH`) |
 | `speaker_state(chip?)` | Read-only virtual speaker telemetry (`PE1`, `PC15`, `SQ`, `RSSI`, `T1/T2`, `AF`, `VOL`, `TX`) |
 | `power_enforce(enable)`, `power_switch(on)` | Opt-in `PA11` `PWR_HOLD` latch enforcement (halts CPU with `POWER_OFF` when released) |

@@ -532,3 +532,23 @@
   B `RSSI: 174 SQ: 1` (`-73.0 dBm`) → A `MODE: RX 146.520` → B `RSSI: 64 SQ: 0`), `preflight --ptt` (`0 FAIL, 0 WARN`),
   `hello_starter.json` (**10/10 PASS**), `stage15_rf_and_power.json` (**16/16 PASS**), `rt950.py smoke`
   (**24 проверки**), регрессия **8/8** попиксельно совпала (`1м 53с`).
+
+### Этап 34 — ретрансляция цифровых пакетов FSK между двумя рациями, датчик температуры `ADC1` и заряд АКБ
+
+- **`emu/models/Bk4829.cs`:** добавлен `PopFskTxHex()` (читает `fskTxFifo` в hex и очищает только буфер передачи,
+  не трогая `fskRxFifo` / флаги приёма).
+- **`emu/link_radios.py`:** добавлена автоматическая ретрансляция FSK-пакетов (`PopFskTxHex` → `SendFsk` на
+  настроенный чип приёмника с `Level > -120 dBm`, пока несущая ещё стоит в эфире), флаг `--no-fsk` и поле
+  `fsk_forwarded` в отчёте `--json`.
+- **`emu/models/At32Adc.cs`:** добавлены датчик внутренней температуры `ch16` (`TempC`, `TempStatus`, `TempCurrentC`;
+  `25.0 °C = 0x6EE`, наклон `-4.2 мВ/°C`) и опциональная зарядка АКБ (`BatteryCharge`, `ChargeRateMvPerSec`,
+  `BatteryMaxMv`, `chg=on|off` в `BatteryStatus`).
+- **`emu/scenario.py` и `emu/mcp_server.py`:** добавлены `adc_temp`, `assert_temp` и параметры зарядки в
+  `battery_dynamic`.
+- **`examples/hello-rt950/main.c`:** выделен `adc1_read_ch(ch)`, добавлены консольные команды `UART4`: `temp`,
+  `fsktx` (`CAFEBABE` в `REG_5F`) и `fskrx` (чтение `REG_0B` и двух слов из `REG_5F`).
+  Сборка: `mcu.bin` **5 592 Б**, `hello.btf` **7 168 Б**.
+- **Проверки:** живой обмен FSK между двумя рациями (`A FSK -> B (bk0): CAFEBABE (rx=-73.0 dBm)`, `usart4.txt`
+  приёмника: `FSK RX: 0B=0x0050 W0=0xCAFE W1=0xBABE`), живой сценарий `ADC1` (`65.0 C / 0x61D`, заряд
+  `7000 → 7500 → 8400 мВ`, `VBAT: 8386 mV`), `preflight --boot --ptt` (`0 FAIL`, `1 WARN` от загрузчика),
+  `rt950.py smoke` (**25 проверок**), регрессия **8/8** попиксельно совпала (`1м 57с`).

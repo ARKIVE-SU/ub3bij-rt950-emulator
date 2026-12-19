@@ -405,6 +405,23 @@ def main():
     assert len(u) == 3 and u[0][0] == 0.5 and u[-1][1].endswith("13"), u
     print("OK  link_radios.py parsers & UART line expander verified")
 
+    # 23. Stage 34: FSK relay flag, ADC1 temperature & battery charge schema
+    p_lr = subprocess.run([sys.executable, os.path.join(ROOT, "emu", "link_radios.py"), "--help"],
+                          capture_output=True, text=True)
+    assert p_lr.returncode == 0 and "--no-fsk" in p_lr.stdout, p_lr.stdout + p_lr.stderr
+    s34_errs = _scen.validate_scenario({
+        "name": "adc temp and charge schema test",
+        "steps": [
+            {"op": "adc_temp", "celsius": 65.0},
+            {"op": "assert_temp", "min_c": 64.9, "max_c": 65.1, "contains": "0x61D"},
+            {"op": "battery_dynamic", "enable": True, "base_mv": 7000, "charge": True,
+             "charge_mv_per_sec": 500, "max_mv": 8400},
+            {"op": "assert_battery", "min_mv": 7000, "max_mv": 8400, "contains": "chg=on"},
+        ],
+    })
+    assert not s34_errs, s34_errs
+    print("OK  link_radios.py --no-fsk & ADC1 temp/charge scenario schema verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 
