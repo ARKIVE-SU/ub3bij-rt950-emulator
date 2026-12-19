@@ -200,6 +200,30 @@ def signal(mhz: float, dbm: float = -73.0, ctcss_hz: float = 0.0) -> str:
 
 
 @mcp.tool()
+def signal_audio(mhz: float, wav: str, dbm: float = -73.0, ctcss_hz: float = 0.0) -> str:
+    """Put a carrier with an attached 16-bit PCM WAV file on the air. The receiver automatically streams it into
+    ADC1 when squelch opens (and CTCSS matches if ctcss_hz > 0 and enabled on the receiver)."""
+    p = os.path.abspath(wav).replace("\\", "/")
+    S.need().do('bk0 SignalAudio %d %s %s "%s"' % (round(mhz * 1e6), dbm, ctcss_hz, p))
+    return S.mon.do("bk0 Air").strip()
+
+
+@mcp.tool()
+def rds_set(ps: str = "", rt: str = "", pi: int = 0x5254) -> str:
+    """Configure SI4732 RDS Group 0A (8-char PS station name) and Group 2A (RadioText). Empty ps and rt clears RDS."""
+    m = S.need()
+    if not ps and not rt:
+        m.do("si RdsClear")
+    else:
+        m.do("si RdsPi 0x%X" % (pi & 0xFFFF))
+        if ps:
+            m.do('si Rds "%s"' % ps.replace('"', ""))
+        if rt:
+            m.do('si RdsText "%s"' % rt.replace('"', ""))
+    return m.do("si Status").strip().strip('"')
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")

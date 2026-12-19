@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Clean-room smoke test suite (no Renode or firmware files required).
+
+    python tools/check_smoke.py
+
+Verifies:
+  1. Python syntax across emu/*.py and tools/*.py.
+  2. Clean-room generators: make_calibration.py, make_stock_fonts.py (when a TTF is available), ft8gen.py.
+  3. CPS session XOR round-trip across all 256 byte values.
+"""
+import glob
+import os
+import py_compile
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+CANDIDATE_TTFS = [
+    "C:/Windows/Fonts/arialbd.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
+
+def main():
+    # 1. Syntax check
+    py_files = sorted(glob.glob(os.path.join(ROOT, "emu", "*.py")) + glob.glob(os.path.join(ROOT, "tools", "*.py")))
+    assert py_files, "no Python files found"
+    for fp in py_files:
+        py_compile.compile(fp, doraise=True)
+    print("OK  py_compile (%d files)" % len(py_files))
+
+    # 2. Clean-room generators
+    with tempfile.TemporaryDirectory() as tmp:
+        blank = os.path.join(tmp, "blank.img")
+        cal = os.path.join(tmp, "cal.img")
+        fonts = os.path.join(tmp, "fonts.img")
+        wav = os.path.join(tmp, "ft8.wav")
+
+        # 2 MB blank SPI image (0xFF erased)
+        with open(blank, "wb") as f:
+            f.write(b"\xFF" * (2 * 1024 * 1024))
+
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_calibration.py"), blank, cal], check=True, capture_output=True)
+        cal_data = open(cal, "rb").read()
+        assert len(cal_data) == 2 * 1024 * 1024 and cal_data[0x00F200] == 0x81, "unexpected calibration output"
+        print("OK  make_calibration.py (2 MB, 0x00F200 gauge verified)")
+
+        ttf = next((p for p in CANDIDATE_TTFS if os.path.exists(p)), None)
+        if ttf:
+            subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_stock_fonts.py"), cal, fonts, "--ttf", ttf], check=True, capture_output=True)
+            font_data = open(fonts, "rb").read()
+            assert any(b != 0xFF for b in font_data[0x1CCF00:0x1CCF00 + 988]), "blank font glyph"
+            print("OK  make_stock_fonts.py (using %s)" % os.path.basename(ttf))
+        else:
+            print("SKIP make_stock_fonts.py (no candidate TTF found)")
+
+        subprocess.run([sys.executable, os.path.join(ROOT, "emu", "ft8gen.py"), "CQ UB3BIJ KO85", wav, "--slots", "1"], check=True, capture_output=True)
+        with open(wav, "rb") as f:
+            hdr = f.read(12)
+        assert len(hdr) == 12 and hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE", "bad WAV header"
+        print("OK  ft8gen.py (%d B, valid RIFF/WAVE)" % os.path.getsize(wav))
+
+    # 3. CPS XOR round-trip
+    sys.path.insert(0, HERE)
+    import cps_probe  # noqa: E402
+    sample = bytes(range(256))
+    for key in (b"BHT ", b"CO 7", b"A ES", b"\x12\x34\x56\x78"):
+        enc = cps_probe.xor_block(sample, key)
+        dec = cps_probe.xor_block(enc, key)
+        assert dec == sample, "CPS XOR round-trip failed for key %r" % (key,)
+    print("OK  cps_probe.xor_block round-trip (4 keys x 256 bytes)")
+
+    print("ALL SMOKE CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    main()

@@ -54,8 +54,7 @@ Be honest with your user about these; do not claim a change "works on the radio"
   peripherals complete at once (SPI transfers, ADC conversions, flash erase). Code that depends on real durations,
   race windows or interrupt latency is not tested by this.
 - **Analog and power.** No battery discharge, no supply sag on transmit, no thermal behaviour, no charging circuit.
-- **Missing devices.** Bluetooth module, GPS, USB, RDS data. The SI4732 takes an SSB patch download but does not run it. Code paths for these run
-  against nothing (or against a minimal "always ready" stub for the SI4732).
+- **Missing devices.** USB and battery charging. Bluetooth (`USART1`, `PB9`), GPS (`USART3`, `PA8`), and SI4732 RDS (`0A`/`2A`) are modelled behaviourally; the SI4732 accepts an SSB patch download but does not run the patch code.
 - **The stock firmware's resources.** Without a dump from a real radio, stock fonts/icons are absent.
 - **Speed.** Roughly 5–20× slower than real time. Plan scenarios in virtual seconds and keep them short.
 
@@ -103,15 +102,20 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 
 | Tool | What it does |
 |---|---|
-| `boot(image, spi?)` | Start the emulator with `mcu.bin` (and an SPI flash image). The firmware has not run yet |
+| `boot(image, spi?, name?, exact?, flash?)` | Start the emulator with `mcu.bin` (and SPI image; `flash` = `w25q128` or `zbit4m`). The firmware has not run yet |
 | `run_for(seconds)` | Advance virtual time; returns time, RX/TX and the PC. **Nothing happens between calls** |
 | `screenshot()` | The display as a PNG image (also saved as `shotN.png`) |
 | `press(key, ms)`, `hold(key, down)` | Front-panel keys: `MENU EXIT UP DOWN LEFT RIGHT VM SLOT STAR HASH 0-9`; `hold` also `PTT SIDE1 SIDE2` |
 | `ptt(down)` | PTT |
 | `radio()` | `TX <Hz>` / `RX`, each BK4829's tuned frequency and the level it hears |
-| `signal(mhz, dbm)`, `clear_air()` | Carriers on the air |
+| `signal(mhz, dbm, ctcss_hz?)`, `clear_air()` | Carriers on the air (optionally with CTCSS) |
+| `signal_audio(mhz, wav, dbm?, ctcss_hz?)` | Carrier with an attached WAV streamed into `adc1` when squelch (and CTCSS) opens |
 | `audio_in(wav, loop)`, `audio_stop()` | WAV into the receive audio input (FT8, tones) |
 | `audio_out()` | The transmit audio / beep WAVs recorded so far |
+| `gps_fix(lat, lon, alt?, force_power?)` | Enable NMEA-0183 GPS output on `USART3` (`$GPGGA`/`$GPVTG`/`$GPZDA`) |
+| `power_status()` | Read `PWR_HOLD (PA11)`, `BT_PWR (PB9)`, `GPS_PWR_N (PA8)`, `SW (PE0)` |
+| `bt_status()`, `bt_inject(text?, hex_bytes?, force_power?)` | Inspect/inject bytes into the Bluetooth UART (`USART1`, `PB9`) |
+| `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
 | `uart_read(port)`, `uart_write(text, port)` | Serial ports 1-5 (4 = programming cable; PocketFox's console) |
 | `registers(chip, regs)` | BK4829 registers |
 | `battery(mv)` | Battery voltage the firmware measures |

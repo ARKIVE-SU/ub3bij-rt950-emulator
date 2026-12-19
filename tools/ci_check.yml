@@ -17,17 +17,8 @@ jobs:
       - name: Install Python dependencies
         run: pip install pillow numpy scipy
 
-      - name: Syntax-check Python modules and tools
-        run: python -m py_compile emu/*.py tools/*.py
-
-      - name: Smoke-test clean-room generators
-        run: |
-          python tools/make_calibration.py /tmp/cal.img
-          python tools/make_stock_fonts.py /tmp/fonts.img
-          python emu/ft8gen.py "CQ UB3BIJ KO85" /tmp/ft8.wav --slots 1
-          test -s /tmp/cal.img
-          test -s /tmp/fonts.img
-          test -s /tmp/ft8.wav
+      - name: Run clean-room smoke suite
+        run: python tools/check_smoke.py
 
       - name: Ensure no firmware or dump binaries are committed
         run: |

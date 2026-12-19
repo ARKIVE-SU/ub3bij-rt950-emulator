@@ -13,6 +13,7 @@
 // Monitor: bk0 Peek 0x30 / bk0 Poke 0x02 0x0123 / bk0 Trace true / bk0 Stats
 // The air (shared by both chips): bk0 Signal 146520000 -80  (a carrier, Hz and dBm)
 //   bk0 SignalTone 146520000 -80 88.5  (the same with a CTCSS tone, Hz) / bk0 Clear / bk0 Air
+//   bk0 SignalAudio 146520000 -73 0 "path.wav"  (starts adc1 Stream when squelch & CTCSS open, stops on close)
 // What the receiver reads:
 //   REG_67 RSSI <8:0>, half dB: dBm = value / 2 - 160. The strongest carrier within 12.5 kHz of the tuned frequency
 //     (REG_39:REG_38, 10 Hz steps), less 30 dB from 6.25 kHz off; else the noise floor, -128 dBm.
@@ -74,7 +75,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
-            squelchOpen = false; toneFound = false; ctc1 = 0;
+            squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
         }
 
         public uint ReadDoubleWord(long offset) { return 0; }
@@ -191,6 +192,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // ---- receiver state: squelch with hysteresis, CTCSS, interrupts ----
         private bool squelchOpen, toneFound;
         private ushort ctc1;
+        private string activeAirWav;
 
         private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
         private int Noise() { var d = Level(); return d <= NoiseFloor ? 72 : Math.Max(3, 72 - (int)(d - NoiseFloor)); }
@@ -207,14 +209,50 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             else { open = !(rssi < (regs[0x78] & 0xFF) || noise > ((regs[0x4F] >> 8) & 0x7F) || glitch > gClose); }
             if(open != squelchOpen) { squelchOpen = open; Raise(open ? 3 : 2); }
 
+            var ctcssRequired = ctc1 != 0 && (regs[0x51] & 0x1000) != 0;
             var found = false;
-            if(open && ctc1 != 0 && (regs[0x51] & 0x1000) != 0)
+            if(open && ctcssRequired)
             {
                 var want = ctc1 / ToneFactor();
                 var t = Tone();
                 found = want > 0 && t > 0 && Math.Abs(t - want) <= want * 0.01;
             }
             if(found != toneFound) { toneFound = found; Raise(found ? 7 : 6); }
+
+            // Gate carrier-attached WAV audio into adc1 on squelch (and matching CTCSS when enabled).
+            double unusedTone; string wav;
+            Receive(out unusedTone, out wav);
+            if(squelchOpen && !string.IsNullOrEmpty(wav) && (!ctcssRequired || toneFound))
+            {
+                if(activeAirWav != wav) { StartAirAudio(wav); }
+            }
+            else if(activeAirWav != null)
+            {
+                StopAirAudio();
+            }
+        }
+
+        private void StartAirAudio(string path)
+        {
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus.adc1", out per) || per == null) { return; }
+            var mi = per.GetType().GetMethod("Stream", new[] { typeof(string), typeof(bool) });
+            if(mi != null)
+            {
+                mi.Invoke(per, new object[] { path, false });
+                activeAirWav = path;
+                if(Trace) { this.Log(LogLevel.Info, "BK air audio -> adc1: {0}", path); }
+            }
+        }
+
+        private void StopAirAudio()
+        {
+            if(activeAirWav == null) { return; }
+            activeAirWav = null;
+            IPeripheral per;
+            if(!machine.TryGetByName("sysbus.adc1", out per) || per == null) { return; }
+            var mi = per.GetType().GetMethod("StreamStop", Type.EmptyTypes);
+            mi?.Invoke(per, null);
         }
 
         private void Raise(int bit)
@@ -252,14 +290,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- the air ----
         private const double NoiseFloor = -128;
-        // A carrier on the air: level (dBm) and an optional CTCSS tone (Hz, 0 = none).
-        private struct Carrier { public double Dbm; public double Tone; }
+        // A carrier on the air: level (dBm), optional CTCSS tone (Hz, 0 = none), optional receive WAV path.
+        private struct Carrier { public double Dbm; public double Tone; public string Wav; }
         private static readonly System.Collections.Generic.Dictionary<long, Carrier> air = new System.Collections.Generic.Dictionary<long, Carrier>();
         public long TunedHz => (((long)regs[0x39] << 16) | regs[0x38]) * 10;
         public void Signal(long hz, double dbm) { SignalTone(hz, dbm, 0); }
-        public void SignalTone(long hz, double dbm, double toneHz) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz }; } }
-        public void Remove(long hz) { lock(air) { air.Remove(hz); } }
-        public void Clear() { lock(air) { air.Clear(); } }
+        public void SignalTone(long hz, double dbm, double toneHz) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz, Wav = null }; } }
+        public void SignalAudio(long hz, double dbm, double toneHz, string wavPath) { lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = toneHz, Wav = wavPath }; } }
+        public void Remove(long hz) { lock(air) { air.Remove(hz); } Update(); }
+        public void Clear() { lock(air) { air.Clear(); } StopAirAudio(); }
         public string Air()
         {
             var sb = new System.Text.StringBuilder();
@@ -267,7 +306,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 foreach(var kv in air)
                 {
-                    sb.AppendFormat("{0} Hz {1} dBm{2}; ", kv.Key, kv.Value.Dbm, kv.Value.Tone > 0 ? " tone " + kv.Value.Tone + " Hz" : "");
+                    sb.AppendFormat("{0} Hz {1} dBm{2}{3}; ", kv.Key, kv.Value.Dbm,
+                        kv.Value.Tone > 0 ? " tone " + kv.Value.Tone + " Hz" : "",
+                        !string.IsNullOrEmpty(kv.Value.Wav) ? " wav " + System.IO.Path.GetFileName(kv.Value.Wav) : "");
                 }
             }
             sb.AppendFormat("tuned {0} Hz, level {1} dBm, squelch {2}", TunedHz, Level(), squelchOpen ? "open" : "closed");
@@ -280,9 +321,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private double Receive(out double tone)
         {
+            string wav;
+            return Receive(out tone, out wav);
+        }
+
+        private double Receive(out double tone, out string wav)
+        {
             var f = TunedHz;
             var best = NoiseFloor;
             tone = 0;
+            wav = null;
             lock(air)
             {
                 foreach(var kv in air)
@@ -290,7 +338,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     var off = Math.Abs(kv.Key - f);
                     if(off > 12500) { continue; }
                     var d = kv.Value.Dbm - (off > 6250 ? 30 : 0);
-                    if(d > best) { best = d; tone = kv.Value.Tone; }
+                    if(d > best) { best = d; tone = kv.Value.Tone; wav = kv.Value.Wav; }
                 }
             }
             return best;

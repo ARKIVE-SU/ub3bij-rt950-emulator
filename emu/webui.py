@@ -155,18 +155,18 @@ button:active,button.on{background:#6a8cff;color:#fff}
 .info{max-width:340px;line-height:1.5}#rb{margin-top:6px;padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}code{background:#333;padding:1px 4px;border-radius:3px}
 </style></head><body><div class="radio"><img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div></div>
-<div class="info"><h3>RT-950 Pro emulator</h3><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p>Hold a button with the mouse, or use the
+<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><p id="hint">Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
-<h4>On the air</h4><p>A carrier the receiver hears (both chips):<br>
-<input id="hz" value="146.520" size="8"> MHz <input id="dbm" value="-70" size="4"> dBm <input id="tone" value="0" size="5"> Hz CTCSS<br>
-<button onclick="sig(1)">Transmit carrier</button> <button onclick="sig(0)">Clear the air</button></p>
-<h4>GPS (USART3 NMEA)</h4><p>
+<h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
+<input id="hz" value="146.520" size="8"> <span data-i18n="mhz">MHz</span> <input id="dbm" value="-70" size="4"> <span data-i18n="dbm">dBm</span> <input id="tone" value="0" size="5"> <span data-i18n="ctcss">Hz CTCSS</span><br>
+<button onclick="sig(1)" data-i18n="txBtn">Transmit carrier</button> <button onclick="sig(0)" data-i18n="clrBtn">Clear the air</button></p>
+<h4 data-i18n="gpsH">GPS (USART3 NMEA)</h4><p>
 <input id="glat" value="55.7558" size="8"> lat <input id="glon" value="37.6173" size="8"> lon <input id="galt" value="150" size="4"> m<br>
-<button onclick="gps(1)">Set GPS fix</button> <button onclick="gps(0)">GPS off</button></p>
-<h4>Receive audio</h4><p>A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):<br>
+<button onclick="gps(1)" data-i18n="gpsOn">Set GPS fix</button> <button onclick="gps(0)" data-i18n="gpsOff">GPS off</button></p>
+<h4 data-i18n="wavH">Receive audio</h4><p><span data-i18n="wavD">A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):</span><br>
 <input id="wav" size="34" placeholder="/path/to/file.wav"><br>
-<button onclick="wav(1)">Play into radio</button> <button onclick="wav(0)">Stop</button></p></div>
+<button onclick="wav(1)" data-i18n="wavOn">Play into radio</button> <button onclick="wav(0)" data-i18n="wavOff">Stop</button></p></div>
 <script>
 const L=[["MENU","MENU"],["UP","▲"],["DOWN","▼"],["EXIT","EXIT"],["LEFT","◀"],["RIGHT","▶"],["SLOT","A/B/C"],["VM","V/M"],
 ["1","1"],["2","2"],["3","3"],["STAR","*"],["4","4"],["5","5"],["6","6"],["0","0"],["7","7"],["8","8"],["9","9"],["HASH","#"]];
@@ -193,10 +193,29 @@ const KB={'Enter':'MENU','Escape':'EXIT','Backspace':'EXIT','ArrowUp':'UP','Arro
 const held={};document.onkeydown=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();if(held[k])return;held[k]=1;
  document.getElementById('k_'+k)?.classList.add('on');send(k,1)};
 document.onkeyup=e=>{const k=KB[e.key];if(!k)return;e.preventDefault();delete held[k];document.getElementById('k_'+k)?.classList.remove('on');send(k,0)};
-let last=-1;async function tick(){try{const s=await (await fetch('/state')).json();
- document.getElementById('st').textContent='virtual time '+s.vtime.toFixed(1)+' s, speed '+(s.speed*100).toFixed(0)+'% of real time';
+const I18N={
+ en:{title:"RT-950 Pro emulator",hint:"Hold a button with the mouse, or use the PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>V</code> V/M, <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.",
+  airH:"On the air",airD:"A carrier the receiver hears (both chips):",mhz:"MHz",dbm:"dBm",ctcss:"Hz CTCSS",txBtn:"Transmit carrier",clrBtn:"Clear the air",
+  gpsH:"GPS (USART3 NMEA)",gpsOn:"Set GPS fix",gpsOff:"GPS off",
+  wavH:"Receive audio",wavD:"A 16-bit WAV file played into the receiver's audio input (FT8, APRS, tones):",wavOn:"Play into radio",wavOff:"Stop",
+  rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
+ ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
+  airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
+  gpsH:"GPS (USART3 NMEA)",gpsOn:"Задать координаты",gpsOff:"Выкл GPS",
+  wavH:"Звук на вход",wavD:"16-битный WAV в аудиовход приёмника (FT8, APRS, тоны):",wavOn:"Подать в рацию",wavOff:"Стоп",
+  rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
+};
+const _qp=new URLSearchParams(location.search).get('lang');
+let LANG=(_qp==='ru'||_qp==='en')?_qp:(localStorage.getItem('lang')||((navigator.language||'').toLowerCase().startsWith('ru')?'ru':'en'));
+function applyLang(){const t=I18N[LANG];document.documentElement.lang=LANG;
+ document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(t[k])el.textContent=t[k]});
+ document.getElementById('hint').innerHTML=t.hint;document.getElementById('langBtn').textContent=LANG==='ru'?'EN':'RU'}
+function toggleLang(){LANG=LANG==='ru'?'en':'ru';localStorage.setItem('lang',LANG);applyLang()}
+applyLang();
+let last=-1;async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
+ document.getElementById('st').textContent=t.st(s.vtime,s.speed);
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
- rb.textContent=tx?'TRANSMITTING '+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' MHz':'receiving';rb.className=tx?'tx':'';
+ rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
  if(s.power)document.getElementById('pw').textContent=s.power;
  if(s.frame!=last){last=s.frame;document.getElementById('lcd').src='/lcd.png?'+s.frame}}catch(e){}setTimeout(tick,300)}tick();
 </script></body></html>"""

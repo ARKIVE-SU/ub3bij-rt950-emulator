@@ -78,7 +78,8 @@ timing, register file, RSSI, noise,
 squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, frequency scan; shared "air"),
 SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, always ready), watchdog.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
-`run.py --profile` samples PC hotspots.
+`bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `run.py --profile` samples PC
+hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `webui.py` has a RU/EN toggle.
 
 ## Quick start
 

@@ -49,8 +49,8 @@ python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--port
 Open http://127.0.0.1:8950. The emulator runs in slices of `--slice` virtual seconds; between slices the panel
 applies your key presses and refreshes the screen. Shown: the screen, the keypad, side keys and PTT, a
 **TRANSMITTING** badge with the frequency while the firmware transmits, live power pin telemetry (`PWR_HOLD`,
-`BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a **GPS (USART3 NMEA)** box, and a
-**Receive audio** box (path of a WAV file).
+`BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm, CTCSS Hz), a **GPS (USART3 NMEA)** box, a
+**Receive audio** box (path of a WAV file), and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
 
 ## CPS over TCP
 
@@ -226,6 +226,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 ## Regression
 
 ```bash
+python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
 ```
@@ -248,7 +249,7 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `board` (PTT, side keys, detects) | `Set "E3" false` · `Press "E5" ms` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalAudio hz dbm toneHz "file.wav"` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
