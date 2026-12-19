@@ -386,6 +386,16 @@ def main():
     assert p_u.returncode == 2, (p_u.returncode, p_u.stdout, p_u.stderr)
     print("OK  rt950.py unified CLI (--help, setup --url-only, unknown rc=2) verified")
 
+    # 21. Cortex-M4 crash / HardFault decoder
+    import crash_report  # noqa: E402
+    assert crash_report.decode_icsr(3)["exception"] == "HardFault" and crash_report.decode_icsr(3)["in_fault"]
+    assert crash_report.decode_icsr(0)["exception"] == "Thread" and not crash_report.decode_icsr(0)["in_fault"]
+    cflags = crash_report.decode_cfsr((1 << 16) | (1 << 9) | (1 << 15))
+    assert cflags == ["PRECISERR", "BFARVALID", "UNDEFINSTR"], cflags
+    assert crash_report.decode_hfsr(1 << 30) == ["FORCED"]
+    assert "crash" in p_h.stdout, p_h.stdout
+    print("OK  crash_report.py ICSR/CFSR/HFSR decoders & rt950.py crash verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

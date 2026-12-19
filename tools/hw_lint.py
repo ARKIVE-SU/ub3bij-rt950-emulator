@@ -25,6 +25,7 @@ ROOT = os.path.dirname(HERE)
 EMU = os.path.join(ROOT, "emu")
 sys.path.insert(0, HERE)
 sys.path.insert(0, EMU)
+import crash_report  # noqa: E402
 import fwunpack  # noqa: E402
 import run  # noqa: E402
 from webui import Monitor, ppm_to_png  # noqa: E402
@@ -42,7 +43,8 @@ def _to_int(s: str) -> int:
 
 
 def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
-         ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "", boot: bool = False) -> dict:
+         ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "", boot: bool = False,
+         elf: str = "") -> dict:
     checks = []
 
     def add(level: str, check: str, detail: str) -> None:
@@ -87,6 +89,12 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
             add("FAIL", "boot_state", "CPU halted=%s PC=%s" % (halted_s, pc_s))
         else:
             add("OK", "boot_state", "running at PC=%s after %.1f s" % (pc_s, seconds))
+
+        cr = crash_report.inspect_monitor(mon, elf=elf)
+        if cr["faulted"]:
+            add("FAIL", "fault_state", cr["summary"])
+        else:
+            add("OK", "fault_state", cr["summary"])
 
         if boot:
             if pc < run.APP_BASE:
@@ -210,12 +218,13 @@ def main() -> None:
     ap.add_argument("--ptt", action="store_true", help="hold PTT and verify BK4829 TX/PA registers and clean return to RX")
     ap.add_argument("--ptt-seconds", type=float, default=0.8, help="virtual seconds to hold PTT with --ptt")
     ap.add_argument("--boot", action="store_true", help="boot through the real stock bootloader (work/bootloader.bin or RT950_BOOTLOADER)")
+    ap.add_argument("--elf", default="", help="optional matching ELF for fault symbolization")
     ap.add_argument("--screenshot", default="", help="optional path to save LCD screenshot PNG after boot")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
     res = lint(a.image, spi=a.spi, flash=a.flash, seconds=a.seconds, name=a.name,
-               ptt=a.ptt, ptt_seconds=a.ptt_seconds, screenshot_out=a.screenshot, boot=a.boot)
+               ptt=a.ptt, ptt_seconds=a.ptt_seconds, screenshot_out=a.screenshot, boot=a.boot, elf=a.elf)
     if a.json:
         print(json.dumps(res, indent=2))
     else:

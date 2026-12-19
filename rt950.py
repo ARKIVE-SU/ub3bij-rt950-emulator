@@ -27,6 +27,7 @@ COMMANDS = [
     ]),
     ("Reverse engineering & diffs", [
         ("spi",      "tools/spi_inspect.py",    [],            "Map, hexdump, or diff SPI flash images"),
+        ("crash",    "tools/crash_report.py",   [],            "Diagnose Cortex-M4 HardFault/BusFault/UsageFault (+ --elf)"),
         ("diff",     "tools/screen_diff.py",    [],            "Visual LCD PNG screenshot diff"),
         ("trace",    "tools/trace_diff.py",     [],            "Export or compare BK4829 traces"),
         ("caltrace", "tools/caltrace.py",       [],            "Differential SPI calibration -> BK4829 tracer"),

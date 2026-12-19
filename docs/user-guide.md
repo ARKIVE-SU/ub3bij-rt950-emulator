@@ -300,9 +300,10 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **Visual LCD screenshot diff:** `python tools/screen_diff.py before.png after.png --out diff.png [--fail-on-diff]` (`emu/regress.py` generates `diff.png` automatically when a case differs).
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.
+- **Where it is now:** `state.txt` has the final PC and SP; Renode's `cpu PC`, `cpu GetRegister 14` work in `--then`.
 - **GDB:** add `--extra "machine StartGdbServer 3333"` and `--serve 1350`, then `arm-none-eabi-gdb your.elf`,
   `target remote :3333`. Renode's GDB stub supports breakpoints, watchpoints and stepping.
-- **Where it is now:** `state.txt` has the final PC and SP; Renode's `cpu PC`, `cpu GetRegister 14` work in `--then`.
+- **Cortex-M4 crash / HardFault analyzer:** `python rt950.py crash work/<fw>/mcu.bin [--elf build/fw.elf] [--seconds 2]` decodes `ICSR`/`CFSR`/`HFSR`/`MMFAR`/`BFAR`, unwinds the stacked exception frame, and symbolizes faulting addresses (`hw_lint.py` and `preflight.py` run this check automatically).
 
 ## Regression
 

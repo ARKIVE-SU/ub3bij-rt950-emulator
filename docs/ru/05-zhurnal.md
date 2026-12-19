@@ -504,3 +504,17 @@
 - **Проверки:** `PocketFox --fast` `16.09 с` (`3.22×`), `webui POST /fast?on=1` (`fast: true`),
   `rt950.py inspect` (OK), `rt950.py smoke` (**32 Python-файла, 104 чистых файла**), сквозной FT8-сценарий
   и регрессия **8/8** попиксельно совпала.
+
+### Этап 32 — анализатор падений Cortex-M4 (`tools/crash_report.py`) и проверка `fault_state`
+
+- **`tools/crash_report.py`:** чистый (0BSD, stdlib) анализатор `HardFault` / `MemManage` / `BusFault` / `UsageFault`:
+  читает регистры SCB (`ICSR`, `CFSR`, `HFSR`, `MMFAR`, `BFAR`), расшифровывает биты MMFSR/BFSR/UFSR/HFSR,
+  раскручивает фрейм исключения на стеке (с автопоиском сквозь пролог C-обработчика) и символизирует адреса
+  через `arm-none-eabi-addr2line` при передаче `--elf`.
+- **`tools/hw_lint.py`, `rt950.py`, `emu/mcp_server.py`:** добавлена автоматическая проверка `fault_state` во всех
+  прогонах `hw_lint`/`preflight` (ловит тихие зависания в `Fault_Handler`), команда `rt950.py crash` и MCP-инструмент
+  `crash_report`.
+- **Проверки:** живой скомпилированный тест на C с `.hword 0xDE00` (`HardFault [FORCED, UNDEFINSTR]`,
+  `faulting PC=0x0800380A`, раскручен фрейм `0x20017FD0`, символизированы `Fault_Handler`, `trigger_bad_insn`,
+  `Reset_Handler`), `hw_lint` на `hello-rt950` (`OK fault_state`, `0 FAIL, 0 WARN`), `rt950.py smoke`
+  (**33 Python-файла, 105 чистых файлов**), регрессия **8/8** попиксельно совпала.

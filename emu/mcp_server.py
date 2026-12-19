@@ -292,6 +292,16 @@ def spi_trace_reads(enable: bool = True, min_addr: int = 0, max_addr: int = -1) 
 
 
 @mcp.tool()
+def crash_report(elf: str = "") -> str:
+    """Inspect Cortex-M4 SCB fault registers (ICSR/CFSR/HFSR/MMFAR/BFAR), unwind stacked frame, and optionally symbolize with an ELF."""
+    tools_dir = os.path.join(ROOT, "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import crash_report as _cr  # noqa: E402
+    return json.dumps(_cr.inspect_monitor(S.need(), elf=elf), indent=2)
+
+
+@mcp.tool()
 def clear_air() -> str:
     """Remove every carrier from the air."""
     S.need().do("bk0 Clear")
