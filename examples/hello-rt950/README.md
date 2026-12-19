@@ -9,9 +9,11 @@ What it does:
 2. Turns on LCD backlight (`PC6`) and green RX LED (`PC14`).
 3. Prints `"Hello RT-950 Pro! (0BSD starter)"` to `UART4` (`PC10`/`PC11`, 115200 8N1).
 4. Bit-bangs `BK4829 #0 REG_00` (`AfterFall` timing) and prints `"BK4829 VHF ID: 0x4829"`.
-5. Initializes the `ST7789V` display and draws a status screen.
-6. Polls `PTT` (`PE3`, active-low): holding PTT flips LEDs (`PC13` red / `PC14` green), updates the screen to `TX ACTIVE`,
-   and logs `PTT DOWN` / `PTT UP` on `UART4`.
+5. Reads live battery voltage from `ADC1` channel 1 (`PA1`) and prints `"VBAT: <mv> mV"`.
+6. Initializes the `ST7789V` display and draws a status screen (including live `VBAT`).
+7. Polls `PTT` (`PE3`, active-low): holding PTT flips LEDs (`PC13` red / `PC14` green), drives `BK4829 #0` TX on
+   146.520 MHz (`REG_36=0xAA3F`, `REG_37=0x9F1F`) with a 1750 Hz tone (`REG_70`/`REG_71`), updates the screen to
+   `TX ACTIVE`, and logs `PTT DOWN` / `PTT UP` on `UART4`. Releasing PTT cleanly returns to RX.
 
 ## Build, lint, and run (60 seconds)
 

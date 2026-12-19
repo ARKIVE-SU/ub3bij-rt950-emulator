@@ -88,9 +88,9 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass, accelerated by opt-in `W25qFlash` `TraceReads` read-range logging);
 `tools/trace_diff.py` exports and compares BK4829 register traces between real-hardware logic analyzer captures (CSV/JSON) and `renode.log`;
 `tools/make_demo_gif.py` builds captioned animated GIF showcases from LCD screenshots (example: [Stock V0.27 + 7 stand-in fonts](docs/media/stock-fonts-demo.gif));
-`examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, PTT);
+`examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, live `ADC1` VBAT, PTT → BK4829 TX + 1750 Hz tone; passes `preflight.py --ptt` with `0 FAIL, 0 WARN`);
 `docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
-`tools/make_bundle.py` builds a clean portable ZIP (`Dockerfile` runs the emulator in a container);
+`tools/make_bundle.py` builds a clean portable ZIP (with optional `--sha256` checksum; `Dockerfile` runs the emulator in a container);
 `emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`);
 `webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, PA power tier badge,
 live audio playback (`/audio-out`), Web Audio virtual speaker (BK4829 `TONE1`/`TONE2` & squelch hiss gated by `PE1`),

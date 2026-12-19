@@ -272,6 +272,32 @@ def main():
         assert ghdr in (b"GIF89a", b"GIF87a") and os.path.getsize(gifp) > 50, "bad GIF output"
     print("OK  make_demo_gif.py (valid GIF89a, 2 captioned frames)")
 
+    # 16. caltrace TraceReads parsing & hw_lint missing-bootloader guard
+    import caltrace  # noqa: E402
+    import hw_lint  # noqa: E402
+    import run as emu_run  # noqa: E402
+    with tempfile.TemporaryDirectory() as tmp:
+        clog = os.path.join(tmp, "renode.log")
+        open(clog, "w", encoding="utf-8").write(
+            "[00:00:01.0000] [INFO] spi2.spiFlash: W25Q: read 0x00F230 +16\n"
+            "[00:00:01.0010] [INFO] bk0: BK write 0x37 = 0x9F1F\n"
+        )
+        c_writes, c_addrs, c_ranges = caltrace.parse_renode_log(clog, 0xF000, 0x300)
+        assert len(c_writes) == 1 and c_writes[0] == ("bk0", 0x37, 0x9F1F), c_writes
+        assert len(c_addrs) == 16 and c_ranges == [(0xF230, 16)], (len(c_addrs), c_ranges)
+
+        dummy_bin = os.path.join(tmp, "mcu.bin")
+        open(dummy_bin, "wb").write(b"\x00" * 0x810)
+        old_bl = emu_run.BOOTLOADER
+        try:
+            emu_run.BOOTLOADER = os.path.join(tmp, "does_not_exist.bin")
+            res = hw_lint.lint(dummy_bin, boot=True, name="smoke-nobl")
+            assert res["fails"] >= 1, res
+            assert any(c["level"] == "FAIL" and c["check"] == "bootloader" for c in res["checks"]), res
+        finally:
+            emu_run.BOOTLOADER = old_bl
+    print("OK  caltrace.py TraceReads parser & hw_lint.py missing-bootloader guard verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

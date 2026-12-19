@@ -5,8 +5,9 @@
 //   - Front-panel LEDs (PC13 red TX, PC14 green RX) and LCD backlight (PC6)
 //   - UART4 serial console (PC10/PC11, 115200 8N1 at default 8 MHz HICK)
 //   - Bit-banged 3-wire BK4829 #0 ID read (REG_00 == 0x4829, AfterFall timing)
+//   - ADC1 channel 1 battery readout (PA1 -> VBAT mV on UART4 and LCD)
 //   - ST7789V 8-bit 8080 LCD drawing (PD8-PD15, PD0 WR#, PD1 CS#, PD3 D/C#)
-//   - Live PTT polling (PE3, active-low) -> LEDs, LCD status bar, UART4 log
+//   - Live PTT polling (PE3, active-low) -> LEDs, LCD, BK4829 TX + 1750 Hz tone, UART4 log
 #include <stdint.h>
 
 #define REG32(addr) (*(volatile uint32_t *)(addr))
@@ -33,6 +34,12 @@
 #define UART4_DT    REG32(UART4_BASE + 0x04u)
 #define UART4_BAUDR REG32(UART4_BASE + 0x08u)
 #define UART4_CTRL1 REG32(UART4_BASE + 0x0Cu)
+
+#define ADC1_BASE   0x40012400u
+#define ADC1_STS    REG32(ADC1_BASE + 0x00u)
+#define ADC1_CTRL2  REG32(ADC1_BASE + 0x08u)
+#define ADC1_OSQ3   REG32(ADC1_BASE + 0x34u)
+#define ADC1_ODT    REG32(ADC1_BASE + 0x4Cu)
 
 #define LCD_W 240u
 #define LCD_H 320u
@@ -93,6 +100,71 @@ static void uart4_put_hex16(uint16_t v) {
     for (int i = 12; i >= 0; i -= 4) {
         uart4_putc(hex[(v >> i) & 0xFu]);
     }
+}
+
+static void fmt_u32(char out[11], uint32_t v) {
+    char tmp[10];
+    int n = 0;
+    if (v == 0u) {
+        out[0] = '0';
+        out[1] = '\0';
+        return;
+    }
+    while (v > 0u && n < 10) {
+        tmp[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    for (int i = 0; i < n; i++) {
+        out[i] = tmp[n - 1 - i];
+    }
+    out[n] = '\0';
+}
+
+static void uart4_put_u32(uint32_t v) {
+    char buf[11];
+    fmt_u32(buf, v);
+    uart4_puts(buf);
+}
+
+// ---- ADC1 channel 1 (PA1) battery voltage readout ----
+static uint32_t adc1_read_vbat_mv(void) {
+    gpio_mode(GPIOA_BASE, 1, 0x0u);   // PA1 analog input
+    ADC1_OSQ3 = 1u;                   // ordinary sequence channel 1
+    ADC1_CTRL2 = (1u << 0) | (1u << 22);  // ADCON | OCSWTRG
+    while ((ADC1_STS & 0x02u) == 0u) {}
+    uint32_t raw = ADC1_ODT & 0xFFFu;
+    return ((raw >> 4) * 482u) / 10u; // matches At32Adc / Ferrite scaling
+}
+
+// ---- BK4829 #0 (VHF) 3-wire write ----
+static void bk4829_write0(uint8_t reg, uint16_t val) {
+    gpio_set(GPIOE_BASE, 15);
+    gpio_set(GPIOE_BASE, 8);
+    gpio_clr(GPIOE_BASE, 10);
+    gpio_mode(GPIOE_BASE, 8, 0x3u);
+    gpio_mode(GPIOE_BASE, 15, 0x3u);
+    gpio_mode(GPIOE_BASE, 10, 0x3u);
+    gpio_mode(GPIOE_BASE, 11, 0x3u);
+
+    uint8_t addr = (uint8_t)(reg & 0x7Fu);  // bit 7 = 0 -> write
+    gpio_clr(GPIOE_BASE, 8);                // CS# low
+    for (int i = 7; i >= 0; i--) {
+        if ((addr >> i) & 1u) gpio_set(GPIOE_BASE, 11);
+        else                  gpio_clr(GPIOE_BASE, 11);
+        gpio_set(GPIOE_BASE, 10);
+        delay_nop(2);
+        gpio_clr(GPIOE_BASE, 10);
+        delay_nop(2);
+    }
+    for (int i = 15; i >= 0; i--) {
+        if ((val >> i) & 1u) gpio_set(GPIOE_BASE, 11);
+        else                 gpio_clr(GPIOE_BASE, 11);
+        gpio_set(GPIOE_BASE, 10);
+        delay_nop(2);
+        gpio_clr(GPIOE_BASE, 10);
+        delay_nop(2);
+    }
+    gpio_set(GPIOE_BASE, 8);                // CS# high
 }
 
 // ---- BK4829 #0 (VHF) 3-wire read with AfterFall timing ----
@@ -307,19 +379,30 @@ int main(void) {
     uart4_put_hex16(id);
     uart4_puts("\r\n");
 
+    // 5b. Read live battery voltage from ADC1 channel 1 (PA1)
+    uint32_t vbat_mv = adc1_read_vbat_mv();
+    uart4_puts("VBAT: ");
+    uart4_put_u32(vbat_mv);
+    uart4_puts(" mV\r\n");
+
     // 6. Initialize display and render status screen
     lcd_init();
     lcd_fill_rect(0, 0, LCD_W, LCD_H, COL_BG);
     lcd_fill_rect(0, 0, LCD_W, 48, COL_BAR);
     lcd_text(22, 17, "HELLO RT-950 PRO", COL_WHITE, COL_BAR, 2);
 
-    lcd_text(20, 78, "0BSD STARTER FW", COL_CYAN, COL_BG, 2);
-    lcd_text(20, 118, "BK4829 ID:", COL_MUTED, COL_BG, 2);
+    lcd_text(20, 68, "0BSD STARTER FW", COL_CYAN, COL_BG, 2);
+    lcd_text(20, 100, "BK4829 ID:", COL_MUTED, COL_BG, 2);
     char id_str[7];
     fmt_hex16(id_str, id);
-    lcd_text(146, 118, id_str, COL_WHITE, COL_BG, 2);
-    lcd_text(20, 152, "PA11 LATCH: ON", COL_MUTED, COL_BG, 2);
-    lcd_text(20, 180, "HOLD PTT FOR TX", COL_MUTED, COL_BG, 2);
+    lcd_text(146, 100, id_str, COL_WHITE, COL_BG, 2);
+    lcd_text(20, 128, "VBAT:", COL_MUTED, COL_BG, 2);
+    char vbat_str[11];
+    fmt_u32(vbat_str, vbat_mv);
+    lcd_text(86, 128, vbat_str, COL_WHITE, COL_BG, 2);
+    lcd_text(146, 128, "MV", COL_MUTED, COL_BG, 2);
+    lcd_text(20, 156, "PA11 LATCH: ON", COL_MUTED, COL_BG, 2);
+    lcd_text(20, 182, "HOLD PTT FOR TX", COL_MUTED, COL_BG, 2);
 
     int last_tx = -1;
     for (;;) {
@@ -328,10 +411,22 @@ int main(void) {
             if (tx) {
                 gpio_set(GPIOC_BASE, 13);
                 gpio_clr(GPIOC_BASE, 14);
+                bk4829_write0(0x37u, 0x9F1Fu);  // LDO/DSP/XTAL/BG on
+                bk4829_write0(0x38u, 0x9260u);  // 146.520 MHz low
+                bk4829_write0(0x39u, 0x00DFu);  // 146.520 MHz high
+                bk4829_write0(0x36u, 0xAA3Fu);  // PA bias 170 -> TX HIGH
+                bk4829_write0(0x71u, 0x4694u);  // 1750 Hz TONE1
+                bk4829_write0(0x70u, 0x8050u);  // TONE1 enable
+                bk4829_write0(0x30u, 0xBFF3u);  // TX enable
                 uart4_puts("PTT DOWN\r\n");
             } else {
                 gpio_clr(GPIOC_BASE, 13);
                 gpio_set(GPIOC_BASE, 14);
+                if (last_tx == 1) {
+                    bk4829_write0(0x70u, 0x0000u);  // TONE1 off
+                    bk4829_write0(0x30u, 0xBFF1u);  // RX mode
+                    bk4829_write0(0x36u, 0x003Fu);  // PA bias 0
+                }
                 if (last_tx >= 0) uart4_puts("PTT UP\r\n");
             }
             draw_status(tx);
@@ -355,8 +450,8 @@ void Reset_Handler(void) {
     dst = &_sbss;
     while (dst < &_ebss) *dst++ = 0u;
 
-    // Enable IOMUX + GPIOA..E (APB2) and UART4 (APB1).
-    CRM_APB2EN |= 0x0000007Du;
+    // Enable IOMUX + GPIOA..E + ADC1 (APB2) and UART4 (APB1).
+    CRM_APB2EN |= 0x0000007Du | (1u << 9);
     CRM_APB1EN |= (1u << 19);
 
     main();

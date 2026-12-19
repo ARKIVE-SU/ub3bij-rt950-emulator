@@ -386,3 +386,19 @@
 - **Проверки:** `preflight.py hello.btf --boot --ptt` (`OK bootloader_handoff`, `PC=0x8003808`, `0 FAIL`),
   битый образ без тега `0x7E0` (`FAIL static_header`, `FAIL bootloader_handoff`, `PC=0x80022d2`, `rc=1`),
   `check_smoke.py` (**ALL SMOKE CHECKS PASSED**, 29 Python-файлов), регрессия **8/8** попиксельно совпала.
+
+### Этап 23 — `hello-rt950` v2 (живой `ADC1` VBAT + `BK4829` TX / 1750 Гц), `make_bundle.py --sha256` и smoke-тесты этапа 22
+
+- **`examples/hello-rt950/main.c` v2:** добавлены чтение напряжения батареи `ADC1` ch1 (`PA1` → `VBAT: 7808 mV`
+  в `UART4` и на LCD) и 3-проводная запись в `BK4829 #0` при удержании PTT (146.520 МГц, `REG_36=0xAA3F`,
+  `REG_37=0x9F1F`, `TONE1=1750 Гц`, `REG_30=0xBFF3`) с чистым возвратом в RX при отпускании. Сборка под
+  `-Wall -Wextra -Werror`: `mcu.bin` **4 620 Б**, `hello.btf` **6 144 Б**.
+- **`tests/scenarios/hello_starter.json` и `examples/hello-rt950/README.md`:** расширены проверками `VBAT:`,
+  `TX HIGH bias=170`, `T1=1750.0` и возврата в `RX`.
+- **`tools/make_bundle.py`:** добавлен флаг `--sha256` (создаёт файл контрольной суммы `<out>.sha256`).
+- **`tools/check_smoke.py`:** добавлены проверки парсера `caltrace.py` для `W25Q: read` и защиты `hw_lint.py`
+  при отсутствии `bootloader.bin`.
+- **Проверки:** `preflight.py hello.btf --ptt` (**`PREFLIGHT PASS: 0 FAIL, 0 WARN`**), `preflight.py hello.btf --boot --ptt`
+  (`OK bootloader_handoff`, `OK ptt_tx`, `OK ptt_release`, `0 FAIL`), `hello_starter.json` (**9/9 PASS**),
+  `stage15_rf_and_power.json` (**16/16 PASS**), `make_bundle.py --sha256` (OK), `check_smoke.py`
+  (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.

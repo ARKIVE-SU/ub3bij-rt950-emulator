@@ -5,12 +5,16 @@
     { "op": "assert_power", "contains": "PWR_HOLD(PA11)=1" },
     { "op": "assert_uart_contains", "port": 4, "text": "Hello RT-950 Pro" },
     { "op": "assert_uart_contains", "port": 4, "text": "0x4829" },
+    { "op": "assert_uart_contains", "port": 4, "text": "VBAT:" },
     { "op": "hold", "key": "PTT", "down": true },
     { "op": "run_for", "seconds": 0.2 },
     { "op": "assert_uart_contains", "port": 4, "text": "PTT DOWN" },
+    { "op": "assert_tx_power", "contains": "TX HIGH bias=170" },
+    { "op": "assert_speaker", "contains": "T1=1750.0" },
     { "op": "hold", "key": "PTT", "down": false },
     { "op": "run_for", "seconds": 0.2 },
     { "op": "assert_uart_contains", "port": 4, "text": "PTT UP" },
+    { "op": "assert_radio", "contains": "RX" },
     { "op": "screenshot", "out": "hello.png" }
   ]
 }

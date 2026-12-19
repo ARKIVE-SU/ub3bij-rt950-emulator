@@ -9,6 +9,7 @@ paths from docs/ru/05-zhurnal.md, runs tools/audit_clean.py --strict on the stag
 source tree, and optionally bundles portable Renode afterwards.
 """
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -137,6 +138,7 @@ def main() -> None:
     ap.add_argument("--out", default="rt950-emulator-portable.zip", help="output ZIP path")
     ap.add_argument("--renode-dir", default="", help="optional portable Renode directory to include")
     ap.add_argument("--dry-run", action="store_true", help="stage and audit without writing a ZIP")
+    ap.add_argument("--sha256", action="store_true", help="write <out>.sha256 checksum file next to the ZIP")
     a = ap.parse_args()
 
     with tempfile.TemporaryDirectory() as stage:
@@ -151,6 +153,16 @@ def main() -> None:
             return
         total = write_zip(stage, a.out, renode_dir=a.renode_dir)
     print("Wrote %s (%d files, %d bytes, 0 audit issues)" % (a.out, total, os.path.getsize(a.out)))
+    if a.sha256:
+        h = hashlib.sha256()
+        with open(a.out, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        digest = h.hexdigest()
+        sha_path = a.out + ".sha256"
+        with open(sha_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("%s  %s\n" % (digest, os.path.basename(a.out)))
+        print("SHA-256 -> %s (%s)" % (sha_path, digest))
 
 
 if __name__ == "__main__":
