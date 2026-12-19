@@ -107,6 +107,11 @@ namespace Antmicro.Renode.Peripherals.SPI
         public long BulkReads { get; private set; }
         public long BulkBytes { get; private set; }
 
+        // Opt-in read-range logging (0x03/0x0B): one summary line per CS transaction.
+        public bool TraceReads { get; set; }
+        public long TraceMin { get; set; } = 0;
+        public long TraceMax { get; set; } = -1; // < 0 means unbounded
+
         public string Stats()
         {
             return string.Join(" ", stats.OrderBy(k => k.Key).Select(k => string.Format("{0:X2}:{1}", k.Key, k.Value)));
@@ -121,7 +126,10 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         private byte Read()
         {
-            var b = mem.ReadByte(addr % size);
+            long a = addr % size;
+            if(readLen == 0) { readStart = a; }
+            readLen++;
+            var b = mem.ReadByte(a);
             addr++;
             return b;
         }
@@ -137,9 +145,17 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         private void End()
         {
+            if(TraceReads && readLen > 0)
+            {
+                long readEnd = readStart + readLen - 1;
+                if(readEnd >= TraceMin && (TraceMax < 0 || readStart <= TraceMax))
+                {
+                    this.Log(LogLevel.Info, "W25Q: read 0x{0:X6} +{1}", readStart, readLen);
+                }
+            }
             bool wasWrite = pos > 0 && (cmd == 0x02 || cmd == 0x20 || cmd == 0x52 || cmd == 0xD8 || cmd == 0xC7 || cmd == 0x60 || cmd == 0x01 || cmd == 0x31 || cmd == 0x11);
             if(wasWrite) { sr1 &= unchecked((byte)~WEL); }   // write/erase done instantly; WEL clears, BUSY never set
-            pos = 0; pageOffset = 0;
+            pos = 0; pageOffset = 0; readStart = 0; readLen = 0;
         }
 
         private const byte WEL = 0x02;
@@ -149,7 +165,7 @@ namespace Antmicro.Renode.Peripherals.SPI
         private readonly byte[] jedec;
         private readonly Dictionary<byte, int> stats = new Dictionary<byte, int>();
         private byte sr1, sr2, sr3, cmd;
-        private long addr;
+        private long addr, readStart, readLen;
         private int pos, pageOffset;
         private bool csHigh = true;
     }

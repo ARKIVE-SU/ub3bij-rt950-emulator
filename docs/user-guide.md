@@ -120,8 +120,11 @@ Run static + live checks to catch real-radio pitfalls before flashing (header/SP
 `PA11` `PWR_HOLD`, display activity, `BK4829` TX PA bias & LDO/XTAL bits, unhandled peripheral addresses):
 
 ```bash
-python tools/hw_lint.py work/hiram-tx/mcu.bin --seconds 3 [--json]
+python tools/hw_lint.py work/hiram-tx/mcu.bin --seconds 3 [--ptt] [--boot] [--screenshot out.png] [--json]
 ```
+
+With `--boot`, `hw_lint.py` and `preflight.py` load the real stock bootloader (`work/bootloader.bin` or `RT950_BOOTLOADER`)
+and verify that it accepts the image and jumps into application code (`PC >= 0x08003000`).
 
 ## Starter firmware (`examples/hello-rt950/`)
 
@@ -289,8 +292,8 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 
 - **What the firmware touched that no model answers:** `emu/out/<name>/renode.log`, "Unhandled read/write" lines.
 - **Every access to one device:** `--extra "sysbus LogPeripheralAccess sysbus.dma1 true"`.
-- **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`.
-- **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json`.
+- **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`, or concise read-range logging: `--extra "spi2.spiFlash TraceReads true" --extra "spi2.spiFlash TraceMin 0xF000" --extra "spi2.spiFlash TraceMax 0xF2FF"`.
+- **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json` (uses `TraceReads` to skip unread blocks automatically; pass `--all-blocks` to test every block).
 - **Compare BK4829 traces (hardware CSV/JSON vs `renode.log`):** `python tools/trace_diff.py hardware.csv emu/out/<run>/renode.log --writes-only --ignore-regs 0x67,0x65,0x63,0x02,0x0C --markdown work/diff.md`.
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.
@@ -305,7 +308,7 @@ python tools/check_smoke.py           # fast clean-room self-test (no Renode or 
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
 python tools/hw_lint.py work/ferrite-0.9.14/mcu.bin --spi work/ferrite-0.9.14/spi-cal.img --ptt
-python tools/preflight.py firmware.btf --ptt --html report.html   # or --serve (port 8951)
+python tools/preflight.py firmware.btf --ptt [--boot] --html report.html   # or --serve (port 8951)
 python emu/scenario.py tests/scenarios/pocketfox_console.json --image work/pocketfox-rt950pro-0.9.5/mcu.bin
 python emu/regress.py --save          # make references from this version (once, with your firmware files)
 python emu/regress.py                 # later: every case must give the identical screen
@@ -342,6 +345,6 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 | `timer3`, `timer8` | `Lazy` · `Frequency` |
 | `flashCtrl` | `Erases` |
 | `dwt` | `Step n` · `Reads` |
-| `spi2.spiFlash` | `Stats` |
+| `spi2.spiFlash` | `Stats` · `TraceReads true/false` · `TraceMin addr` · `TraceMax addr` |
 | `sysbus.usartN` | `WriteChar n` |
 | Renode itself | `cpu PC` · `cpu GetRegister n` · `machine StartGdbServer 3333` · `sysbus ReadDoubleWord addr` · `logLevel` · see [Renode docs](https://renode.readthedocs.io) |

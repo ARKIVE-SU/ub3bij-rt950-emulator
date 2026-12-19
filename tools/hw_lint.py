@@ -42,7 +42,7 @@ def _to_int(s: str) -> int:
 
 
 def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
-         ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "") -> dict:
+         ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "", boot: bool = False) -> dict:
     checks = []
 
     def add(level: str, check: str, detail: str) -> None:
@@ -57,10 +57,22 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         add("OK", "static_header", "SP=%s reset=%s tag=%r (%d B)" % (
             desc["initial_sp"], desc["reset"], desc["model_tag"], desc["size"]))
 
+    if boot and not os.path.isfile(run.BOOTLOADER):
+        add("FAIL", "bootloader", "stock bootloader not found at %s (set RT950_BOOTLOADER or place work/bootloader.bin)" % run.BOOTLOADER)
+        return {
+            "image": os.path.abspath(image),
+            "fails": sum(1 for c in checks if c["level"] == "FAIL"),
+            "warns": sum(1 for c in checks if c["level"] == "WARN"),
+            "checks": checks,
+            "screenshot": "",
+        }
+
     # 2. Live boot check
     mport = _free_port()
     out_dir = os.path.join(EMU, "out", name)
     argv = [image, "--name", name, "--serve", str(mport), "--flash", flash]
+    if boot:
+        argv.append("--boot")
     if spi:
         argv += ["--spi", spi]
     proc = run.main(argv)
@@ -75,6 +87,15 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
             add("FAIL", "boot_state", "CPU halted=%s PC=%s" % (halted_s, pc_s))
         else:
             add("OK", "boot_state", "running at PC=%s after %.1f s" % (pc_s, seconds))
+
+        if boot:
+            if pc < run.APP_BASE:
+                add("FAIL", "bootloader_handoff",
+                    "CPU stayed inside bootloader at PC=%s (expected >= 0x%08X) — real radio will hang in flash mode"
+                    % (pc_s, run.APP_BASE))
+            else:
+                add("OK", "bootloader_handoff",
+                    "stock bootloader accepted image and jumped to app (PC=%s)" % pc_s)
 
         pw = mon.do("board Power").strip().strip('"')
         if "PWR_HOLD(PA11)=1" in pw:
@@ -188,12 +209,13 @@ def main() -> None:
     ap.add_argument("--name", default="hw-lint")
     ap.add_argument("--ptt", action="store_true", help="hold PTT and verify BK4829 TX/PA registers and clean return to RX")
     ap.add_argument("--ptt-seconds", type=float, default=0.8, help="virtual seconds to hold PTT with --ptt")
+    ap.add_argument("--boot", action="store_true", help="boot through the real stock bootloader (work/bootloader.bin or RT950_BOOTLOADER)")
     ap.add_argument("--screenshot", default="", help="optional path to save LCD screenshot PNG after boot")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
     res = lint(a.image, spi=a.spi, flash=a.flash, seconds=a.seconds, name=a.name,
-               ptt=a.ptt, ptt_seconds=a.ptt_seconds, screenshot_out=a.screenshot)
+               ptt=a.ptt, ptt_seconds=a.ptt_seconds, screenshot_out=a.screenshot, boot=a.boot)
     if a.json:
         print(json.dumps(res, indent=2))
     else:

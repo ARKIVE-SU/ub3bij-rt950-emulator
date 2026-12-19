@@ -37,6 +37,7 @@ if EMU not in sys.path:
 
 import fwunpack  # noqa: E402
 import make_calibration  # noqa: E402
+import run  # noqa: E402
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 RUN_LOCK = threading.Lock()
@@ -115,7 +116,8 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
 
 
 def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: bool = True,
-                   flash: str = "w25q128", spi_override: str = "", static_only: bool = False) -> dict:
+                   flash: str = "w25q128", spi_override: str = "", static_only: bool = False,
+                   boot: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="rt950-preflight-") as tmp:
         meta = extract_firmware(raw_bytes, filename, tmp, spi_override=spi_override)
         shot_b64 = ""
@@ -147,6 +149,7 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
                 name="preflight-" + short_h,
                 ptt=ptt,
                 screenshot_out=shot_path,
+                boot=boot,
             )
             checks = res["checks"]
             fails = res["fails"]
@@ -164,6 +167,7 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
         "key_hex": meta["key_hex"],
         "seconds": seconds,
         "ptt": ptt,
+        "boot": boot,
         "flash": flash,
         "fails": fails,
         "warns": warns,
@@ -391,7 +395,8 @@ def serve(host: str, port: int) -> None:
             if p == "/":
                 self._send(200, "text/html; charset=utf-8", WEB_PAGE.encode("utf-8"))
             elif p == "/health":
-                self._send(200, "application/json", b'{"status":"ok"}')
+                payload = json.dumps({"status": "ok", "has_bootloader": os.path.isfile(run.BOOTLOADER)}).encode("utf-8")
+                self._send(200, "application/json", payload)
             else:
                 self._send(404, "text/plain", b"not found")
 
@@ -424,10 +429,11 @@ def serve(host: str, port: int) -> None:
                 self._send(400, "application/json", b'{"error":"bad seconds"}')
                 return
             ptt = q.get("ptt", ["1"])[0].lower() in ("1", "true", "yes")
+            boot = q.get("boot", ["0"])[0].lower() in ("1", "true", "yes")
             raw = self.rfile.read(length)
             try:
                 with RUN_LOCK:
-                    rep = check_firmware(raw, fname, seconds=seconds, ptt=ptt, flash=flash)
+                    rep = check_firmware(raw, fname, seconds=seconds, ptt=ptt, flash=flash, boot=boot)
                 rep["report_html"] = render_html(rep)
                 self._send(200, "application/json", json.dumps(rep).encode("utf-8"))
             except Exception as exc:
@@ -448,6 +454,7 @@ def main() -> None:
     ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128")
     ap.add_argument("--seconds", type=float, default=3.0)
     ap.add_argument("--ptt", action="store_true", help="also test PTT TX/PA registers and release")
+    ap.add_argument("--boot", action="store_true", help="boot through the real stock bootloader (work/bootloader.bin or RT950_BOOTLOADER)")
     ap.add_argument("--static-only", action="store_true", help="only run static header checks (no Renode)")
     ap.add_argument("--html", default="", help="write standalone HTML report to this path")
     ap.add_argument("--json", default="", help="write JSON report to this path")
@@ -471,6 +478,7 @@ def main() -> None:
         flash=a.flash,
         spi_override=a.spi,
         static_only=a.static_only,
+        boot=a.boot,
     )
     for c in rep["checks"]:
         print("[%-4s] %-16s %s" % (c["level"], c["check"], c["detail"]))

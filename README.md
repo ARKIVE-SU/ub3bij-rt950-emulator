@@ -82,10 +82,10 @@ Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ethe
 tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`
 frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
 `run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/fwpack.py` packs raw `.bin` images into `.btf`;
-`tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O, optional `--ptt` active TX/release check and `--screenshot`);
-`tools/preflight.py` (`start-preflight.bat` / `start-preflight.sh`) provides a one-click drag-and-drop `.btf`/`.ffw`/`.bin` pre-flight checker with a standalone RU/EN HTML report and embedded LCD screenshot;
+`tools/hw_lint.py` checks real-radio safety invariants (header, `PA11` latch, `BK4829` TX/PA registers, unhandled I/O, optional `--ptt` active TX/release check, `--boot` real-bootloader handoff verification, and `--screenshot`);
+`tools/preflight.py` (`start-preflight.bat` / `start-preflight.sh`) provides a one-click drag-and-drop `.btf`/`.ffw`/`.bin` pre-flight checker (with optional `--boot` bootloader check) and a standalone RU/EN HTML report with embedded LCD screenshot;
 `tools/setup_renode.py` installs portable Renode 1.17.1 in one command and `tools/ci_firmware_template.yml` adds automated pre-flight CI to any firmware repository (see [CI for firmware authors](docs/ci-for-firmware-authors.md));
-`tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass);
+`tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass, accelerated by opt-in `W25qFlash` `TraceReads` read-range logging);
 `tools/trace_diff.py` exports and compares BK4829 register traces between real-hardware logic analyzer captures (CSV/JSON) and `renode.log`;
 `tools/make_demo_gif.py` builds captioned animated GIF showcases from LCD screenshots (example: [Stock V0.27 + 7 stand-in fonts](docs/media/stock-fonts-demo.gif));
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, PTT);

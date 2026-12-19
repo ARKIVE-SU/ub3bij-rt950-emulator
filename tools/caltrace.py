@@ -28,7 +28,7 @@ import make_calibration  # noqa: E402
 import run  # noqa: E402
 
 BK_WRITE_RE = re.compile(r"\b(bk[01]):\s+BK write 0x([0-9A-Fa-f]{2})\s*=\s*0x([0-9A-Fa-f]{4})")
-SPI_READ_RE = re.compile(r"spiFlash[^\n]*?(?:read|0x0[3B])[^\n]*?(0x[0-9A-Fa-f]+)", re.IGNORECASE)
+SPI_READ_RE = re.compile(r"W25Q:\s+read\s+0x([0-9A-Fa-f]+)\s+\+(\d+)")
 DEFAULT_REGS = "0x49,0x4A,0x7E,0x44,0x45,0x48,0x36,0x37"
 
 
@@ -47,11 +47,17 @@ def parse_renode_log(log_path: str, cal_base: int, cal_len: int):
     for m in BK_WRITE_RE.finditer(text):
         writes.append((m.group(1), int(m.group(2), 16), int(m.group(3), 16)))
     read_addrs = set()
+    read_ranges = set()
+    cal_end = cal_base + cal_len
     for m in SPI_READ_RE.finditer(text):
-        addr = int(m.group(1), 16)
-        if cal_base <= addr < cal_base + cal_len:
-            read_addrs.add(addr)
-    return writes, sorted(read_addrs)
+        start = int(m.group(1), 16)
+        length = int(m.group(2))
+        lo = max(cal_base, start)
+        hi = min(cal_end, start + length)
+        if lo < hi:
+            read_addrs.update(range(lo, hi))
+            read_ranges.add((lo, hi - lo))
+    return writes, sorted(read_addrs), sorted(read_ranges)
 
 
 def split_phases(writes: list) -> dict:
@@ -127,7 +133,11 @@ def run_variant(image: str, spi_path: str, name: str, seconds: float, ptt: bool,
         "--extra", "bk1 Trace true",
     ]
     if log_spi:
-        argv += ["--extra", "logLevel -1 spi2.spiFlash"]
+        argv += [
+            "--extra", "spi2.spiFlash TraceReads true",
+            "--extra", "spi2.spiFlash TraceMin 0x%X" % cal_base,
+            "--extra", "spi2.spiFlash TraceMax 0x%X" % (cal_base + cal_len - 1),
+        ]
     if ptt:
         argv += [
             "--then", '0|board Set "E3" false',
@@ -160,6 +170,12 @@ def render_markdown(result: dict) -> str:
         "- Synthetic calibration injected: `%s`" % result["synthetic_cal_used"],
         "- Base BK4829 writes captured: `%d` (TX phase present: `bk0=%s, bk1=%s`)" % (
             result["base_write_count"], result["tx_present"]["bk0"], result["tx_present"]["bk1"]),
+        "- SPI calibration reads observed: `%d` byte(s) in `%d` range(s)%s" % (
+            len(result.get("read_addrs", [])),
+            len(result.get("read_ranges", [])),
+            (" — " + ", ".join("`%s +%d`" % (r["addr"], r["len"]) for r in result["read_ranges"][:12]))
+            if result.get("read_ranges") else "",
+        ),
         "- Coarse blocks tested: `%d`, changed blocks: `%d`, fine byte runs: `%d`" % (
             len(result["coarse_blocks"]), len(result["changed_blocks"]), len(result["fine_results"])),
         "",
@@ -226,6 +242,7 @@ def main() -> None:
     ap.add_argument("--ptt", action="store_true", help="hold PTT for 1.0 s after boot, then release for 0.5 s")
     ap.add_argument("--regs", default=DEFAULT_REGS, help="comma-separated BK4829 register numbers")
     ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--all-blocks", action="store_true", help="test all 16-byte blocks even if TraceReads narrows the range")
     ap.add_argument("--work", default=os.path.join(ROOT, "work", "caltrace"))
     ap.add_argument("--report", default="", help="write Markdown report to this path")
     ap.add_argument("--json", default="", help="write JSON results to this path")
@@ -250,18 +267,18 @@ def main() -> None:
 
     # Phase 0: base run
     with contextlib.redirect_stdout(io.StringIO()):
-        base_writes, read_addrs = run_variant(
+        base_writes, read_addrs, read_ranges = run_variant(
             a.image, base_spi, "caltrace-base", a.seconds, a.ptt, a.cal_base, a.cal_len, log_spi=True
         )
     base_sig = build_signature(base_writes, target_regs)
     base_phases = split_phases(base_writes)
     tx_present = {c: len(base_phases[c]["tx"]) > 0 for c in ("bk0", "bk1")}
-    print("Base run: %d BK writes, TX present=%s, SPI cal reads logged=%d" % (
-        len(base_writes), tx_present, len(read_addrs)), flush=True)
+    print("Base run: %d BK writes, TX present=%s, SPI cal reads logged=%d byte(s) (%d range(s))" % (
+        len(base_writes), tx_present, len(read_addrs), len(read_ranges)), flush=True)
 
-    # Select 16-byte blocks overlapping logged reads (fallback to all blocks if none logged)
+    # Select 16-byte blocks overlapping logged reads (fallback to all blocks if none logged or --all-blocks)
     nblocks = (a.cal_len + 15) // 16
-    if read_addrs:
+    if read_addrs and not a.all_blocks:
         coarse_blocks = sorted({(addr - a.cal_base) // 16 for addr in read_addrs})
     else:
         coarse_blocks = list(range(nblocks))
@@ -275,7 +292,7 @@ def main() -> None:
             vbytes[off] ^= 0x01
         vspi = os.path.join(a.work, "b%02d.img" % bidx)
         open(vspi, "wb").write(vbytes)
-        writes, _ = run_variant(a.image, vspi, "caltrace-b%02d" % bidx, a.seconds, a.ptt, a.cal_base, a.cal_len)
+        writes, _, _ = run_variant(a.image, vspi, "caltrace-b%02d" % bidx, a.seconds, a.ptt, a.cal_base, a.cal_len)
         sig = build_signature(writes, target_regs)
         return bidx, diff_signatures(base_sig, sig, target_regs)
 
@@ -306,7 +323,7 @@ def main() -> None:
             vbytes[off] ^= 0x01
             vspi = os.path.join(a.work, "off_%06X.img" % off)
             open(vspi, "wb").write(vbytes)
-            writes, _ = run_variant(a.image, vspi, "caltrace-o%06X" % off, a.seconds, a.ptt, a.cal_base, a.cal_len)
+            writes, _, _ = run_variant(a.image, vspi, "caltrace-o%06X" % off, a.seconds, a.ptt, a.cal_base, a.cal_len)
             sig = build_signature(writes, target_regs)
             return off, diff_signatures(base_sig, sig, target_regs)
 
@@ -348,6 +365,7 @@ def main() -> None:
         "base_write_count": len(base_writes),
         "tx_present": tx_present,
         "read_addrs": read_addrs,
+        "read_ranges": [{"addr": "0x%06X" % addr, "len": length} for addr, length in read_ranges],
         "target_regs": ["0x%02X" % r for r in target_regs],
         "base_signature": base_sig,
         "reg37": {c: base_sig[c]["0x37"] for c in ("bk0", "bk1")},
