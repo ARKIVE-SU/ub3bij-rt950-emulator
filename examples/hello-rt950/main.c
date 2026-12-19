@@ -352,6 +352,67 @@ static void fmt_hex16(char out[7], uint16_t v) {
     out[6] = '\0';
 }
 
+static int str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a++ != *b++) return 0;
+    }
+    return *a == *b;
+}
+
+static void bk4829_rx_146520(void) {
+    bk4829_write0(0x37u, 0x9F1Fu);  // LDO/DSP/XTAL/BG on
+    bk4829_write0(0x38u, 0x9260u);  // 146.520 MHz low
+    bk4829_write0(0x39u, 0x00DFu);  // 146.520 MHz high
+    bk4829_write0(0x78u, 0x5848u);  // SQ open=88 (-116 dBm), close=72 (-124 dBm)
+    bk4829_write0(0x70u, 0x0000u);  // TONE1 off
+    bk4829_write0(0x36u, 0x003Fu);  // PA bias 0
+    bk4829_write0(0x30u, 0xBFF1u);  // RX enable
+}
+
+static void bk4829_tx_146520(void) {
+    bk4829_write0(0x37u, 0x9F1Fu);  // LDO/DSP/XTAL/BG on
+    bk4829_write0(0x38u, 0x9260u);  // 146.520 MHz low
+    bk4829_write0(0x39u, 0x00DFu);  // 146.520 MHz high
+    bk4829_write0(0x36u, 0xAA3Fu);  // PA bias 170 -> TX HIGH
+    bk4829_write0(0x71u, 0x4694u);  // 1750 Hz TONE1
+    bk4829_write0(0x70u, 0x8050u);  // TONE1 enable
+    bk4829_write0(0x30u, 0xBFF3u);  // TX enable
+}
+
+static void handle_cmd(const char *cmd) {
+    if (str_eq(cmd, "help")) {
+        uart4_puts("CMDS: help id vbat rx tx rssi\r\n");
+    } else if (str_eq(cmd, "id")) {
+        uart4_puts("BK4829 VHF ID: ");
+        uart4_put_hex16(bk4829_read0(0x00u));
+        uart4_puts("\r\n");
+    } else if (str_eq(cmd, "vbat")) {
+        uart4_puts("VBAT: ");
+        uart4_put_u32(adc1_read_vbat_mv());
+        uart4_puts(" mV\r\n");
+    } else if (str_eq(cmd, "rx")) {
+        bk4829_rx_146520();
+        gpio_clr(GPIOC_BASE, 13);
+        gpio_set(GPIOC_BASE, 14);
+        uart4_puts("MODE: RX 146.520\r\n");
+    } else if (str_eq(cmd, "tx")) {
+        bk4829_tx_146520();
+        gpio_set(GPIOC_BASE, 13);
+        gpio_clr(GPIOC_BASE, 14);
+        uart4_puts("MODE: TX 146.520\r\n");
+    } else if (str_eq(cmd, "rssi")) {
+        uint32_t r67 = bk4829_read0(0x67u) & 0x01FFu;
+        uint32_t sq = (bk4829_read0(0x0Cu) >> 1) & 1u;
+        uart4_puts("RSSI: ");
+        uart4_put_u32(r67);
+        uart4_puts(" SQ: ");
+        uart4_put_u32(sq);
+        uart4_puts("\r\n");
+    } else {
+        uart4_puts("ERR\r\n");
+    }
+}
+
 int main(void) {
     // 1. Power latch (PA11 PWR_HOLD = 1) so a real radio stays powered after releasing the switch.
     gpio_set(GPIOA_BASE, 11);
@@ -405,19 +466,15 @@ int main(void) {
     lcd_text(20, 182, "HOLD PTT FOR TX", COL_MUTED, COL_BG, 2);
 
     int last_tx = -1;
+    char cmd_buf[32];
+    int cmd_len = 0;
     for (;;) {
         int tx = (gpio_get(GPIOE_BASE, 3) == 0u) ? 1 : 0;
         if (tx != last_tx) {
             if (tx) {
                 gpio_set(GPIOC_BASE, 13);
                 gpio_clr(GPIOC_BASE, 14);
-                bk4829_write0(0x37u, 0x9F1Fu);  // LDO/DSP/XTAL/BG on
-                bk4829_write0(0x38u, 0x9260u);  // 146.520 MHz low
-                bk4829_write0(0x39u, 0x00DFu);  // 146.520 MHz high
-                bk4829_write0(0x36u, 0xAA3Fu);  // PA bias 170 -> TX HIGH
-                bk4829_write0(0x71u, 0x4694u);  // 1750 Hz TONE1
-                bk4829_write0(0x70u, 0x8050u);  // TONE1 enable
-                bk4829_write0(0x30u, 0xBFF3u);  // TX enable
+                bk4829_tx_146520();
                 uart4_puts("PTT DOWN\r\n");
             } else {
                 gpio_clr(GPIOC_BASE, 13);
@@ -432,7 +489,19 @@ int main(void) {
             draw_status(tx);
             last_tx = tx;
         }
-        delay_nop(5000);
+        while ((UART4_STS & 0x20u) != 0u) {
+            char ch = (char)(UART4_DT & 0xFFu);
+            if (ch == '\r' || ch == '\n') {
+                if (cmd_len > 0) {
+                    cmd_buf[cmd_len] = '\0';
+                    handle_cmd(cmd_buf);
+                    cmd_len = 0;
+                }
+            } else if (cmd_len < (int)sizeof(cmd_buf) - 1) {
+                cmd_buf[cmd_len++] = ch;
+            }
+        }
+        delay_nop(2000);
     }
 }
 

@@ -144,13 +144,14 @@ one step. On Linux/macOS, use `./start-webui.sh path/to/firmware.btf`.
 
 ```bash
 python emu/link_radios.py --a work/hiram-tx/mcu.bin --b work/hiram-tx/mcu.bin \
-    --seconds 8 --slice 0.5 \
+    --seconds 8 --slice 0.5 [--fast] [--uart-b "0.4|rx"] [--uart-a "0.6|tx"] \
     --then-a '5.0|keypad Press "HASH" 150' --then-a '6.5|board Set "E3" false' \
-    --then-b '5.0|keypad Press "HASH" 150'
+    --then-b '5.0|keypad Press "HASH" 150' [--assert-link] [--json link.json]
 ```
 
-Both sessions advance in lockstep virtual-time slices. When either radio transmits (`bk0 RadioFull`), its frequency,
-level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other radio's air, and removed when TX stops.
+Both sessions advance in **parallel** lockstep virtual-time slices. When either radio transmits (`bk0 RadioFull`), its frequency,
+level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other radio's air, receiver `bk0 Level` is recorded
+(`--assert-link` fails if no carrier was heard above −120 dBm), and the carrier is removed when TX stops.
 New non-empty DAC recordings (`play_<n>.wav`) are automatically streamed to the receiver's `adc1` input unless
 `--no-audio` is passed.
 

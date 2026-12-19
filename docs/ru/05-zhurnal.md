@@ -518,3 +518,17 @@
   `faulting PC=0x0800380A`, раскручен фрейм `0x20017FD0`, символизированы `Fault_Handler`, `trigger_bad_insn`,
   `Reset_Handler`), `hw_lint` на `hello-rt950` (`OK fault_state`, `0 FAIL, 0 WARN`), `rt950.py smoke`
   (**33 Python-файла, 105 чистых файлов**), регрессия **8/8** попиксельно совпала.
+
+### Этап 33 — `hello-rt950` v3 (консоль `UART4` + RSSI/SQ) и параллельный `link_radios.py` (`--assert-link`, `--json`)
+
+- **`examples/hello-rt950/main.c` v3:** добавлена неблокирующая консоль `UART4` (`help`, `id`, `vbat`, `rx`, `tx`,
+  `rssi` — чтение `BK4829 REG_67` и бита шумодава `REG_0C<1>`, настройка 146.520 МГц, пороги `REG_78=0x5848`).
+  Сборка под `-Wall -Wextra -Werror`: `mcu.bin` **5 216 Б**, `hello.btf` **7 168 Б**.
+- **`emu/link_radios.py`:** обе рации теперь шагают **параллельно** (`ThreadPoolExecutor(2)`), добавлены флаги
+  `--fast`, `--uart-a`/`--uart-b`, трекинг уровня сигнала на приёмнике (`bk0 Level`), `--json` и `--assert-link`.
+- **`tests/scenarios/hello_starter.json` и `tools/check_smoke.py`:** добавлены проверка команды `help` → `CMDS:`
+  и тест #22 (парсеры `link_radios.py`).
+- **Проверки:** сквозной живой тест двух раций (`rt950.py link --assert-link` за **21 с**: A `MODE: TX 146.520` →
+  B `RSSI: 174 SQ: 1` (`-73.0 dBm`) → A `MODE: RX 146.520` → B `RSSI: 64 SQ: 0`), `preflight --ptt` (`0 FAIL, 0 WARN`),
+  `hello_starter.json` (**10/10 PASS**), `stage15_rf_and_power.json` (**16/16 PASS**), `rt950.py smoke`
+  (**24 проверки**), регрессия **8/8** попиксельно совпала (`1м 53с`).

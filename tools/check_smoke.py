@@ -396,6 +396,15 @@ def main():
     assert "crash" in p_h.stdout, p_h.stdout
     print("OK  crash_report.py ICSR/CFSR/HFSR decoders & rt950.py crash verified")
 
+    # 22. link_radios helpers
+    import link_radios  # noqa: E402
+    assert link_radios.parse_radio_full("TX 146520000 88.5") == (True, 146520000, 88.5)
+    assert link_radios.parse_radio_full("RX") == (False, 0, 0.0)
+    assert link_radios.parse_level_dbm("-73.5") == -73.5
+    u = link_radios.expand_uart_lines(["0.5|rx"])
+    assert len(u) == 3 and u[0][0] == 0.5 and u[-1][1].endswith("13"), u
+    print("OK  link_radios.py parsers & UART line expander verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 
