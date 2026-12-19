@@ -86,12 +86,13 @@ frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py`
 `tools/preflight.py` (`start-preflight.bat` / `start-preflight.sh`) provides a one-click drag-and-drop `.btf`/`.ffw`/`.bin` pre-flight checker (with optional `--boot` bootloader check) and a standalone RU/EN HTML report with embedded LCD screenshot;
 `tools/setup_renode.py` installs portable Renode 1.17.1 in one command and `tools/ci_firmware_template.yml` adds automated pre-flight CI to any firmware repository (see [CI for firmware authors](docs/ci-for-firmware-authors.md));
 `tools/caltrace.py` traces which SPI calibration bytes affect which BK4829 register writes (differential RX/TX pass, accelerated by opt-in `W25qFlash` `TraceReads` read-range logging);
+`tools/spi_inspect.py` maps, annotates, hexdumps, and diffs SPI flash images (known calibration and font regions, sector/byte hunks);
 `tools/trace_diff.py` exports and compares BK4829 register traces between real-hardware logic analyzer captures (CSV/JSON) and `renode.log`;
 `tools/make_demo_gif.py` builds captioned animated GIF showcases from LCD screenshots (example: [Stock V0.27 + 7 stand-in fonts](docs/media/stock-fonts-demo.gif));
 `examples/hello-rt950/` is a zero-SDK 0BSD bare-metal C starter firmware (LCD, UART4, BK4829 ID, live `ADC1` VBAT, PTT → BK4829 TX + 1750 Hz tone; passes `preflight.py --ptt` with `0 FAIL, 0 WARN`);
 `docs/hardware-map.html` is an interactive EN/RU hardware coverage diagram;
 `tools/make_bundle.py` builds a clean portable ZIP (with optional `--sha256` checksum; `Dockerfile` runs the emulator in a container);
-`emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`, including `ft8_stream` end-to-end PocketFox FT8 decode `pocketfox_ft8_decode.json`);
+`emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`, including `ft8_stream` end-to-end PocketFox FT8 decode `pocketfox_ft8_decode.json` and `aprs_stream`);
 `webui.py` has a RU/EN toggle, `--host`, TX/RX LEDs and backlight readout, PA power tier badge,
 live audio playback (`/audio-out`), Web Audio virtual speaker (BK4829 `TONE1`/`TONE2` & squelch hiss gated by `PE1`),
 dynamic Battery & Power panel (`adc1 BatteryAuto` TX sag & drain), opt-in `PA11` power-latch enforcement (`board PowerEnforce`),

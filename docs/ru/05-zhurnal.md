@@ -415,3 +415,15 @@
 - **`docs/roadmap.md`, `README.md`, `README.ru.md`:** синхронизированы возможности этапов 22–24.
 - **Проверки:** Web UI `/health` + `bootWrap` (OK), `check_smoke.py` (**101 чистый файл, 5 сценариев**),
   регрессия **8/8** попиксельно совпала.
+
+### Этап 25 — инспектор/diff SPI-флеша (`tools/spi_inspect.py`) и шаг `aprs_stream` в `scenario.py`
+
+- **`tools/spi_inspect.py`:** чистый (0BSD, stdlib) инструмент анализа и сравнения образов SPI-флеша:
+  карта занятых (не-`0xFF`) диапазонов с аннотацией известных зон калибровки и 7 таблиц шрифтов,
+  `--hexdump` и `--diff before.img after.img` (по секторам 4 КБ и байтовым ханкам, `--fail-on-diff`, `--json`).
+  Проверен вживую на `spi-fonts.img` (13/4096 занятых секторов, все 7 таблиц шрифтов размечены).
+- **`emu/scenario.py`:** добавлен декларативный шаг `aprs_stream` (на лету синтезирует 1200-бод AFSK AX.25
+  UI APRS WAV через `tools/aprsgen.py` и подаёт в `adc1 Stream` или по эфиру в `bk0 SignalAudio` при указании `mhz`).
+- **`tools/check_smoke.py`:** добавлен тест #17 для `spi_inspect.py` и валидации схемы `aprs_stream`.
+- **Проверки:** живой прогон `aprs_stream` (`scen_aprs.wav`, 23 284 Б, 55 байт AX.25, `SCENARIO PASS`),
+  `check_smoke.py` (**30 Python-файлов, 102 чистых файла**), регрессия **8/8** попиксельно совпала.

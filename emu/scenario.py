@@ -40,6 +40,7 @@ REQUIRED_FIELDS = {
     "power_switch": ["on"],
     "si_station": ["freq"],
     "ft8_stream": ["message"],
+    "aprs_stream": ["src", "info"],
     "uart_write": ["text"],
     "monitor": ["cmd"],
     "screenshot": ["out"],
@@ -195,6 +196,27 @@ class Runner:
                     self.mon.do("adc1 Stream @%s true" % wav_fwd)
                 else:
                     self.mon.do("adc1 Stream @%s" % wav_fwd)
+            elif op == "aprs_stream":
+                wav = os.path.join(self.out_dir, "scen_aprs.wav")
+                cmd = [
+                    sys.executable,
+                    os.path.join(TOOLS, "aprsgen.py"),
+                    wav,
+                    "--src", str(st["src"]),
+                    "--dst", str(st.get("dst", "APZ950-0")),
+                    "--path", str(st.get("path", "WIDE1-1")),
+                    "--info", str(st["info"]),
+                    "--rate", str(st.get("rate", 12000)),
+                ]
+                subprocess.run(cmd, check=True)
+                wav_fwd = wav.replace("\\", "/")
+                if "mhz" in st:
+                    hz = round(float(st["mhz"]) * 1e6)
+                    dbm = float(st.get("dbm", -73))
+                    tone = float(st.get("tone_hz", 0))
+                    self.mon.do('bk0 SignalAudio %d %g %g "%s"' % (hz, dbm, tone, wav_fwd))
+                else:
+                    self.mon.do("adc1 Stream @%s%s" % (wav_fwd, " true" if st.get("loop") else ""))
             elif op == "signal":
                 hz = round(float(st["mhz"]) * 1e6)
                 self.mon.do("bk0 SignalTone %d %s %s" % (hz, float(st.get("dbm", -73.0)), float(st.get("ctcss_hz", 0.0))))

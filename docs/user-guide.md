@@ -294,6 +294,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 - **Every access to one device:** `--extra "sysbus LogPeripheralAccess sysbus.dma1 true"`.
 - **Every SPI flash command:** `--extra "logLevel -1 spi2.spiFlash"`, or concise read-range logging: `--extra "spi2.spiFlash TraceReads true" --extra "spi2.spiFlash TraceMin 0xF000" --extra "spi2.spiFlash TraceMax 0xF2FF"`.
 - **Differential SPI calibration → BK4829 trace:** `python tools/caltrace.py work/<fw>/mcu.bin --ptt --jobs 3 --report work/caltrace/report.md --json work/caltrace/report.json` (uses `TraceReads` to skip unread blocks automatically; pass `--all-blocks` to test every block).
+- **Inspect or diff SPI flash images:** `python tools/spi_inspect.py spi.img` · `--hexdump 0xF200 --len 64` · `--diff before.img after.img`.
 - **Compare BK4829 traces (hardware CSV/JSON vs `renode.log`):** `python tools/trace_diff.py hardware.csv emu/out/<run>/renode.log --writes-only --ignore-regs 0x67,0x65,0x63,0x02,0x0C --markdown work/diff.md`.
 - **Who draws a pixel:** `lcd WatchRect 60 40 85 50 @who.txt` logs time, colour, PC and LR for every pixel written
   in that rectangle; look the PC up in your firmware's map file.

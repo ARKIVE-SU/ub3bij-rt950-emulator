@@ -298,6 +298,31 @@ def main():
             emu_run.BOOTLOADER = old_bl
     print("OK  caltrace.py TraceReads parser & hw_lint.py missing-bootloader guard verified")
 
+    # 17. SPI flash inspector/diff & aprs_stream schema validation
+    import make_calibration as _mkcal  # noqa: E402
+    import scenario as _scen  # noqa: E402
+    import spi_inspect  # noqa: E402
+    base_spi = bytearray(b"\xFF" * (2 * 1024 * 1024))
+    cal_sec = _mkcal.sector()
+    base_spi[_mkcal.CAL:_mkcal.CAL + 0x1000] = cal_sec
+    runs = spi_inspect.scan_runs(bytes(base_spi))
+    assert len(runs) == 1 and runs[0]["start"] == 0x00F000, runs
+    assert "Calibration / battery gauge" in runs[0]["labels"], runs[0]
+    mod_spi = bytearray(base_spi)
+    mod_spi[0x00F204] ^= 0x55
+    mod_spi[0x00F205] ^= 0xAA
+    sdiff = spi_inspect.diff_images(bytes(base_spi), bytes(mod_spi))
+    assert not sdiff["identical"] and sdiff["changed_bytes"] == 2, sdiff
+    assert sdiff["changed_sectors"] == [0x00F000] and len(sdiff["hunks"]) == 1 and sdiff["hunks"][0]["offset"] == 0x00F204, sdiff
+    hd = spi_inspect.format_hexdump(bytes(base_spi), 0x00F200, 32)
+    assert "0000F200:" in hd and "0000F210:" in hd, hd
+    aprs_errs = _scen.validate_scenario({
+        "name": "aprs schema test",
+        "steps": [{"op": "aprs_stream", "src": "UB3BIJ-7", "info": "!5545.00N/03737.00E>Test"}],
+    })
+    assert not aprs_errs, aprs_errs
+    print("OK  spi_inspect.py map/diff/hexdump & aprs_stream schema verified")
+
     print("ALL SMOKE CHECKS PASSED")
 
 
