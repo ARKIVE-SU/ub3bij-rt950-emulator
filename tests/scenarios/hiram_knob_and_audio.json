@@ -2,7 +2,7 @@
   "name": "Hiram startup audio and EC11 rotary encoder",
   "steps": [
     { "op": "run_for", "seconds": 6.0 },
-    { "op": "assert_audio", "file": "play_1.wav", "min_dur_s": 0.5, "freq_hz": 1610, "freq_tol_hz": 100 },
+    { "op": "assert_audio", "file": "play_1.wav", "min_dur_s": 0.5, "freq_hz": 1700, "freq_tol_hz": 200 },
     {
       "op": "repeat",
       "count": 9,

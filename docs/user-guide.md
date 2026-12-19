@@ -29,6 +29,7 @@ python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--sp
 | `--name NAME` | Output folder `emu/out/NAME/` (default: the firmware's folder name) |
 | `--boot` | Also load the stock bootloader (`work/bootloader.bin` or the path in `RT950_BOOTLOADER`; not included) and start from 0x08000000 like the real radio |
 | `--exact` | No fast paths: every byte goes through the modelled buses. Slower; use it to rule the fast paths out |
+| `--fast` | Scale CPU `PerformanceInMips` to `0.25×` via `crm MipsScale` while keeping real 120/240 MHz timer frequencies |
 | `--trace` | Log every peripheral access to `renode.log` (large) |
 | `--profile [N]` | Sample `cpu PC` N times (default 40) across `--seconds`, print a top-10 hotspot histogram, and write `profile.txt` |
 | `--serve PORT` | Interactive: start Renode with its monitor on TCP PORT and return (the web panel uses this) |
@@ -327,9 +328,14 @@ Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu
 
 ## Speed
 
-Virtual time is not wall time. On a 2020s desktop: stock firmware ≈ 13 s of wall time per virtual second; Hiram ≈
-18 s; PocketFox decoding FT8 at 240 MHz ≈ 6–7 s. What helps: the fast paths (on by default), shorter `--seconds`,
-fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skips its wizard).
+Virtual time is not wall time, but Stage 30 eliminated the major bottlenecks (event-driven `At32Timer` including lazy `timer2`/`timer6`, single-file `AllModels.cs` compilation, on-demand idle `ClockEntry` removal in `At32Adc`/`At32Dac`/`Rt950Keypad`, Pillow PNG encoding in `webui.py`, and opt-in `--fast`):
+
+- **Startup:** ~17.7 s → **~10.0 s** (−45%)
+- **Hiram (6.0 s):** 67.32 s → **9.71 s** (`1.62×` default) / **7.70 s** (`1.28×` with `--fast`)
+- **Stock V0.27 (3.0 s):** 14.71 s → **13.13 s** (`4.38×` default) / **8.59 s** (`2.86×` with `--fast`)
+- **PocketFox (5.0 s):** 26.67 s → **24.72 s** (`4.94×` default) / **16.85 s** (`3.37×` with `--fast`)
+
+Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and longer runs; default mode keeps exact 1.0× `PerformanceInMips`.
 
 ## Monitor command reference
 

@@ -30,6 +30,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public long Size => 0x400;
         public long HextHz { get; set; } = 8000000;
+        public double MipsScale
+        {
+            get { return mipsScale; }
+            set { mipsScale = Math.Max(0.05, Math.Min(2.0, value)); applied = -1; Apply(); }
+        }
         public long SclkHz { get; private set; }
         public long AhbHz { get; private set; }
         public long Apb1Hz { get; private set; }
@@ -110,7 +115,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             applied = key;
             long t1 = apb1Shift > 0 ? 2 * Apb1Hz : Apb1Hz, t2 = apb2Shift > 0 ? 2 * Apb2Hz : Apb2Hz;
             Set("nvic", "Frequency", AhbHz);
-            Set("cpu", "PerformanceInMips", (uint)Math.Max(1, SclkHz / 1000000));   // about one instruction a cycle
+            Set("cpu", "PerformanceInMips", (uint)Math.Max(1, Math.Round((SclkHz / 1000000.0) * mipsScale)));   // scaled MIPS for --fast
             foreach(var n in new[] { 2, 3, 4, 5, 6, 7, 12, 13, 14 }) { Set("timer" + n, "Frequency", t1); }
             foreach(var n in new[] { 1, 8, 9, 10, 11 }) { Set("timer" + n, "Frequency", t2); }
             Set("adc1", "TimerClockHz", (double)t1);
@@ -137,6 +142,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly Dictionary<long, uint> regs = new Dictionary<long, uint>();
         private readonly HashSet<string> warned = new HashSet<string>();
         private int apb1Shift, apb2Shift;
+        private double mipsScale = 1.0;
         private long applied;
     }
 }

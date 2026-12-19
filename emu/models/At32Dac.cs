@@ -26,7 +26,6 @@ namespace Antmicro.Renode.Peripherals.Analog
         {
             this.machine = machine;
             Reset();
-            machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_dac"));
         }
         public double TimerClockHz { get; set; } = 120000000;
         public long Tmr6Base { get; set; } = 0x40001000;
@@ -38,7 +37,16 @@ namespace Antmicro.Renode.Peripherals.Analog
         public uint Dor2 => dor[1];
         public long Samples { get; private set; }
 
-        public void Reset() { ctrl = 0; dor[0] = dor[1] = 0; triIdleMs = 0; }
+        public void Reset() { ctrl = 0; dor[0] = dor[1] = 0; triIdleMs = 0; UpdateClock(); }
+
+        private void UpdateClock()
+        {
+            bool need = (ctrl & 1) != 0 && Wave() == 2 && (ctrl & 4) != 0 && ((ctrl >> 3) & 7) == 0;
+            if(need == tickEnabled) { return; }
+            tickEnabled = need;
+            if(need) { machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_dac")); }
+            else { machine.ClockSource.TryRemoveClockEntry(Tick); }
+        }
 
         public uint ReadDoubleWord(long offset)
         {
@@ -62,6 +70,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                 var now = Playing();
                 if(now && !was && (ctrl & (1u << 12)) != 0 && OutDir != null && writer == null) { Open(Path.Combine(OutDir, string.Format("play_{0}.wav", ++plays)), true); }
                 if(!now && was && auto) { Close(); }
+                UpdateClock();
                 break;
             }
             case 0x08: dhr1 = value & 0xFFF; if(Wave() == 0) { Data(0, dhr1); } break;
@@ -85,6 +94,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         }
 
         private bool Playing() { return (ctrl & 1) != 0 && ((ctrl & (1u << 12)) != 0 || Wave() == 2); }
+        private bool tickEnabled;
         private uint Wave() { return (ctrl >> 6) & 3; }
 
         // Triangle mode: SampleRate output samples a millisecond, each the triangle at that moment (its steps run

@@ -84,6 +84,19 @@ def ppm_to_png(data, w_crop=240, scale=2):
     w, h = map(int, parts[1].split())
     px = parts[3]
     w2 = min(w, w_crop)   # the panel is 240 x 320; the controller's memory is wider
+    try:
+        import io
+        from PIL import Image
+        img = Image.frombytes("RGB", (w, h), px)
+        if w2 < w:
+            img = img.crop((0, 0, w2, h))
+        if scale > 1:
+            img = img.resize((w2 * scale, h * scale), Image.NEAREST)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", compress_level=1)
+        return buf.getvalue()
+    except Exception:
+        pass
     rows = []
     for y in range(h):
         line = px[y * w * 3:y * w * 3 + w2 * 3]
@@ -439,6 +452,7 @@ def main():
     ap.add_argument("--slice", type=float, default=0.1, help="virtual seconds per frame")
     ap.add_argument("--flash", choices=["w25q128", "zbit4m"], default="w25q128", help="SPI flash profile")
     ap.add_argument("--boot", action="store_true", help="start from the stock bootloader at 0x08000000")
+    ap.add_argument("--fast", action="store_true", help="scale CPU PerformanceInMips to 0.25x (3-4x faster)")
     ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS) on TCP port")
     ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth) on TCP port")
     a = ap.parse_args()
@@ -448,6 +462,8 @@ def main():
         argv += ["--spi", a.spi]
     if a.boot:
         argv += ["--boot"]
+    if a.fast:
+        argv += ["--fast"]
     if a.uart4_port:
         argv += ["--uart4-port", str(a.uart4_port)]
     if a.bt_port:

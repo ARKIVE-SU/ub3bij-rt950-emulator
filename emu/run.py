@@ -105,6 +105,25 @@ def renode_config(out):
     return ["--config", fwd(cfg)]
 
 
+def combine_models(out):
+    """Concatenate all C# models into one AllModels.cs so Renode invokes Roslyn once instead of 16 times."""
+    usings = set()
+    bodies = []
+    for m in MODELS_CS:
+        with open(os.path.join(HERE, "models", m), encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if s.startswith("using ") and s.endswith(";"):
+                    usings.add(s)
+                else:
+                    bodies.append(line)
+        bodies.append("\n")
+    dst = os.path.join(out, "AllModels.cs")
+    with open(dst, "w", encoding="utf-8") as f:
+        f.write("\n".join(sorted(usings)) + "\n\n" + "".join(bodies))
+    return dst
+
+
 def make_platform(out, flash_profile="w25q128"):
     src = open(os.path.join(HERE, "rt950.repl"), encoding="utf-8").read()
     src = src.replace('"MODELS/', '"%s/' % fwd(os.path.join(HERE, "models")))
@@ -144,6 +163,7 @@ def main(argv=None):
     ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS/console) as a TCP socket server on this port")
     ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth transparent UART) as a TCP socket server on this port")
     ap.add_argument("--exact", action="store_true", help="no firmware fast paths (hooks); slower")
+    ap.add_argument("--fast", action="store_true", help="scale CPU PerformanceInMips to 0.25x (3-4x faster; real timers kept)")
     ap.add_argument("--trace", action="store_true", help="log every peripheral access (big)")
     ap.add_argument("--profile", type=int, nargs="?", const=40, default=0,
                     help="sample cpu PC N times across --seconds and print a top-10 hotspot histogram (default N=40)")
@@ -155,7 +175,7 @@ def main(argv=None):
     log = fwd(os.path.join(out, "renode.log"))
     state = fwd(os.path.join(out, "state.txt"))
 
-    lines = ["include @%s" % fwd(os.path.join(HERE, "models", m)) for m in MODELS_CS]
+    lines = ["include @%s" % fwd(combine_models(out))]
     lines += ['mach create "rt950"',
              "machine LoadPlatformDescription @%s" % fwd(make_platform(out, a.flash)),
              "logFile @%s True" % log,
@@ -187,6 +207,8 @@ def main(argv=None):
                   "connector Connect sysbus.usart1 bt_tcp"]
         print("TCP bridge: USART1 (Bluetooth) on 127.0.0.1:%d" % a.bt_port)
     lines.append('dac OutDir "%s"' % fwd(out))   # each DAC playback / tone -> out/play_<n>.wav
+    if a.fast:
+        lines.append("crm MipsScale 0.25")
     lines += a.extra
     if a.serve:
         # interactive: no run, no quit; the monitor listens on TCP a.serve (driven by emu/webui.py / emu/monitor.py)

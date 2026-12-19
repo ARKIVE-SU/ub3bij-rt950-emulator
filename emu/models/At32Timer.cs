@@ -24,10 +24,12 @@ namespace Antmicro.Renode.Peripherals.Timers
             this.machine = machine;
             this.frequency = frequency;
             IRQ = new GPIO();
+            UpdateInterrupt = new GPIO();
             Reset();
         }
 
         public GPIO IRQ { get; private set; }
+        public GPIO UpdateInterrupt { get; private set; }
         public long Size => 0x400;
         public ulong Overflows { get; private set; }
 
@@ -35,6 +37,9 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             ctrl1 = ctrl2 = smc = iden = ists = cm1 = cm2 = cce = rpr = brk = dmactrl = 0;
             cnt = 0; div = divActive = 0; pr = prActive = 0xFFFF;
+            fracTicks = 0;
+            running = false;
+            scheduledDelta = 0;
             Array.Clear(cdt, 0, 4);
             Program();
             Update();
@@ -89,59 +94,85 @@ namespace Antmicro.Renode.Peripherals.Timers
             case 0x18: cm1 = value; break;
             case 0x1C: cm2 = value; break;
             case 0x20: cce = value; break;
-            case 0x24: cnt = value & 0xFFFF; break;
-            case 0x28: div = value & 0xFFFF; break;
+            case 0x24: cnt = value & 0xFFFF; fracTicks = 0; Program(); break;
+            case 0x28: div = value & 0xFFFF; if((ctrl1 & 1) == 0) { divActive = div; } Program(); break;
             case 0x2C:
                 pr = value & 0xFFFF;
                 if((ctrl1 & (1u << 7)) == 0) { prActive = pr; }                // PRBEN clear: no buffering
+                Program();
                 break;
             case 0x30: rpr = value; break;
-            case 0x34: case 0x38: case 0x3C: case 0x40: cdt[(offset - 0x34) / 4] = value & 0xFFFF; break;
+            case 0x34: case 0x38: case 0x3C: case 0x40: cdt[(offset - 0x34) / 4] = value & 0xFFFF; Program(); break;
             case 0x44: brk = value; break;
             case 0x48: dmactrl = value; break;
             }
         }
 
-        private void Tick()
+        // Event-driven firing: called exactly at the next enabled overflow or compare match.
+        private void OnEvent()
         {
-            for(uint n = 0; n < step; n++)
+            if(!running) { return; }
+            ulong delta = scheduledDelta > 0 ? scheduledDelta : 1UL;
+            ulong sum = cnt + delta;
+            ulong mod = (ulong)prActive + 1UL;
+            if(sum >= mod)
             {
-                if(cnt >= prActive)
+                Overflows += sum / mod;
+                cnt = (uint)(sum % mod);
+                divActive = div;
+                prActive = pr;
+                ists |= 1;
+                if((iden & (1u << 8)) != 0 && UpdateInterrupt.IsConnected)
                 {
-                    cnt = 0;
-                    divActive = div; prActive = pr;
-                    ists |= 1; Overflows++;
-                    if(stepPeriod != PeriodFor(divActive)) { Program(); }
-                }
-                else
-                {
-                    cnt++;
-                }
-                for(int c = 0; c < 4; c++)
-                {
-                    if(cnt == cdt[c]) { ists |= 2u << c; }
+                    UpdateInterrupt.Set(true);
+                    UpdateInterrupt.Set(false);
                 }
             }
+            else
+            {
+                cnt = (uint)sum;
+            }
+            for(int c = 0; c < 4; c++)
+            {
+                if(cnt == cdt[c]) { ists |= 2u << c; }
+            }
+            fracTicks = 0;
+            baseTime = Now();
             Update();
+            Program();
         }
 
-        private ulong PeriodFor(uint d) { return (ulong)d + 1; }
-
-        // (Re)arm the clock entry for the current prescaler and enable bit.
+        // (Re)arm a single ClockEntry for the nearest enabled overflow or compare event.
         private void Program()
         {
-            var period = PeriodFor(divActive);
-            step = 1;
-            while(period * (ulong)step < (ulong)(frequency / 100000)) { step++; }
-            stepPeriod = period;
-            var enabled = (ctrl1 & 1) != 0;
-            var ticking = enabled && (iden & 0x5F) != 0;
-            lazy = enabled && !ticking;
-            lazyBase = Now();
-            if(ticking == entryOn && period * (ulong)step == entryPeriod && entryAdded) { return; }
-            machine.ClockSource.TryRemoveClockEntry(Tick);
-            machine.ClockSource.AddClockEntry(new ClockEntry(period * (ulong)step, (ulong)frequency, Tick, this, "at32_tmr", ticking));
-            entryOn = ticking; entryPeriod = period * (ulong)step; entryAdded = true;
+            machine.ClockSource.TryRemoveClockEntry(OnEvent);
+            scheduledDelta = 0;
+            running = (ctrl1 & 1) != 0;
+            baseTime = Now();
+            bool dmaOvf = (iden & (1u << 8)) != 0 && UpdateInterrupt.IsConnected;
+            uint irqMask = iden & 0x5F;
+            lazy = running && irqMask == 0 && !dmaOvf;
+            if(!running || (irqMask == 0 && !dmaOvf)) { return; }
+
+            ulong nextDelta = ulong.MaxValue;
+            if((irqMask & 1) != 0 || dmaOvf)
+            {
+                ulong dOvf = (cnt <= prActive) ? ((ulong)(prActive - cnt) + 1UL) : 1UL;
+                if(dOvf < nextDelta) { nextDelta = dOvf; }
+            }
+            for(int c = 0; c < 4; c++)
+            {
+                if((irqMask & (2u << c)) != 0 && cdt[c] <= prActive)
+                {
+                    ulong dc = (cdt[c] > cnt) ? (ulong)(cdt[c] - cnt) : ((ulong)(prActive - cnt) + 1UL + cdt[c]);
+                    if(dc == 0) { dc = (ulong)prActive + 1UL; }
+                    if(dc < nextDelta) { nextDelta = dc; }
+                }
+            }
+            if(nextDelta == ulong.MaxValue || nextDelta == 0) { return; }
+            scheduledDelta = nextDelta;
+            ulong clkPeriod = Math.Max(1UL, nextDelta * ((ulong)divActive + 1UL));
+            machine.ClockSource.AddClockEntry(new ClockEntry(clkPeriod, (ulong)frequency, OnEvent, this, "at32_tmr", true));
         }
 
         public bool Lazy => lazy;
@@ -149,21 +180,38 @@ namespace Antmicro.Renode.Peripherals.Timers
         public long Frequency
         {
             get { return frequency; }
-            set { if(value == frequency || value <= 0) { return; } Fold(); frequency = value; entryAdded = false; if((ctrl1 & 1) != 0) { Program(); } }
+            set { if(value == frequency || value <= 0) { return; } Fold(); frequency = value; Program(); }
         }
         private double Now() { return machine.ElapsedVirtualTime.TimeElapsed.TotalSeconds; }
         private uint Count()
         {
-            if(!lazy) { return cnt; }
-            var ticks = (ulong)((Now() - lazyBase) * frequency / ((double)divActive + 1));
-            return (uint)((cnt + ticks) % ((ulong)prActive + 1));
+            if(!running) { return cnt; }
+            double elapsed = (Now() - baseTime) * frequency / ((double)divActive + 1.0) + fracTicks;
+            ulong whole = elapsed > 0 ? (ulong)Math.Floor(elapsed) : 0UL;
+            return (uint)((cnt + whole) % ((ulong)prActive + 1UL));
         }
-        // Bring a lazy counter's value into cnt before a register changes.
+        // Bring elapsed virtual-time counts into cnt before a register changes.
         private void Fold()
         {
-            if(!lazy) { return; }
-            cnt = Count();
-            lazyBase = Now();
+            if(!running) { return; }
+            double now = Now();
+            double elapsed = (now - baseTime) * frequency / ((double)divActive + 1.0) + fracTicks;
+            ulong whole = elapsed > 0 ? (ulong)Math.Floor(elapsed) : 0UL;
+            fracTicks = elapsed > 0 ? Math.Max(0.0, elapsed - whole) : 0.0;
+            baseTime = now;
+            if(whole == 0) { return; }
+            ulong mod = (ulong)prActive + 1UL;
+            ulong sum = cnt + whole;
+            if(sum >= mod)
+            {
+                Overflows += sum / mod;
+                if(!lazy) { ists |= 1; }
+                cnt = (uint)(sum % mod);
+            }
+            else
+            {
+                cnt = (uint)sum;
+            }
         }
 
         private void Update() { IRQ.Set((ists & iden & 0x5F) != 0); }
@@ -173,10 +221,8 @@ namespace Antmicro.Renode.Peripherals.Timers
         private uint ctrl1, ctrl2, smc, iden, ists, cm1, cm2, cce, rpr, brk, dmactrl;
         private uint cnt, div, divActive, pr, prActive;
         private readonly uint[] cdt = new uint[4];
-        private uint step = 1;
-        private ulong stepPeriod;
-        private bool lazy, entryOn, entryAdded;
-        private double lazyBase;
-        private ulong entryPeriod;
+        private bool lazy, running;
+        private double baseTime, fracTicks;
+        private ulong scheduledDelta;
     }
 }

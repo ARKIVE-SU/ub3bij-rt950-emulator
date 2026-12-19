@@ -131,11 +131,10 @@ timer1: Timers.STM32_Timer @ sysbus 0x40012C00
     frequency: 120000000
     initialLimit: 0xFFFF
 
-timer2: Timers.STM32_Timer @ sysbus 0x40000000
+timer2: Timers.At32Timer @ sysbus <0x40000000, +0x400>
     IRQ -> nvic@28
     UpdateInterrupt -> dma1@2
     frequency: 120000000
-    initialLimit: 0xFFFF
 
 // TMR3: Ferrite/Hiram keep time with it (Renode's STM32_Timer lost counter writes and ignored OVFS)
 timer3: Timers.At32Timer @ sysbus <0x40000400, +0x400>
@@ -158,12 +157,11 @@ timer5: Timers.STM32_Timer @ sysbus 0x40000C00
     frequency: 120000000
     initialLimit: 0xFFFF
 
-// TMR6: paces the DAC (transmit audio, beeps) through DMA2 channel 3
-timer6: Timers.STM32_Timer @ sysbus 0x40001000
+// TMR6: paces the DAC (transmit audio, beeps) through DMA2 channel 3; lazy when IDEN=0 (triangle synth reads DIV/PR)
+timer6: Timers.At32Timer @ sysbus <0x40001000, +0x400>
     IRQ -> nvic@54
     UpdateInterrupt -> dma2@3
     frequency: 120000000
-    initialLimit: 0xFFFF
 
 timer7: Timers.STM32_Timer @ sysbus 0x40001400
     IRQ -> nvic@55

@@ -132,8 +132,7 @@ Full instructions: **[Getting started](docs/getting-started.md)** · everything 
 
 The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 
-- **Speed:** roughly 5–20× slower than real time on a desktop PC, depending on the firmware (a 15-second FT8 slot
-  of PocketFox takes about a minute and a half).
+- **Speed:** roughly 1.3–5× slower than real time on a desktop PC (with `--fast`: Hiram ≈ 1.3×, Stock ≈ 2.9×, PocketFox ≈ 3.4×; startup ≈ 10 s thanks to single-file C# model compilation and lazy/event-driven timers).
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.

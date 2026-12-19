@@ -35,7 +35,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             };
             for(int c = 0; c < 4; c++) { pos[names[ground[c]]] = Tuple.Create(-1, c); }
             for(int r = 0; r < 4; r++) { for(int c = 0; c < 4; c++) { pos[names[rows[r, c]]] = Tuple.Create(r, c); } }
-            machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "rt950_keypad"));
             Reset();
         }
 
@@ -48,6 +47,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void Reset()
         {
             for(int r = 0; r < 4; r++) { rowLow[r] = false; }
+            releaseAt.Clear();
+            UpdateClock();
             Update();
         }
 
@@ -63,24 +64,37 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             name = name.ToUpper();
             if(!pos.ContainsKey(name)) { throw new ArgumentException("unknown key " + name + "; known: " + Keys()); }
-            if(pressed) { held.Add(name); } else { held.Remove(name); releaseAt.Remove(name); }
+            if(pressed) { held.Add(name); } else { held.Remove(name); releaseAt.Remove(name); UpdateClock(); }
             Update();
         }
 
         public void Press(string name, int milliseconds)
         {
             Hold(name, true);
-            releaseAt[name.ToUpper()] = ms + milliseconds;
+            releaseAt[name.ToUpper()] = NowMs() + milliseconds;
+            UpdateClock();
         }
 
         public string Keys() { return string.Join(" ", pos.Keys); }
 
+        private double NowMs() { return machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds; }
+
+        private void UpdateClock()
+        {
+            bool need = releaseAt.Count > 0;
+            if(need == tickEnabled) { return; }
+            tickEnabled = need;
+            if(need) { machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "rt950_keypad")); }
+            else { machine.ClockSource.TryRemoveClockEntry(Tick); }
+        }
+
         private void Tick()
         {
-            ms++;
+            double now = NowMs();
             var done = new List<string>();
-            foreach(var kv in releaseAt) { if(kv.Value <= ms) { done.Add(kv.Key); } }
+            foreach(var kv in releaseAt) { if(kv.Value <= now) { done.Add(kv.Key); } }
             foreach(var k in done) { releaseAt.Remove(k); held.Remove(k); }
+            UpdateClock();
             Update();
         }
 
@@ -99,8 +113,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly GPIO[] cols;
         private readonly bool[] rowLow = new bool[4];
         private readonly HashSet<string> held = new HashSet<string>();
-        private readonly Dictionary<string, long> releaseAt = new Dictionary<string, long>();
+        private readonly Dictionary<string, double> releaseAt = new Dictionary<string, double>();
         private readonly Dictionary<string, Tuple<int, int>> pos = new Dictionary<string, Tuple<int, int>>();
-        private long ms;
+        private bool tickEnabled;
     }
 }

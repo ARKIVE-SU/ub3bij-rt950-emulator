@@ -31,7 +31,6 @@ namespace Antmicro.Renode.Peripherals.Analog
             this.machine = machine;
             DmaRequest = new GPIO();
             Reset();
-            machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_adc"));
         }
         public GPIO DmaRequest { get; private set; }
         public long Tmr4Base { get; set; } = 0x40000800;
@@ -41,7 +40,11 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         public long Size => 0x400;
         public uint Value { get; set; } = 0x800;   // mid-scale until board models feed real numbers
-        public bool BatteryAuto { get; set; } = false;
+        public bool BatteryAuto
+        {
+            get { return batteryAuto; }
+            set { batteryAuto = value; UpdateClock(); }
+        }
         public double BatteryBaseMv { get; set; } = 7800.0;
         public double BatterySagMv { get; set; } = 600.0;
         public double BatteryDrainMvPerSec { get; set; } = 0.0;
@@ -59,6 +62,17 @@ namespace Antmicro.Renode.Peripherals.Analog
             BatteryCurrentMv = 7800.0;
             lastSagMv = 0.0;
             batTick = 0;
+            UpdateClock();
+        }
+
+        private void UpdateClock()
+        {
+            var c2 = Get(0x08);
+            bool need = batteryAuto || ((c2 & 1) != 0 && (c2 & (1u << 8)) != 0 && (c2 & (1u << 20)) != 0 && ((c2 >> 17) & 7) == 5);
+            if(need == tickEnabled) { return; }
+            tickEnabled = need;
+            if(need) { machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_adc")); }
+            else { machine.ClockSource.TryRemoveClockEntry(Tick); }
         }
 
         public void Channel(int ch, int value) { chans[ch & 31] = (uint)value & 0xFFF; }
@@ -279,6 +293,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private double toneHz1, toneHz2, toneAmp, phase1, phase2;
         private double lastSagMv;
         private int batTick;
+        private bool batteryAuto, tickEnabled;
         private IPeripheral bk0Ref, bk1Ref;
         private int srcRate;
         private bool streamLoop;
@@ -303,6 +318,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                 if((value & (1u << 21)) != 0) { sts |= (1u << 2) | (1u << 3) | (1u << 1); }
                 Set(0x00, sts);
                 Set(0x08, value & ~((1u << 2) | (1u << 3) | (1u << 21) | (1u << 22)));
+                UpdateClock();
                 break;
             }
             default: Set(offset, value); break;
