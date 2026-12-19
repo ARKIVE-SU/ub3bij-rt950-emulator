@@ -117,7 +117,7 @@ def _free_port():
 
 
 class Emu:
-    def __init__(self, mon, out, slice_s, uart4_external=False):
+    def __init__(self, mon, out, slice_s, uart4_external=False, fast=False):
         self.mon, self.out, self.slice = mon, out, slice_s
         self.q = queue.Queue()
         self.png = b""
@@ -131,6 +131,7 @@ class Emu:
         self.speaker = ""
         self.battery = ""
         self.spi_summary = ""
+        self.fast = bool(fast)
         self.lock = threading.Lock()
         self.uart4_external = uart4_external
         self.uart4_buf = bytearray()
@@ -250,7 +251,8 @@ class Emu:
             self.txpower = self.mon.do("bk0 RadioPower").strip().strip('"')
             self.speaker = self.mon.do("bk0 SpeakerState").strip().strip('"')
             self.battery = self.mon.do("adc1 BatteryStatus").strip().strip('"')
-            self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
+            if self.frame % 10 == 0:
+                self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
             try:
                 png = ppm_to_png(open(self.ppm, "rb").read())
                 with self.lock:
@@ -281,7 +283,7 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 <img id="lcd" width="480" height="640">
 <div class="keys" id="keys"></div><div class="side" id="side"></div>
 <div class="knob"><button id="knobL" onclick="knob(-1)">↺ -1</button><button id="knobR" onclick="knob(1)">↻ +1</button></div></div>
-<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><div id="spiInfo" style="font-size:12px;color:#9aa"></div><div style="display:flex;gap:6px;margin-top:6px"><a href="/lcd.png?download=1" download="rt950_lcd.png" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlPng">Save PNG</button></a><a href="/spi-dump" download="spi_live.img" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlSpi">Save SPI</button></a></div><p id="hint">Hold a button with the mouse, or use the
+<div class="info"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0" data-i18n="title">RT-950 Pro emulator</h3><button id="langBtn" onclick="toggleLang()" style="padding:4px 10px;font-size:12px">RU</button></div><div id="st">starting…</div><div id="rb">receiving</div><span id="txp" style="margin-left:6px;font-size:12px;color:#ffb86c"></span><div id="pw" style="margin-top:4px;font-size:12px;color:#9aa"></div><div id="spiInfo" style="font-size:12px;color:#9aa"></div><div style="display:flex;gap:6px;margin-top:6px;align-items:center"><a href="/lcd.png?download=1" download="rt950_lcd.png" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlPng">Save PNG</button></a><a href="/spi-dump" download="spi_live.img" style="text-decoration:none"><button type="button" style="padding:4px 10px;font-size:12px" data-i18n="dlSpi">Save SPI</button></a><label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;margin-left:6px"><input type="checkbox" id="fastChk" onchange="setFast(this.checked)"><span data-i18n="fastLbl">Fast (4×)</span></label></div><p id="hint">Hold a button with the mouse, or use the
 PC keyboard: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, arrows, <code>[</code>/<code>]</code> knob, <code>V</code> V/M,
 <code>S</code> A/B/C, <code>Space</code> PTT, <code>F1</code>/<code>F2</code> side keys.</p>
 <h4 data-i18n="airH">On the air</h4><p><span data-i18n="airD">A carrier the receiver hears (both chips):</span><br>
@@ -398,7 +400,7 @@ const I18N={
   u4H:"UART4 console",u4Send:"Send",u4Clr:"Clear",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Send DTMF",voxBtn:"Set Mic",rdsOn:"Set RDS",rdsOff:"Clear RDS",
   batH:"Battery & Power",batMvLbl:"mV",batAutoLbl:"Auto TX sag",batSagLbl:"Sag mV",batDrainLbl:"Drain mV/s",batApply:"Apply",
-  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",dlPng:"Save PNG",dlSpi:"Save SPI",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"BL",dlPng:"Save PNG",dlSpi:"Save SPI",fastLbl:"Fast (4×)",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"virtual time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"% of real time"},
  ru:{title:"Эмулятор RT-950 Pro",hint:"Удерживайте кнопку мышью или используйте клавиатуру: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code>/<code>]</code> энкодер, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code>/<code>F2</code> боковые.",
   airH:"Виртуальный эфир",airD:"Несущая, которую слышат оба радиочипа:",mhz:"МГц",dbm:"дБм",ctcss:"Гц CTCSS",dcsLbl:"DCS",txBtn:"Подать сигнал",clrBtn:"Очистить эфир",
@@ -408,7 +410,7 @@ const I18N={
   u4H:"Консоль UART4",u4Send:"Отправить",u4Clr:"Очистить",
   dtmfRdsH:"DTMF / RDS / VOX",dtmfBtn:"Отпр. DTMF",voxBtn:"Задать Mic",rdsOn:"Задать RDS",rdsOff:"Сброс RDS",
   batH:"Аккумулятор и питание",batMvLbl:"мВ",batAutoLbl:"Просадка при TX",batSagLbl:"Просадка мВ",batDrainLbl:"Разряд мВ/с",batApply:"Применить",
-  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",dlPng:"Скачать PNG",dlSpi:"Скачать SPI",
+  knobL:"↺ -1",knobR:"↻ +1",ledTx:"TX",ledRx:"RX",blLbl:"Подсв.",dlPng:"Скачать PNG",dlSpi:"Скачать SPI",fastLbl:"Ускорение (4×)",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"вирт. время "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"% от реальной"}
 };
 const _qp=new URLSearchParams(location.search).get('lang');
@@ -419,7 +421,8 @@ function applyLang(){const t=I18N[LANG];document.documentElement.lang=LANG;
  document.getElementById('hint').innerHTML=t.hint;document.getElementById('langBtn').textContent=LANG==='ru'?'EN':'RU'}
 function toggleLang(){LANG=LANG==='ru'?'en':'ru';localStorage.setItem('lang',LANG);applyLang()}
 applyLang();
-let last=-1,lastU4='',lastAudio='';async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
+let last=-1,lastU4='',lastAudio='',fastInit=false;function setFast(on){fetch('/fast?on='+(on?1:0),{method:'POST'})}async function tick(){try{const s=await (await fetch('/state')).json();const t=I18N[LANG];
+ if(!fastInit&&typeof s.fast==='boolean'){document.getElementById('fastChk').checked=s.fast;fastInit=true}
  document.getElementById('st').textContent=t.st(s.vtime,s.speed);
  const tx=(s.radio||'').startsWith('TX');const rb=document.getElementById('rb');
  rb.textContent=tx?t.tx+(parseInt(s.radio.slice(3))/1e6).toFixed(4)+' '+t.mhz:t.rx;rb.className=tx?'tx':'';
@@ -471,7 +474,7 @@ def main():
     proc = run.main(argv)
     out = os.path.join(HERE, "out", a.name)
     mon = Monitor(a.monitor)
-    emu = Emu(mon, out, a.slice, uart4_external=bool(a.uart4_port))
+    emu = Emu(mon, out, a.slice, uart4_external=bool(a.uart4_port), fast=a.fast)
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *x):
@@ -507,7 +510,7 @@ def main():
                            json.dumps({"vtime": emu.vtime, "speed": emu.speed, "frame": emu.frame,
                                        "radio": emu.radio, "power": emu.power, "indicators": emu.indicators,
                                        "txpower": emu.txpower, "speaker": emu.speaker, "battery": emu.battery,
-                                       "spi": emu.spi_summary,
+                                       "spi": emu.spi_summary, "fast": emu.fast,
                                        "uart4": emu.get_uart4(), "audio_out": emu.list_audio_out()}).encode())
             elif path_only == "/audio-out":
                 self._send(200, "application/json", json.dumps(emu.list_audio_out()).encode())
@@ -534,6 +537,13 @@ def main():
         def do_POST(self):
             from urllib.parse import parse_qs, urlparse
             u = urlparse(self.path)
+            if u.path == "/fast":
+                q = parse_qs(u.query)
+                on = q.get("on", ["0"])[0].strip().lower() in ("1", "true", "yes")
+                emu.fast = on
+                emu.key("CMD", "crm MipsScale %s" % ("0.25" if on else "1.0"))
+                self._send(200, "application/json", json.dumps({"fast": emu.fast}).encode("utf-8"))
+                return
             if u.path == "/battery":
                 q = parse_qs(u.query)
                 cmds = []

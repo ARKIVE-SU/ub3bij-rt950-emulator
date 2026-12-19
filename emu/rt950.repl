@@ -141,13 +141,11 @@ timer3: Timers.At32Timer @ sysbus <0x40000400, +0x400>
     IRQ -> nvic@29
     frequency: 120000000
 
-// TMR4: channel 4 paces the audio ADC (PocketFox); CH1/CH2/CH3 and update requests per the DMA table
-timer4: Timers.STM32_Timer @ sysbus 0x40000800
+// TMR4: channel 4 paces the audio ADC (PocketFox); At32Adc reads DIV/PR directly, so lazy At32Timer avoids 6.4 kHz idle callbacks
+timer4: Timers.At32Timer @ sysbus <0x40000800, +0x400>
     IRQ -> nvic@30
     UpdateInterrupt -> dma1@7
-    [0-2] -> dma1@[1, 4, 5]
     frequency: 120000000
-    initialLimit: 0xFFFF
 
 timer5: Timers.STM32_Timer @ sysbus 0x40000C00
     IRQ -> nvic@50
@@ -163,11 +161,10 @@ timer6: Timers.At32Timer @ sysbus <0x40001000, +0x400>
     UpdateInterrupt -> dma2@3
     frequency: 120000000
 
-timer7: Timers.STM32_Timer @ sysbus 0x40001400
+timer7: Timers.At32Timer @ sysbus <0x40001400, +0x400>
     IRQ -> nvic@55
     UpdateInterrupt -> dma2@4
     frequency: 120000000
-    initialLimit: 0xFFFF
 
 // TMR8: the screen light's PWM (31.7 kHz); At32Timer runs it lazily when no interrupt is enabled
 timer8: Timers.At32Timer @ sysbus <0x40013400, +0x400>

@@ -490,3 +490,17 @@
   **PocketFox (5 с):** `26.67 с` → **`24.72 с` (4.94×)** / **`16.85 с` (3.37× `--fast`)**.
 - **Проверки:** `hiram_knob_and_audio.json` (**4/4 PASS за 30 с** вместо 2м06с!), `check_smoke.py`
   (**ALL SMOKE CHECKS PASSED**), регрессия **8/8** попиксельно совпала.
+
+### Этап 31 — единый CLI `rt950.py`, переключатель `4× Fast` в Web UI и ленивые `timer4`/`timer7`
+
+- **`emu/rt950.repl`:** таймеры `timer4` (6.4 кГц в PocketFox, `IDEN=0x0000`, `DIV`/`PR` читает `At32Adc.cs`) и
+  `timer7` переведены с `STM32_Timer` на ленивый `At32Timer`.
+- **`emu/webui.py`:** добавлен живой переключатель **Fast (4×)** / **Ускорение (4×)** (`POST /fast?on=1|0` →
+  `crm MipsScale 0.25`/`1.0`, синхронизируется с `--fast` и `/state`), а опрос `spi2.spiFlash Summary` прорежен
+  до каждого 10-го кадра.
+- **`rt950.py`:** единая чистая (0BSD, stdlib) точка входа для всех 18 команд (`webui`, `check`, `lint`, `run`,
+  `scenario`, `inspect`, `unpack`, `pack`, `spi`, `diff`, `trace`, `caltrace`, `link`, `setup`, `smoke`, `regress`,
+  `bundle`, `audit`), включена в `tools/make_bundle.py` и `tools/check_smoke.py` (тест #20).
+- **Проверки:** `PocketFox --fast` `16.09 с` (`3.22×`), `webui POST /fast?on=1` (`fast: true`),
+  `rt950.py inspect` (OK), `rt950.py smoke` (**32 Python-файла, 104 чистых файла**), сквозной FT8-сценарий
+  и регрессия **8/8** попиксельно совпала.

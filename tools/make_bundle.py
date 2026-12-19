@@ -25,6 +25,7 @@ import audit_clean  # noqa: E402
 ROOT_FILES = [
     "README.md",
     "README.ru.md",
+    "rt950.py",
     "LICENSE",
     "PROVENANCE.md",
     "start-webui.bat",

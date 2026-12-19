@@ -45,6 +45,7 @@ def main():
         glob.glob(os.path.join(ROOT, "emu", "*.py"))
         + glob.glob(os.path.join(ROOT, "tools", "*.py"))
         + glob.glob(os.path.join(ROOT, "examples", "*", "*.py"))
+        + [os.path.join(ROOT, "rt950.py")]
     )
     assert py_files, "no Python files found"
     for fp in py_files:
@@ -374,6 +375,16 @@ def main():
         info_bad = json.loads(p_bad.stdout)
         assert info_bad["format"] == "bin" and any("0x7E0" in x for x in info_bad["image"]["problems"]), info_bad
     print("OK  fwunpack.py --inspect --json & assert_screen_matches schema verified")
+
+    # 20. Unified CLI launcher (rt950.py)
+    cli = os.path.join(ROOT, "rt950.py")
+    p_h = subprocess.run([sys.executable, cli, "--help"], capture_output=True, text=True)
+    assert p_h.returncode == 0 and "webui" in p_h.stdout and "inspect" in p_h.stdout and "diff" in p_h.stdout, p_h.stdout
+    p_s = subprocess.run([sys.executable, cli, "setup", "--url-only"], capture_output=True, text=True)
+    assert p_s.returncode == 0 and "renode" in p_s.stdout.lower(), p_s.stdout + p_s.stderr
+    p_u = subprocess.run([sys.executable, cli, "nonexistent_cmd"], capture_output=True, text=True)
+    assert p_u.returncode == 2, (p_u.returncode, p_u.stdout, p_u.stderr)
+    print("OK  rt950.py unified CLI (--help, setup --url-only, unknown rc=2) verified")
 
     print("ALL SMOKE CHECKS PASSED")
 
