@@ -228,3 +228,14 @@
 - **`emu/mcp_server.py`:** добавлены `si_station` и `si_stations_clear`.
 - **`tools/make_bundle.py`:** включает `tests/scenarios/*.json` (80 чистых файлов).
 - Все 20 Python-файлов прошли `check_smoke.py`, регрессия **8/8** попиксельно совпала.
+
+### Этап 11 — живой генератор тонов в АЦП, гарнитура/аудиотракт и `kiss_probe.py`
+
+- **`At32Adc.cs`:** добавлен непрерывный одно-/двухтоновый синтезатор (`adc1 Tone hz [amp]`, `adc1 Tone2 hz1 hz2 [amp]`,
+  `adc1 ToneStop`) для подачи тонов/DTMF в приёмник без WAV-файлов.
+- **`Rt950Board.cs`:** добавлены `board Accessory true/false` (датчик гарнитуры `PC15`, active-low) и телеметрия
+  маршрутизации звука `board AudioRoute` (`ACC_DET(PC15)`, `PE1`, `PB8`, `PC12`).
+- **`tools/kiss_probe.py`:** чистый (0BSD, stdlib Python) инструмент KISS TNC и AX.25 UI APRS для `--uart4-port` / `--bt-port`.
+- **`emu/mcp_server.py`:** добавлены `adc_tone`, `adc_tone_stop`, `accessory`, `audio_route`.
+- Все 21 Python-файл прошёл `check_smoke.py` (`make_bundle.py`: 81 чистый файл), живой тест `stage11-live` пройден,
+  регрессия **8/8** попиксельно совпала.

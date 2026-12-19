@@ -14,6 +14,8 @@
 //   board Power                  read PWR_HOLD(PA11), BT_PWR(PB9), GPS_PWR_N(PA8), SW(PE0)
 //   board Knob 1                 turn EC11 rotary encoder (PB4=A, PB5=B) 1 detent CW (-1 CCW)
 //   board KnobClear              clear queued rotary encoder transitions
+//   board Accessory true         plug/unplug speaker-mic detect on PC15 (active-low)
+//   board AudioRoute             read ACC_DET(PC15), PE1, PB8, PC12
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -79,6 +81,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             return string.Format("PWR_HOLD(PA11)={0} BT_PWR(PB9)={1} GPS_PWR_N(PA8)={2} SW(PE0)={3}",
                 ReadPin("A", 11), ReadPin("B", 9), ReadPin("A", 8), ReadPin("E", 0));
+        }
+
+        public void Accessory(bool plugged)
+        {
+            Set("C15", !plugged);
+        }
+
+        public string AudioRoute()
+        {
+            return string.Format("ACC_DET(PC15)={0} PE1={1} PB8={2} PC12={3}",
+                ReadPin("C", 15), ReadPin("E", 1), ReadPin("B", 8), ReadPin("C", 12));
         }
 
         // Half-cycle Gray-code quadrature matching the RT-950 Pro EC11 encoder (PB4=A, PB5=B, 2 transitions/detent).

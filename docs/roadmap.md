@@ -14,7 +14,7 @@ This is a work in progress, published early so others can use it and help. Order
 ## Done
 
 - Boots stock V0.27, Ferrite, Hiram, RAD950, nicAI950, PocketFox (with dummy SSB patch), RadMod.
-- Display (with fast paths for Ferrite, Hiram, RAD950), keys, side keys, PTT, **EC11 rotary encoder** (`board Knob`, `PB4`/`PB5`), power pin telemetry (`PA11`/`PB9`/`PA8`/`PE0`).
+- Display (with fast paths for Ferrite, Hiram, RAD950), keys, side keys, PTT, **EC11 rotary encoder** (`board Knob`, `PB4`/`PB5`), **accessory detect & audio routing** (`board Accessory`, `board AudioRoute`: `PC15`/`PE1`/`PB8`/`PC12`), power pin telemetry (`PA11`/`PB9`/`PA8`/`PE0`).
 - Two BK4829s (`AfterFall` read timing, separate `CTC1`/`CTC2`, **CDCSS/DCS** Golay(23,12), **VOX**, hysteresis squelch, interrupts, scan, **DTMF & FSK RX/TX FIFO**, shared air).
 - **Two radios on one virtual ether** (`emu/link_radios.py`: carrier, CTCSS, finished WAV forwarding).
 - **Receive audio from the air** (`bk0 SignalAudio`: squelch- and CTCSS-gated WAV streaming into `adc1`).
@@ -27,7 +27,9 @@ This is a work in progress, published early so others can use it and help. Order
 - **Auto-closing DAC WAVs** (`At32Dac.cs` closes triangle-mode `play_<n>.wav` after 200 ms `TMR6` idle).
 - **Bootloader update tool** (`tools/flash_btf.py`, verified live against `--boot` with erase + reset), one-click launchers (`start-webui.bat`, `start-webui.sh`).
 - Built-in profiler (`run.py --profile`), clean-room smoke suite (`tools/check_smoke.py`), hygiene/privacy auditor (`tools/audit_clean.py`), CI template (`tools/ci_check.yml`).
+- **Live ADC1 tone synthesizer** (`adc1 Tone`, `Tone2`, `ToneStop`) without needing a WAV file.
+- **KISS TNC & AX.25 UI probe** (`tools/kiss_probe.py`) over `--uart4-port` or `--bt-port`.
 - **Declarative JSON scenario runner** (`emu/scenario.py` + `tests/scenarios/*.json`) with radio, register, power, UART, and WAV audio assertions.
 - Regression (8/8 pixel-identical); transmit audio capture; `At32GpioPort` input-pin warning cleanup.
-- MCP server for AI agents (`emu/mcp_server.py`) with `knob`, `signal_dcs`, `mic_level`, `analyze_audio`, `si_station`, GPS, Bluetooth, power, RDS, `signal_audio`, DTMF, and FSK tools.
+- MCP server for AI agents (`emu/mcp_server.py`) with `knob`, `signal_dcs`, `mic_level`, `analyze_audio`, `si_station`, `adc_tone`, `accessory`, `audio_route`, GPS, Bluetooth, power, RDS, `signal_audio`, DTMF, and FSK tools.
 - All code our own, 0BSD (the FT8 generator is an MIT port of ft8_lib).

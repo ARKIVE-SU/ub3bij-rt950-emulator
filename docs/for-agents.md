@@ -113,6 +113,8 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `signal(mhz, dbm, ctcss_hz?)`, `clear_air()` | Carriers on the air (optionally with CTCSS) |
 | `signal_audio(mhz, wav, dbm?, ctcss_hz?)` | Carrier with an attached WAV streamed into `adc1` when squelch (and CTCSS) opens |
 | `audio_in(wav, loop)`, `audio_stop()` | WAV into the receive audio input (FT8, tones) |
+| `adc_tone(hz1, hz2?, amp?)`, `adc_tone_stop()` | Live single/dual sine tone into `ADC1` (no WAV file needed) |
+| `accessory(plugged)`, `audio_route()` | Toggle speaker-mic detect (`PC15`) and read `ACC_DET(PC15)`, `PE1`, `PB8`, `PC12` |
 | `audio_out()` | The transmit audio / beep WAVs recorded so far |
 | `gps_fix(lat, lon, alt?, force_power?)` | Enable NMEA-0183 GPS output on `USART3` (`$GPGGA`/`$GPVTG`/`$GPZDA`) |
 | `power_status()` | Read `PWR_HOLD (PA11)`, `BT_PWR (PB9)`, `GPS_PWR_N (PA8)`, `SW (PE0)` |

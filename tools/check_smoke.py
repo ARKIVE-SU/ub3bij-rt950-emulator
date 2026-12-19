@@ -14,6 +14,7 @@ Verifies:
   7. Audio tone/DTMF generation (tonegen.py) and analysis (wavinfo.py) round-trip.
   8. Clean-room portable bundle builder (make_bundle.py) contents & exclusion check.
   9. Declarative scenario JSON validation (emu/scenario.py --validate-only).
+ 10. KISS TNC framing and AX.25 UI codec round-trip (tools/kiss_probe.py).
 """
 import glob
 import os
@@ -155,6 +156,18 @@ def main():
         subprocess.run([sys.executable, os.path.join(ROOT, "emu", "scenario.py"), sf, "--validate-only"],
                        check=True, capture_output=True)
     print("OK  scenario.py schema validation (%d scenarios)" % len(scen_files))
+
+    # 10. KISS TNC framing and AX.25 UI codec round-trip
+    import kiss_probe  # noqa: E402
+    all_bytes = bytes(range(256))
+    stream = kiss_probe.kiss_encode(all_bytes, cmd=0x00) + kiss_probe.kiss_encode(b"hi", cmd=0x01)
+    dec_frames = kiss_probe.kiss_decode_stream(stream)
+    assert dec_frames == [(0x00, all_bytes), (0x01, b"hi")], "KISS round-trip mismatch"
+    ax = kiss_probe.encode_ax25_ui_nofcs("UB3BIJ-7", "!5545.00N/03737.00E>KISS test", dst="APZ950", path="WIDE1-1,WIDE2-1")
+    ax_dec = kiss_probe.decode_ax25_ui_nofcs(ax)
+    assert ax_dec and ax_dec["tnc2"] == "UB3BIJ-7>APZ950,WIDE1-1,WIDE2-1:!5545.00N/03737.00E>KISS test", (
+        "AX.25 decode mismatch: %r" % (ax_dec,))
+    print("OK  kiss_probe.py KISS escaping (256 bytes, multi-frame) & AX.25 UI round-trip")
 
     print("ALL SMOKE CHECKS PASSED")
 

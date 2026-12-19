@@ -88,6 +88,15 @@ python tools/tonegen.py dtmf.wav --dtmf "123*0#A"
 python tools/wavinfo.py emu/out/hiram/play_1.wav [--json]
 ```
 
+## KISS TNC probe (`tools/kiss_probe.py`)
+
+Send or decode KISS-framed AX.25 UI APRS packets over `--uart4-port` or `--bt-port`:
+
+```bash
+python tools/kiss_probe.py --port 9950 --send --src UB3BIJ-7 --dst APZ950 --path WIDE1-1 --info "!5545.00N/03737.00E>Test"
+python tools/kiss_probe.py --port 9950 --monitor 1350 --listen --seconds 3
+```
+
 ## Flashing through the stock bootloader
 
 With `--boot --serve 1350 --uart4-port 9950`, `tools/flash_btf.py` holds the two side keys (`PA12` + `PE5`) during boot
@@ -291,12 +300,12 @@ fewer screenshots, and scenarios that skip what you do not need (Hiram: `#` skip
 |---|---|
 | `lcd` (display) | `Screenshot @f.ppm` · `Info` · `WatchRect x0 y0 x1 y1 @f.txt` · `PixelWrites` · `FastBytes` |
 | `keypad` | `Press "NAME" ms` · `Hold "NAME" true/false` · `Keys` |
-| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Levels` · `Power` |
+| `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Levels` · `Power` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
 | `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
-| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
+| `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
 | `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
 | `dma1`, `dma2` | `Status` · `Transfers` |

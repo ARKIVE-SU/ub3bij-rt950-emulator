@@ -13,6 +13,7 @@
 //   gets the next sample of the WAV (16-bit PCM, any rate, mono or first channel; low-passed and resampled to
 //   the ADC's rate, see Audio()), 2048 +- 2047.
 //   Without a stream the audio channels read mid-scale (silence). adc1 StreamStop / adc1 StreamStatus.
+//   Live tone synth (no WAV needed): adc1 Tone 1000 [0.6] / adc1 Tone2 697 1209 [0.5] / adc1 ToneStop.
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
@@ -43,6 +44,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         {
             regs.Clear();
             chans[1] = 0xA20; chans[16] = 0x6EE; chans[17] = 0x5D1;
+            toneHz1 = 0; toneHz2 = 0; toneAmp = 0; phase1 = 0; phase2 = 0;
         }
 
         public void Channel(int ch, int value) { chans[ch & 31] = (uint)value & 0xFFF; }
@@ -77,13 +79,47 @@ namespace Antmicro.Renode.Peripherals.Analog
                 }
                 if(data == null) { throw new ArgumentException("no data chunk"); }
                 pcm = data; pos = 0; streamLoop = loop; streamName = path; filt = null; filtFor = 0;
+                toneHz1 = 0; toneHz2 = 0;
             }
         }
         public void StreamStop() { pcm = null; }
+        public void Tone(double hz) { Tone(hz, 0.6); }
+        public void Tone(double hz, double amp)
+        {
+            pcm = null; filt = null; filtFor = 0;
+            toneHz1 = Math.Max(0, hz); toneHz2 = 0;
+            toneAmp = Math.Max(0, Math.Min(1.0, amp));
+            phase1 = 0; phase2 = 0;
+        }
+        public void Tone2(double hz1, double hz2) { Tone2(hz1, hz2, 0.6); }
+        public void Tone2(double hz1, double hz2, double amp)
+        {
+            pcm = null; filt = null; filtFor = 0;
+            toneHz1 = Math.Max(0, hz1); toneHz2 = Math.Max(0, hz2);
+            toneAmp = Math.Max(0, Math.Min(1.0, amp));
+            phase1 = 0; phase2 = 0;
+        }
+        public void ToneStop() { toneHz1 = 0; toneHz2 = 0; }
         public string StreamStatus()
         {
-            return pcm == null ? string.Format("no stream; conversions {0}", Conversions)
-                : string.Format("{0}: {1} of {2} samples at {3} Hz, adc rate {4:F0} Hz, conversions {5}", streamName, (long)pos, pcm.Length, srcRate, adcRate, Conversions);
+            if(pcm != null)
+            {
+                return string.Format("{0}: {1} of {2} samples at {3} Hz, adc rate {4:F0} Hz, conversions {5}",
+                    streamName, (long)pos, pcm.Length, srcRate, adcRate, Conversions);
+            }
+            if(toneHz1 > 0 && toneHz2 > 0)
+            {
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "tone {0:F1} + {1:F1} Hz (amp {2:F2}), adc rate {3:F0} Hz, conversions {4}",
+                    toneHz1, toneHz2, toneAmp, adcRate, Conversions);
+            }
+            if(toneHz1 > 0)
+            {
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "tone {0:F1} Hz (amp {1:F2}), adc rate {2:F0} Hz, conversions {3}",
+                    toneHz1, toneAmp, adcRate, Conversions);
+            }
+            return string.Format("no stream; conversions {0}", Conversions);
         }
 
         // The stream at the ADC's rate: when the ADC samples slower than the file, the file is first low-passed
@@ -91,7 +127,32 @@ namespace Antmicro.Renode.Peripherals.Analog
         // Nyquist folds back in. Then linear interpolation between file samples.
         private uint Audio()
         {
-            if(pcm == null || pcm.Length == 0) { return 2048; }
+            if(pcm == null || pcm.Length == 0)
+            {
+                if(toneHz1 > 0 || toneHz2 > 0)
+                {
+                    var tr = adcRate > 0 ? adcRate : 48000.0;
+                    double s = 0; int cnt = 0;
+                    if(toneHz1 > 0)
+                    {
+                        s += Math.Sin(phase1);
+                        phase1 += 2.0 * Math.PI * toneHz1 / tr;
+                        if(phase1 >= 2.0 * Math.PI) { phase1 -= 2.0 * Math.PI; }
+                        cnt++;
+                    }
+                    if(toneHz2 > 0)
+                    {
+                        s += Math.Sin(phase2);
+                        phase2 += 2.0 * Math.PI * toneHz2 / tr;
+                        if(phase2 >= 2.0 * Math.PI) { phase2 -= 2.0 * Math.PI; }
+                        cnt++;
+                    }
+                    if(cnt > 1) { s /= cnt; }
+                    var tv = 2048 + (int)Math.Round(s * toneAmp * 2047.0 * Gain);
+                    return (uint)Math.Max(0, Math.Min(4095, tv));
+                }
+                return 2048;
+            }
             var rate = adcRate > 0 ? adcRate : 48000;
             if(rate < srcRate * 0.99 && Math.Abs(filtFor - rate) > 1) { Filter(rate); }
             else if(rate >= srcRate * 0.99 && filt != null) { filt = null; filtFor = 0; }
@@ -148,6 +209,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private readonly IMachine machine;
         private short[] pcm;
         private double pos, acc, adcRate;
+        private double toneHz1, toneHz2, toneAmp, phase1, phase2;
         private int srcRate;
         private bool streamLoop;
         private string streamName;

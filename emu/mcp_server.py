@@ -273,6 +273,38 @@ def audio_stop() -> str:
 
 
 @mcp.tool()
+def adc_tone(hz1: float, hz2: float = 0.0, amp: float = 0.6) -> str:
+    """Synthesize a live single or dual sine wave into ADC1 (receive audio) without needing a WAV file."""
+    m = S.need()
+    if hz2 > 0:
+        m.do("adc1 Tone2 %s %s %s" % (hz1, hz2, amp))
+    else:
+        m.do("adc1 Tone %s %s" % (hz1, amp))
+    return m.do("adc1 StreamStatus").strip().strip('"')
+
+
+@mcp.tool()
+def adc_tone_stop() -> str:
+    """Stop the live ADC1 tone synthesizer."""
+    S.need().do("adc1 ToneStop")
+    return "tone stopped"
+
+
+@mcp.tool()
+def accessory(plugged: bool) -> str:
+    """Plug (true) or unplug (false) the external speaker-mic on PC15 (ACC_DET, active-low)."""
+    m = S.need()
+    m.do("board Accessory %s" % ("true" if plugged else "false"))
+    return m.do("board AudioRoute").strip().strip('"')
+
+
+@mcp.tool()
+def audio_route() -> str:
+    """Read accessory detect and audio routing pins: ACC_DET(PC15), PE1, PB8, PC12."""
+    return S.need().do("board AudioRoute").strip().strip('"')
+
+
+@mcp.tool()
 def audio_out() -> str:
     """List the transmit-audio / beep recordings (play_<n>.wav, 48 kHz) the firmware produced so far."""
     S.need()

@@ -71,15 +71,16 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
 flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
 SPI flash (`w25q128` 16 MB or `--flash zbit4m` 4 MB, JEDEC `5E 40 16`), display (with fast paths for Ferrite, Hiram
-and RAD950), key matrix, side keys and PTT, power/enable pin telemetry (`board Power`: `PA11`, `PB9`, `PA8`, `PE0`),
+and RAD950), key matrix, side keys and PTT, accessory detect & audio route pins (`board Accessory`, `board AudioRoute`: `PC15`/`PE1`/`PB8`/`PC12`), power/enable pin telemetry (`board Power`: `PA11`, `PB9`, `PA8`, `PE0`),
 GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART (`USART1`, `PB9`, `--bt-port`),
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
 squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
 SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, always ready), watchdog.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether (carrier, CTCSS, WAV audio);
-`bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `tools/aprsgen.py` generates clean-room
-1200-baud AFSK APRS WAV packets; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
+`bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `adc1 Tone`/`Tone2` synthesizes live
+tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`
+frames/decodes KISS AX.25 APRS over TCP; `tools/tonegen.py` / `tools/wavinfo.py` generate and analyze tones/DTMF WAVs; `start-webui.bat` / `start-webui.sh` launch the Web UI in one step;
 `run.py --profile` samples PC hotspots; `tools/check_smoke.py` runs clean-room smoke checks; `tools/audit_clean.py` checks SPDX headers and clean-room hygiene; `tools/make_bundle.py` builds a clean portable ZIP
 (`tools/make_bundle.py`, `Dockerfile`); `emu/scenario.py` runs declarative JSON firmware tests (`tests/scenarios/`);
 `webui.py` has a RU/EN toggle, `--host`, live audio playback (`/audio-out`), rotary encoder knob (`[`/`]`), live UART4 console, and DCS/DTMF/RDS/VOX controls.
