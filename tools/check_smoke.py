@@ -70,8 +70,14 @@ def main():
         if ttf:
             subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_stock_fonts.py"), cal, fonts, "--ttf", ttf], check=True, capture_output=True)
             font_data = open(fonts, "rb").read()
-            assert any(b != 0xFF for b in font_data[0x1CCF00:0x1CCF00 + 988]), "blank font glyph"
-            print("OK  make_stock_fonts.py (using %s)" % os.path.basename(ttf))
+            assert any(b != 0xFF for b in font_data[0x1CCF00:0x1CCF00 + 988]), "blank 0x1CCF00 glyph"
+            assert any(b != 0xFF for b in font_data[0x1D0264:0x1D0264 + 988]), "blank 0x1D0264 glyph"
+            assert any(b != 0xFF for b in font_data[0x1D35C8:0x1D35C8 + 192]), "blank 0x1D35C8 glyph"
+            # Check ASCII 'A' (0x41 - 0x20 = 33) across all three 1-bpp tables
+            assert any(b not in (0x00, 0xFF) for b in font_data[0x15C000 + 33 * 39:0x15C000 + 34 * 39]), "blank 0x15C000 'A'"
+            assert any(b not in (0x00, 0xFF) for b in font_data[0x1986C0 + 33 * 16:0x1986C0 + 34 * 16]), "blank 0x1986C0 'A'"
+            assert any(b not in (0x00, 0xFF) for b in font_data[0x1C3C40 + 33 * 12:0x1C3C40 + 34 * 12]), "blank 0x1C3C40 'A'"
+            print("OK  make_stock_fonts.py (all 7 tables verified, using %s)" % os.path.basename(ttf))
         else:
             print("SKIP make_stock_fonts.py (no candidate TTF found)")
 

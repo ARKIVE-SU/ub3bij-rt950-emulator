@@ -65,7 +65,7 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 | **Ferrite 0.9.14** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
-| **Stock V0.27** | Main screen and menus with keys. Fonts and icons live in the radio's SPI flash, which is not public: without a dump from your own radio they show as boxes (or stand-in digits from `tools/make_stock_fonts.py`). |
+| **Stock V0.27** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small white & amber digits plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
 | **RadMod V1.0 Alpha2** | Same as stock. |
 
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,

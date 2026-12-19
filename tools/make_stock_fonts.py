@@ -2,36 +2,134 @@
 # SPDX-License-Identifier: 0BSD
 """Make stand-in stock fonts for an SPI image (until a real dump from a radio is available).
 
-    python tools/make_stock_fonts.py IN.img OUT.img [--ttf C:/Windows/Fonts/arialbd.ttf]
+    python tools/make_stock_fonts.py IN.img OUT.img [--ttf PATH]
 
-Tables written (see docs/ru/06-stock-spi-map.md):
-  0x1CCF00  digits 0-9, 19x26 RGB565 little-endian, 988 bytes each (white on black)
+Tables written (stock V0.27 / RadMod layout, see docs/ru/06-stock-spi-map.md):
+  0x1CCF00  large RGB565 LE white digits 0-9, C, H, - (19x26, 988 B) and '.' (6x26, 312 B)
+  0x1D0264  large RGB565 LE amber alternate (same layout)
+  0x1D35C8  small VFO RGB565 LE white digits 0-9, - (8x12, 192 B) and V, F, O (9x12, 216 B)
+  0x1D4090  small VFO RGB565 LE amber alternate (same layout)
+  0x15C000  1-bpp vertical-page ASCII 0x20..0x7E, 13x24 (39 B/glyph)
+  0x1C3C40  1-bpp vertical-page ASCII 0x20..0x7E,  6x12 (12 B/glyph)
+  0x1986C0  1-bpp vertical-page ASCII 0x20..0x7E,  8x16 (16 B/glyph, pre-shifted up 1 px)
 """
 import argparse
+import os
 from PIL import Image, ImageDraw, ImageFont
 
-def rgb565le(img):
+CANDIDATE_TTFS = [
+    "C:/Windows/Fonts/arialbd.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
+
+def find_ttf(requested: str = "") -> str:
+    if requested and os.path.isfile(requested):
+        return requested
+    for path in CANDIDATE_TTFS:
+        if os.path.isfile(path):
+            return path
+    raise SystemExit("no TrueType font found; pass --ttf PATH")
+
+
+def rgb565le(img: Image.Image) -> bytes:
     out = bytearray()
     for r, g, b in img.convert("RGB").getdata():
-        v = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+        v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
         out += bytes([v & 0xFF, v >> 8])
     return bytes(out)
 
-def glyph(ch, w, h, font):
+
+def render_rgb565_glyph(ch: str, w: int, h: int, font: ImageFont.FreeTypeFont, color=(255, 255, 255)) -> bytes:
     im = Image.new("RGB", (w, h), (0, 0, 0))
     d = ImageDraw.Draw(im)
     l, t, r, b = d.textbbox((0, 0), ch, font=font)
-    d.text(((w - (r - l)) // 2 - l, (h - (b - t)) // 2 - t), ch, fill=(255, 255, 255), font=font)
+    d.text(((w - (r - l)) // 2 - l, (h - (b - t)) // 2 - t), ch, fill=color, font=font)
     return rgb565le(im)
 
-ap = argparse.ArgumentParser()
-ap.add_argument("inp"); ap.add_argument("out")
-ap.add_argument("--ttf", default="C:/Windows/Fonts/arialbd.ttf")
-a = ap.parse_args()
-spi = bytearray(open(a.inp, "rb").read())
-big = ImageFont.truetype(a.ttf, 28)
-for d in range(10):
-    at = 0x1CCF00 + d * 988
-    spi[at:at + 988] = glyph(str(d), 19, 26, big)
-open(a.out, "wb").write(spi)
-print("wrote", a.out)
+
+def render_1bpp_glyph(ch: str, w: int, h: int, font: ImageFont.FreeTypeFont, y_shift: int = 0) -> bytes:
+    im = Image.new("L", (w, h), 0)
+    if ch != " ":
+        d = ImageDraw.Draw(im)
+        l, t, r, b = d.textbbox((0, 0), ch, font=font)
+        x = (w - (r - l)) // 2 - l
+        y = (h - (b - t)) // 2 - t + y_shift
+        d.text((x, y), ch, fill=255, font=font)
+    px = im.load()
+    pages = (h + 7) // 8
+    out = bytearray(pages * w)
+    for y in range(h):
+        page = y // 8
+        bit = 1 << (y % 8)
+        for x in range(w):
+            if px[x, y] >= 128:
+                out[page * w + x] |= bit
+    return bytes(out)
+
+
+def write_large_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, color) -> None:
+    for d in range(10):
+        at = base + d * 988
+        spi[at:at + 988] = render_rgb565_glyph(str(d), 19, 26, font, color)
+    for ch, off in (("C", 9880), ("H", 10868), ("-", 11856)):
+        at = base + off
+        spi[at:at + 988] = render_rgb565_glyph(ch, 19, 26, font, color)
+    at = base + 12844
+    spi[at:at + 312] = render_rgb565_glyph(".", 6, 26, font, color)
+
+
+def write_small_vfo_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, color) -> None:
+    for d in range(10):
+        at = base + d * 192
+        spi[at:at + 192] = render_rgb565_glyph(str(d), 8, 12, font, color)
+    at = base + 1920
+    spi[at:at + 192] = render_rgb565_glyph("-", 8, 12, font, color)
+    for ch, off in (("V", 2112), ("F", 2328), ("O", 2544)):
+        at = base + off
+        spi[at:at + 216] = render_rgb565_glyph(ch, 9, 12, font, color)
+
+
+def write_ascii_1bpp_table(spi: bytearray, base: int, w: int, h: int, stride: int,
+                           font: ImageFont.FreeTypeFont, y_shift: int = 0) -> None:
+    for code in range(0x20, 0x7F):
+        at = base + (code - 0x20) * stride
+        spi[at:at + stride] = render_1bpp_glyph(chr(code), w, h, font, y_shift=y_shift)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("inp")
+    ap.add_argument("out")
+    ap.add_argument("--ttf", default="")
+    a = ap.parse_args()
+
+    ttf = find_ttf(a.ttf)
+    spi = bytearray(open(a.inp, "rb").read())
+
+    f_large = ImageFont.truetype(ttf, 28)
+    f_vfo = ImageFont.truetype(ttf, 12)
+    f_24 = ImageFont.truetype(ttf, 20)
+    f_16 = ImageFont.truetype(ttf, 14)
+    f_12 = ImageFont.truetype(ttf, 10)
+
+    white = (255, 255, 255)
+    amber = (255, 196, 64)
+
+    write_large_table(spi, 0x1CCF00, f_large, white)
+    write_large_table(spi, 0x1D0264, f_large, amber)
+    write_small_vfo_table(spi, 0x1D35C8, f_vfo, white)
+    write_small_vfo_table(spi, 0x1D4090, f_vfo, amber)
+    write_ascii_1bpp_table(spi, 0x15C000, 13, 24, 39, f_24)
+    write_ascii_1bpp_table(spi, 0x1C3C40, 6, 12, 12, f_12)
+    # V0.27's 0x1986C0 loader shifts each column down by 1 bit; pre-shift up by 1 px so glyphs align cleanly.
+    write_ascii_1bpp_table(spi, 0x1986C0, 8, 16, 16, f_16, y_shift=-1)
+
+    open(a.out, "wb").write(spi)
+    print("wrote %s (7 font tables using %s)" % (a.out, os.path.basename(ttf)))
+
+
+if __name__ == "__main__":
+    main()
