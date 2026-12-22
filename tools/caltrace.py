@@ -123,7 +123,7 @@ def diff_signatures(base_sig: dict, var_sig: dict, target_regs: list) -> list:
 
 
 def run_variant(image: str, spi_path: str, name: str, seconds: float, ptt: bool,
-                cal_base: int, cal_len: int, log_spi: bool = False):
+                cal_base: int, cal_len: int, log_spi: bool = False, flash: str = ""):
     argv = [
         image,
         "--spi", spi_path,
@@ -132,6 +132,8 @@ def run_variant(image: str, spi_path: str, name: str, seconds: float, ptt: bool,
         "--extra", "bk0 Trace true",
         "--extra", "bk1 Trace true",
     ]
+    if flash:
+        argv += ["--flash", flash]
     if log_spi:
         argv += [
             "--extra", "spi2.spiFlash TraceReads true",
@@ -241,6 +243,7 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=3.0)
     ap.add_argument("--ptt", action="store_true", help="hold PTT for 1.0 s after boot, then release for 0.5 s")
     ap.add_argument("--regs", default=DEFAULT_REGS, help="comma-separated BK4829 register numbers")
+    ap.add_argument("--flash", default="", help="SPI flash profile passed to run.py (w25q128, zbit4m)")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--all-blocks", action="store_true", help="test all 16-byte blocks even if TraceReads narrows the range")
     ap.add_argument("--work", default=os.path.join(ROOT, "work", "caltrace"))
@@ -268,7 +271,7 @@ def main() -> None:
     # Phase 0: base run
     with contextlib.redirect_stdout(io.StringIO()):
         base_writes, read_addrs, read_ranges = run_variant(
-            a.image, base_spi, "caltrace-base", a.seconds, a.ptt, a.cal_base, a.cal_len, log_spi=True
+            a.image, base_spi, "caltrace-base", a.seconds, a.ptt, a.cal_base, a.cal_len, log_spi=True, flash=a.flash
         )
     base_sig = build_signature(base_writes, target_regs)
     base_phases = split_phases(base_writes)
@@ -292,7 +295,7 @@ def main() -> None:
             vbytes[off] ^= 0x01
         vspi = os.path.join(a.work, "b%02d.img" % bidx)
         open(vspi, "wb").write(vbytes)
-        writes, _, _ = run_variant(a.image, vspi, "caltrace-b%02d" % bidx, a.seconds, a.ptt, a.cal_base, a.cal_len)
+        writes, _, _ = run_variant(a.image, vspi, "caltrace-b%02d" % bidx, a.seconds, a.ptt, a.cal_base, a.cal_len, flash=a.flash)
         sig = build_signature(writes, target_regs)
         return bidx, diff_signatures(base_sig, sig, target_regs)
 
@@ -323,7 +326,7 @@ def main() -> None:
             vbytes[off] ^= 0x01
             vspi = os.path.join(a.work, "off_%06X.img" % off)
             open(vspi, "wb").write(vbytes)
-            writes, _, _ = run_variant(a.image, vspi, "caltrace-o%06X" % off, a.seconds, a.ptt, a.cal_base, a.cal_len)
+            writes, _, _ = run_variant(a.image, vspi, "caltrace-o%06X" % off, a.seconds, a.ptt, a.cal_base, a.cal_len, flash=a.flash)
             sig = build_signature(writes, target_regs)
             return off, diff_signatures(base_sig, sig, target_regs)
 

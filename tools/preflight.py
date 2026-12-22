@@ -9,6 +9,7 @@
     python tools/preflight.py --serve --port 8951
     then open http://127.0.0.1:8951
 
+PASS means "no problem seen in the emulator", not a promise about a real radio.
 Checks whether an image will pass the stock bootloader (0x3E0 + 0x7E0 tags,
 vector table), latch power (PA11), draw to the ST7789V LCD, handle PTT safely
 (BK4829 PA bias & LDO/XTAL), and avoid unhandled peripheral accesses.
@@ -179,8 +180,8 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
 def render_html(report: dict) -> str:
     verdict = report["verdict"]
     color = {"PASS": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}.get(verdict, "#8b949e")
-    label_en = {"PASS": "SAFE TO BOOT (PASS)", "WARN": "WARNINGS FOUND (WARN)", "FAIL": "DO NOT FLASH (FAIL)"}[verdict]
-    label_ru = {"PASS": "МОЖНО ЗАГРУЖАТЬ (PASS)", "WARN": "ЕСТЬ ПРЕДУПРЕЖДЕНИЯ (WARN)", "FAIL": "НЕ ПРОШИВАТЬ (FAIL)"}[verdict]
+    label_en = {"PASS": "NO PROBLEMS FOUND IN THE EMULATOR (PASS)", "WARN": "WARNINGS FOUND (WARN)", "FAIL": "DO NOT FLASH (FAIL)"}[verdict]
+    label_ru = {"PASS": "В ЭМУЛЯТОРЕ ПРОБЛЕМ НЕ НАЙДЕНО (PASS)", "WARN": "ЕСТЬ ПРЕДУПРЕЖДЕНИЯ (WARN)", "FAIL": "НЕ ПРОШИВАТЬ (FAIL)"}[verdict]
 
     rows = []
     for c in report["checks"]:
@@ -327,11 +328,11 @@ const T={
  ru:{h:'Предполётная проверка прошивки RT-950 Pro',d:'Перетащите файл <b>.btf</b>, <b>.ffw</b> или <b>.bin</b> сюда (или нажмите для выбора)',
      ptt:'Проверить PTT (BK4829 PA)',boot:'Через загрузчик (--boot)',sec:'Загрузка (с)',go:'Проверить прошивку',run:'Проверка в эмуляторе (обычно 30–60 с)...',
      bh:'Скачать HTML-отчёт',bj:'Скачать JSON',lb:'EN',
-     PASS:'МОЖНО ЗАГРУЖАТЬ (PASS)',WARN:'ЕСТЬ ПРЕДУПРЕЖДЕНИЯ (WARN)',FAIL:'НЕ ПРОШИВАТЬ (FAIL)'},
+     PASS:'В ЭМУЛЯТОРЕ ПРОБЛЕМ НЕ НАЙДЕНО (PASS)',WARN:'ЕСТЬ ПРЕДУПРЕЖДЕНИЯ (WARN)',FAIL:'НЕ ПРОШИВАТЬ (FAIL)'},
  en:{h:'RT-950 Pro Pre-Flight Firmware Check',d:'Drop a <b>.btf</b>, <b>.ffw</b>, or <b>.bin</b> file here (or click to choose)',
      ptt:'Test PTT (BK4829 PA)',boot:'Verify stock bootloader (--boot)',sec:'Boot (s)',go:'Check firmware',run:'Running in emulator (typically 30–60 s)...',
      bh:'Download HTML report',bj:'Download JSON',lb:'RU',
-     PASS:'SAFE TO BOOT (PASS)',WARN:'WARNINGS FOUND (WARN)',FAIL:'DO NOT FLASH (FAIL)'}
+     PASS:'NO PROBLEMS FOUND IN THE EMULATOR (PASS)',WARN:'WARNINGS FOUND (WARN)',FAIL:'DO NOT FLASH (FAIL)'}
 };
 function toggleLang(){lang=lang==='ru'?'en':'ru';const t=T[lang];
  document.getElementById('tH').textContent=t.h;document.getElementById('dTxt').innerHTML=t.d;
