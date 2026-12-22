@@ -90,6 +90,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
+        // A chip fresh from the programmer: every byte the image doesn't cover reads 0xFF, not 0 (run.py calls this
+        // before it loads the image).
+        public void Blank()
+        {
+            Fill(0x08000000u, 0x100000);
+            Erases = 0;
+        }
+
         private void Fill(uint start, int len)
         {
             var ff = new byte[len];

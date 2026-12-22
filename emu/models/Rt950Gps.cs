@@ -115,7 +115,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(uart == null) { return; }
 
             var inv = CultureInfo.InvariantCulture;
-            var timeStr = utc.ToString("HHmmss.00", inv);
+            // stock reads GGA by fixed positions, laid out as hhmmss.sss,ddmm.mmmmm,N,dddmm.mmmmm,E,q,nn
+            var timeStr = utc.ToString("HHmmss.000", inv);
             string gga;
             string vtg;
             if(HasFix)
@@ -147,7 +148,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             var deg = (int)Math.Floor(absDeg);
             var min = (absDeg - deg) * 60.0;
-            var fmt = degDigits == 2 ? "{0:D2}{1:00.0000}" : "{0:D3}{1:00.0000}";
+            var fmt = degDigits == 2 ? "{0:D2}{1:00.00000}" : "{0:D3}{1:00.00000}";
             return string.Format(CultureInfo.InvariantCulture, fmt, deg, min);
         }
 

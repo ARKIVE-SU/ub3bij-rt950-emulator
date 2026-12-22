@@ -66,6 +66,8 @@ size, vector table, model tag). `work/` is ignored by git: firmware never goes i
 - **Stock firmware** draws fonts and icons from the SPI flash (0x090000 and up). They are Radtel's and not public.
   Best: read the flash of your own radio and use that as `spi.img`. For a quick look,
   `python tools/make_stock_fonts.py IN.img OUT.img` draws stand-in digits so the frequency is readable.
+  Stock's main-menu pictures are not in the `.BTF` either: `python tools/make_menu_tiles.py work/<folder>` draws our
+  own set (`icons.bin`, picked up by `run.py`); without it the menu shows white squares, as a radio without them does.
 - **PocketFox** rewrites the chip's option bytes on its first start to get 224 KB of RAM and restarts itself; the
   emulator does this like the real chip, you will see `# RAM 224 KB written (try 1), restarting` in `usart4.txt`.
 

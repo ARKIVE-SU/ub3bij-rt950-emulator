@@ -21,6 +21,7 @@ RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1
 # --boot: the stock bootloader (not included; dump it from your radio). Default place: work/bootloader.bin.
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
+ICONS_BASE = 0x08080000      # 24 tiles of 58 x 58 RGB565 (tools/make_menu_tiles.py draws a set)
 MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
@@ -181,7 +182,12 @@ def main(argv=None):
              "logFile @%s True" % log,
              "logLevel 1",
              "sysbus LogAllPeripheralsAccess %s" % ("true" if a.trace else "false"),
+             "flashCtrl Blank",                     # erased flash reads 0xFF
              "sysbus LoadBinary @%s 0x%08X" % (fwd(a.image), APP_BASE)]
+    # stock's main-menu tiles: in the MCU's flash past the image, written at the factory, in no .BTF
+    icons = os.path.join(os.path.dirname(os.path.abspath(a.image)), "icons.bin")
+    if os.path.exists(icons) and APP_BASE + os.path.getsize(a.image) <= ICONS_BASE:
+        lines.append("sysbus LoadBinary @%s 0x%08X" % (fwd(icons), ICONS_BASE))
     spi = a.spi or os.path.join(os.path.dirname(os.path.abspath(a.image)), "spi.img")
     if os.path.exists(spi):
         lines.append("sysbus LoadBinary @%s 0x70000000" % fwd(spi))

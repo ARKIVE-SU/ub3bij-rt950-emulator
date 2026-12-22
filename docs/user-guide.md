@@ -66,6 +66,17 @@ python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200 --dump cal.bi
 python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200 --write-file cal.bin
 ```
 
+### Your own radio's data, without a cable
+
+`tools/ble_backup.py` reads a radio on stock firmware over Bluetooth (needs `pip install bleak`, and Bluetooth ON in
+the radio's menu). It has no write command. It saves the settings and channels, and the 4 KB of calibration beside
+them. Checked against stock V0.27 in the emulator (`--bt-port`), not yet on a real radio. Keep the files private.
+
+```
+python tools/ble_backup.py --scan
+python tools/ble_backup.py --out my-radio.bin
+```
+
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
 selects session key 0, reads (single block or multi-block `--dump`) or writes (`--write-file`, reading back the first
 block to verify) 128-byte blocks, and closes the session cleanly.

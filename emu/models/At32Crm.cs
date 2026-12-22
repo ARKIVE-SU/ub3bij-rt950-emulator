@@ -14,6 +14,7 @@
 // Test knob: write 1 to 0x3FC = HEXT never becomes stable.
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
@@ -118,6 +119,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Set("cpu", "PerformanceInMips", (uint)Math.Max(1, Math.Round((SclkHz / 1000000.0) * mipsScale)));   // scaled MIPS for --fast
             foreach(var n in new[] { 2, 3, 4, 5, 6, 7, 12, 13, 14 }) { Set("timer" + n, "Frequency", t1); }
             foreach(var n in new[] { 1, 8, 9, 10, 11 }) { Set("timer" + n, "Frequency", t2); }
+            SetUart("usart1", Apb2Hz);
+            foreach(var n in new[] { 2, 3, 4, 5 }) { SetUart("usart" + n, Apb1Hz); }
             Set("adc1", "TimerClockHz", (double)t1);
             Set("dac", "TimerClockHz", (double)t1);
             this.Log(LogLevel.Info, "clocks: sclk {0} ahb {1} apb1 {2} apb2 {3}", SclkHz, AhbHz, Apb1Hz, Apb2Hz);
@@ -136,6 +139,25 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             try { pi.SetValue(p, Convert.ChangeType(value, pi.PropertyType)); }
             catch(Exception e) { if(warned.Add(name)) { this.Log(LogLevel.Warning, "{0}.{1}: {2}", name, prop, e.Message); } }
+        }
+
+        // Renode's STM32_UART paces received bytes by its baud rate, but takes its input clock (8 MHz unless told
+        // otherwise) only at construction. With the real 60/120 MHz the bytes came 7.5-15 times too slowly: stock never
+        // saw the pause after a GPS burst and parsed nothing.
+        private void SetUart(string name, long hz)
+        {
+            IPeripheral p;
+            if(!machine.TryGetByName("sysbus." + name, out p)) { return; }
+            const BindingFlags any = BindingFlags.Instance | BindingFlags.NonPublic;
+            var field = p.GetType().GetField("frequency", any);
+            var update = p.GetType().GetMethod("UpdateBaudrate", any, null, Type.EmptyTypes, null);
+            if(field == null || update == null)
+            {
+                if(warned.Add(name)) { this.Log(LogLevel.Warning, "{0}: can't set the input clock, received bytes may be paced wrongly", name); }
+                return;
+            }
+            field.SetValue(p, Convert.ChangeType(hz, field.FieldType));
+            update.Invoke(p, null);
         }
 
         private readonly IMachine machine;
