@@ -10,6 +10,7 @@ Output: emu/out/<name>/ run.resc, renode.log (unhandled peripheral accesses), st
 Our own code; the approach (a generated Renode script, a headless run, a screenshot) follows theint3rn's D168UV-EMU.
 """
 import argparse
+import binascii
 import re
 import os
 import subprocess
@@ -191,6 +192,20 @@ def main(argv=None):
     spi = a.spi or os.path.join(os.path.dirname(os.path.abspath(a.image)), "spi.img")
     if os.path.exists(spi):
         lines.append("sysbus LoadBinary @%s 0x70000000" % fwd(spi))
+    # Stock keeps the radio's band permission at 0x00E020, written at the factory. Without it stock takes 18-64 MHz only,
+    # so a flash image that has none gets the full-range one here (in memory; the file stays as it is).
+    if b"About Machine" in open(a.image, "rb").read():
+        have = b""
+        if os.path.exists(spi):
+            with open(spi, "rb") as f:
+                f.seek(0xE000)
+                have = f.read(0x1000)
+        if not have.strip(b"\xff"):
+            rec = bytes(8) + b"\x01\x56" + bytes(4)
+            model = os.path.join(out, "model.bin")
+            with open(model, "wb") as f:
+                f.write(rec + binascii.crc_hqx(rec, 0).to_bytes(2, "little"))
+            lines.append("sysbus LoadBinary @%s 0x7000E020" % fwd(model))
     if a.boot:
         lines += ["sysbus LoadBinary @%s 0x08000000" % fwd(BOOTLOADER),
                   "sysbus LoadBinary @%s 0x00000000" % fwd(BOOTLOADER),

@@ -103,7 +103,7 @@ def main(argv=None):
     path = os.path.join(argv[0], "icons.bin")
     if os.path.exists(path):
         sys.exit("%s exists already; not overwriting it" % path)
-    data = b"".join(tile(t, back) for back in ((40, 48, 56), (220, 110, 0)) for t in TILES)
+    data = b"".join(tile(t, back) for back in ((24, 160, 184), (216, 48, 48)) for t in TILES)
     with open(path, "wb") as f:
         f.write(data)
     print("%s: %d tiles, %d bytes" % (path, 2 * len(TILES), len(data)))
