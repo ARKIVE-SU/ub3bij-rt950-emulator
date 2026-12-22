@@ -8,8 +8,9 @@
 // and sets OVFIF; a compare match (CVAL == CxDT) sets CxIF. IRQ = any flag in ISTS that is enabled in IDEN.
 // Faster than 100 kHz the entry ticks in steps (no firmware here needs that resolution).
 // Lazy mode: counting with no interrupt enabled (a PWM timer such as TMR8, the screen light at 31.7 kHz) has no
-// clock entry at all; CVAL is worked out from virtual time when read, and no flags are set. A timer that ticked at
-// 31.7 kHz cost a third of the emulator's time. DMA requests (OVFDEN) are not modelled.
+// clock entry at all; CVAL and the overflow flag are worked out from virtual time when read (compare flags are not). A timer that ticked at
+// 31.7 kHz cost a third of the emulator's time. DMA requests: on overflow, by OVFDEN,
+// or through the DAC (DacDma: TMR6's TRGO with CTRL2 MMS = update paces DAC1, which asks DMA2 channel 3 for data).
 using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
@@ -17,6 +18,7 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Timers
 {
+    [AllowedTranslations(AllowedTranslation.WordToDoubleWord | AllowedTranslation.ByteToDoubleWord)]   // stock V0.27 uses STRH
     public class At32Timer : IDoubleWordPeripheral
     {
         public At32Timer(IMachine machine, long frequency = 120000000)
@@ -53,7 +55,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             case 0x04: return ctrl2;
             case 0x08: return smc;
             case 0x0C: return iden;
-            case 0x10: return ists;
+            case 0x10: if(lazy) { Fold(); } return ists;
             case 0x18: return cm1;
             case 0x1C: return cm2;
             case 0x20: return cce;
@@ -70,14 +72,15 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public void WriteDoubleWord(long offset, uint value)
         {
-            Fold();
+            // Fold moves cnt, so it must be followed by Program (which re-arms the event), or there must be no event (lazy).
+            if(lazy || Counting(offset)) { Fold(); }
             switch(offset)
             {
             case 0x00:
                 ctrl1 = value & 0x3FF;
                 Program();
                 break;
-            case 0x04: ctrl2 = value; break;
+            case 0x04: ctrl2 = value; Program(); break;
             case 0x08: smc = value; break;
             case 0x0C: iden = value & 0x5F5F; Program(); Update(); break;
             case 0x10: ists &= value; Update(); break;                         // write 0 to clear
@@ -86,8 +89,8 @@ namespace Antmicro.Renode.Peripherals.Timers
                 {
                     cnt = 0; divActive = div; prActive = pr;
                     if((ctrl1 & (1u << 2)) == 0) { ists |= 1; }                // OVFS set: no flag, no interrupt
-                    Program();
                 }
+                Program();
                 ists |= value & 0x1E;                                          // C1SWTR..C4SWTR
                 Update();
                 break;
@@ -108,6 +111,17 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
         }
 
+        private static bool Counting(long o) { return o == 0x00 || o == 0x04 || o == 0x0C || o == 0x14 || (o >= 0x24 && o <= 0x2C) || (o >= 0x34 && o <= 0x40); }
+
+        // Set by the DAC model while DAC1 runs from TMR6's trigger with DMA on.
+        public bool DacDma
+        {
+            get { return dacDma; }
+            set { if(value == dacDma) { return; } Fold(); dacDma = value; Program(); }
+        }
+        private bool dacDma;
+        private bool DmaOnOverflow() { return UpdateInterrupt.IsConnected && ((iden & (1u << 8)) != 0 || (dacDma && (ctrl2 & 0x70) == 0x20)); }
+
         // Event-driven firing: called exactly at the next enabled overflow or compare match.
         private void OnEvent()
         {
@@ -122,7 +136,7 @@ namespace Antmicro.Renode.Peripherals.Timers
                 divActive = div;
                 prActive = pr;
                 ists |= 1;
-                if((iden & (1u << 8)) != 0 && UpdateInterrupt.IsConnected)
+                if(DmaOnOverflow())
                 {
                     UpdateInterrupt.Set(true);
                     UpdateInterrupt.Set(false);
@@ -149,7 +163,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             scheduledDelta = 0;
             running = (ctrl1 & 1) != 0;
             baseTime = Now();
-            bool dmaOvf = (iden & (1u << 8)) != 0 && UpdateInterrupt.IsConnected;
+            bool dmaOvf = DmaOnOverflow();
             uint irqMask = iden & 0x5F;
             lazy = running && irqMask == 0 && !dmaOvf;
             if(!running || (irqMask == 0 && !dmaOvf)) { return; }
@@ -171,7 +185,8 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
             if(nextDelta == ulong.MaxValue || nextDelta == 0) { return; }
             scheduledDelta = nextDelta;
-            ulong clkPeriod = Math.Max(1UL, nextDelta * ((ulong)divActive + 1UL));
+            ulong full = nextDelta * ((ulong)divActive + 1UL), done = (ulong)(fracTicks * (divActive + 1.0));   // part of a count already elapsed
+            ulong clkPeriod = full > done ? full - done : 1UL;
             machine.ClockSource.AddClockEntry(new ClockEntry(clkPeriod, (ulong)frequency, OnEvent, this, "at32_tmr", true));
         }
 
@@ -205,7 +220,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             if(sum >= mod)
             {
                 Overflows += sum / mod;
-                if(!lazy) { ists |= 1; }
+                ists |= 1;
                 cnt = (uint)(sum % mod);
             }
             else

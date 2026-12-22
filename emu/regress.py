@@ -33,7 +33,10 @@ CASES = {
     "nicai950":  ("nicai950", 5, []),
     "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
     "pocketfox-ssb": ("pocketfox-ssb", 5, []),   # with a dummy SSB patch: FT8 screen instead of "no SSB patch"
+    # stock with the full flash dump of a real 4 MB radio (yours: work/stock-dump/spi.img): real fonts, voice prompts, PTT
+    "stock-dump": ("stock-dump", 3, ['0|board Set "E3" false', "1|"]),
 }
+EXTRA = {"stock-dump": ["--flash", "zbit4m"]}   # more run.py arguments
 
 # cases whose image is made from another one: dir -> (source dir, tools/ script)
 MADE = {"pocketfox-ssb": ("pocketfox-rt950pro-0.9.5", "make_dummy_ssbpatch.py")}
@@ -69,7 +72,7 @@ def run_case(name, refdir, save):
     image = os.path.join(ROOT, "work", d, "mcu.bin")
     if not os.path.exists(image):
         return name, None, "skipped (no %s)" % os.path.relpath(image, ROOT)
-    argv = [image, "--name", "regress-" + name, "--seconds", str(secs)]
+    argv = [image, "--name", "regress-" + name, "--seconds", str(secs)] + EXTRA.get(name, [])
     for t in then:
         argv += ["--then", t]
     run.main(argv)

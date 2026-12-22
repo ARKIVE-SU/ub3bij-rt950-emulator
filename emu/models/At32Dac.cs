@@ -41,6 +41,13 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private void UpdateClock()
         {
+            // DAC1 enabled, triggered by TMR6 (TSEL1 = 0) and fed by DMA: TMR6 then asks for a sample at each overflow
+            IPeripheral t6;
+            if(machine.TryGetByName("sysbus.timer6", out t6) && t6 != null)
+            {
+                var p = t6.GetType().GetProperty("DacDma");
+                if(p != null) { p.SetValue(t6, (ctrl & 0x103D) == 0x1005, null); }
+            }
             bool need = (ctrl & 1) != 0 && Wave() == 2 && (ctrl & 4) != 0 && ((ctrl >> 3) & 7) == 0;
             if(need == tickEnabled) { return; }
             tickEnabled = need;
