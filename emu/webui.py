@@ -78,7 +78,7 @@ class Monitor:
             self.buf += d
 
     def do(self, line):
-        self.s.send(line.encode() + b"\n")
+        self.s.send(run.at_root(line).encode() + b"\n")
         out = self._until_prompt().replace("\r", "")
         return "\n".join(x for x in out.split("\n") if x.strip() and x.strip() != line.strip()
                          and not PROMPT.search((x + " ").encode()))
@@ -324,7 +324,7 @@ class Emu:
             self.mon.do('emulation RunFor "%s"' % self.slice)
             dt = time.time() - t0
             self.vtime += self.slice
-            self.speed = self.slice / dt if dt > 0 else 0
+            self.speed = min(1.0, self.slice / dt) if dt > 0 else 0
             self.mon.do("lcd Screenshot @%s" % self.ppm)
             self.radio = self.mon.do("bk0 Radio").strip().strip('"')
             self.power = self.mon.do("board Power").strip().strip('"')
@@ -360,6 +360,9 @@ class Emu:
                     self.png, self.frame = png, self.frame + 1
             except Exception:
                 pass
+            ahead = self.slice - (time.time() - t0)      # never faster than the radio itself
+            if ahead > 0:
+                time.sleep(ahead)
 
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>RT-950 Pro emulator</title><style>

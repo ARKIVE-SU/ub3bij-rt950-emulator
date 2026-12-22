@@ -186,6 +186,7 @@ def main() -> int:
             "--name", a.name,
             "--seconds", str(a.seconds),
             "--flash", a.flash,
+            "--exact",       # fast paths would show their own address instead of the firmware's
             "--extra", 'lcd WatchRect %d %d %d %d @%s' % (x0, y0, x1, y1, watch_fwd),
         ]
         if a.spi:

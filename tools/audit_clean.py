@@ -21,15 +21,20 @@ import sys
 SKIP_DIRS = {".git", "work", "out", "tools-bin", "dl", "__pycache__"}
 FORBIDDEN_EXTS = (".bin", ".btf", ".ffw", ".img", ".tar.gz")
 PRIVATE_PATTERNS = [
-    (r"1FM3DXNPlidVlaRlJZ5wiml5bXrQurtQv", "private Google Drive folder ID"),
-    (r"gdrive", "private Google Drive reference"),
     (r"F:\\", "local Windows F: drive path"),
     (r"C:\\Users", "local Windows user path"),
-    (r"sitty", "local username"),
-    (r"pengfei", "private contact"),
-    (r"bekencorp", "private contact"),
-    (r"jay\.mart", "private email"),
 ]
+# Names, addresses and links to look for are private themselves: they stay in this git-ignored file, "regex<TAB>label"
+LOCAL_PATTERNS = os.path.join("work", "audit-private.txt")
+
+
+def private_patterns(root: str) -> list:
+    path = os.path.join(root, LOCAL_PATTERNS)
+    if not os.path.isfile(path):
+        return PRIVATE_PATTERNS
+    with open(path, encoding="utf-8") as f:
+        rows = [ln.rstrip("\n").split("\t", 1) for ln in f if "\t" in ln and not ln.startswith("#")]
+    return PRIVATE_PATTERNS + [(r, label) for r, label in rows]
 
 
 def should_skip_dir(rel_dir: str, name: str) -> bool:
@@ -46,6 +51,7 @@ def should_skip_dir(rel_dir: str, name: str) -> bool:
 def audit(root: str, strict: bool = False) -> list:
     issues = []
     root = os.path.abspath(root)
+    patterns = private_patterns(root)
 
     # 1. SPDX headers on emu/ and tools/ source files
     for sub in ("emu", "tools"):
@@ -79,13 +85,12 @@ def audit(root: str, strict: bool = False) -> list:
             if any(low.endswith(ext) for ext in FORBIDDEN_EXTS):
                 issues.append("FORBIDDEN BINARY: %s" % rel)
                 continue
-            if rel.replace("\\", "/") == "tools/audit_clean.py":
-                continue
             try:
                 data = open(fp, "r", encoding="utf-8").read()
             except (UnicodeDecodeError, OSError):
                 continue
-            for pat, label in PRIVATE_PATTERNS:
+            here = rel.replace("\\", "/") == "tools/audit_clean.py"       # its own generic patterns are not a leak
+            for pat, label in patterns[len(PRIVATE_PATTERNS):] if here else patterns:
                 if re.search(pat, data, re.IGNORECASE):
                     issues.append("PRIVACY HIT (%s): %s" % (label, rel))
     return issues

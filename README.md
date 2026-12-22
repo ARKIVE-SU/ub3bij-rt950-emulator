@@ -52,7 +52,7 @@ model that answers the way the hardware does.
 | **A radio amateur** | Try a firmware's menus before you flash it, show a firmware on a big screen, learn how the radio works inside. |
 
 It is **not** a replacement for a real radio: the RF chips are behavioural models (they report signal strength and
-squelch, they do not demodulate), and it runs slower than real time. See [Limitations](#limitations).
+squelch, they do not demodulate), and it is not cycle-accurate. See [Limitations](#limitations).
 
 ## What works
 
@@ -65,7 +65,7 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 | **Ferrite 0.9.14** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
-| **Stock V0.27** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small white & amber digits plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
+| **Stock V0.27** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
 | **RadMod V1.0 Alpha2** | Same as stock. |
 
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
@@ -102,6 +102,12 @@ dynamic Battery & Power panel (`adc1 BatteryAuto` TX sag & drain), opt-in `PA11`
 rotary encoder knob (`[`/`]`), live UART4 console, Save PNG / Save SPI downloads (`/lcd.png?download=1`, `/spi-dump`, `SPI` telemetry), and DCS/DTMF/RDS/VOX controls.
 
 ## Quick start
+
+**Windows, one click:** download `rt950-emulator-windows.zip` from [Releases](https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest), unpack it and
+run `start.bat`. Python and Renode are inside; nothing is installed. The start page opens in the browser: press
+**show the example**, or drop a `.btf` / `.ffw` file there. No radio firmware is included except our own small demo.
+
+**From the source:**
 
 ```bash
 # Quick unified CLI (python rt950.py --help lists every command):
@@ -145,7 +151,9 @@ Full instructions: **[Getting started](docs/getting-started.md)** · everything 
 
 The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 
-- **Speed:** roughly 1.3–5× slower than real time on a desktop PC (with `--fast`: Hiram ≈ 1.3×, Stock ≈ 2.9×, PocketFox ≈ 3.4×; startup ≈ 10 s thanks to single-file C# model compilation and lazy/event-driven timers).
+- **Speed:** on a desktop PC from 2012 (AMD FX-8350) Hiram, Ferrite, PocketFox and stock run faster than real time
+  once booted (the web panel holds them to 100%). Starting takes about 15 s. A firmware without a recognised idle loop
+  or drawing routine is slower: CEC Dock runs at about a fifth of real time.
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.

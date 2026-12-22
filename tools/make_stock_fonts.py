@@ -5,10 +5,10 @@
     python tools/make_stock_fonts.py IN.img OUT.img [--ttf PATH]
 
 Tables written (stock V0.27 / RadMod layout, see docs/ru/06-stock-spi-map.md):
-  0x1CCF00  large RGB565 LE white digits 0-9, C, H, - (19x26, 988 B) and '.' (6x26, 312 B)
-  0x1D0264  large RGB565 LE amber alternate (same layout)
-  0x1D35C8  small VFO RGB565 LE white digits 0-9, - (8x12, 192 B) and V, F, O (9x12, 216 B)
-  0x1D4090  small VFO RGB565 LE amber alternate (same layout)
+  0x1CCF00  large RGB565 LE digits on black 0-9, C, H, - (19x26, 988 B) and '.' (6x26, 312 B)
+  0x1D0264  large RGB565 LE the same for the selected band (its background colour)
+  0x1D35C8  small VFO RGB565 LE digits on black 0-9, - (8x12, 192 B) and V, F, O (9x12, 216 B)
+  0x1D4090  small VFO RGB565 LE the same for the selected band (its background colour)
   0x15C000  1-bpp vertical-page ASCII 0x20..0x7E, 13x24 (39 B/glyph)
   0x1C3C40  1-bpp vertical-page ASCII 0x20..0x7E,  6x12 (12 B/glyph)
   0x1986C0  1-bpp vertical-page ASCII 0x20..0x7E,  8x16 (16 B/glyph, pre-shifted up 1 px)
@@ -42,8 +42,9 @@ def rgb565le(img: Image.Image) -> bytes:
     return bytes(out)
 
 
-def render_rgb565_glyph(ch: str, w: int, h: int, font: ImageFont.FreeTypeFont, color=(255, 255, 255)) -> bytes:
-    im = Image.new("RGB", (w, h), (0, 0, 0))
+def render_rgb565_glyph(ch: str, w: int, h: int, font: ImageFont.FreeTypeFont, color=(255, 255, 255),
+                        bg=(0, 0, 0)) -> bytes:
+    im = Image.new("RGB", (w, h), bg)
     d = ImageDraw.Draw(im)
     l, t, r, b = d.textbbox((0, 0), ch, font=font)
     d.text(((w - (r - l)) // 2 - l, (h - (b - t)) // 2 - t), ch, fill=color, font=font)
@@ -70,26 +71,26 @@ def render_1bpp_glyph(ch: str, w: int, h: int, font: ImageFont.FreeTypeFont, y_s
     return bytes(out)
 
 
-def write_large_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, color) -> None:
+def write_large_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, bg) -> None:
     for d in range(10):
         at = base + d * 988
-        spi[at:at + 988] = render_rgb565_glyph(str(d), 19, 26, font, color)
+        spi[at:at + 988] = render_rgb565_glyph(str(d), 19, 26, font, bg=bg)
     for ch, off in (("C", 9880), ("H", 10868), ("-", 11856)):
         at = base + off
-        spi[at:at + 988] = render_rgb565_glyph(ch, 19, 26, font, color)
+        spi[at:at + 988] = render_rgb565_glyph(ch, 19, 26, font, bg=bg)
     at = base + 12844
-    spi[at:at + 312] = render_rgb565_glyph(".", 6, 26, font, color)
+    spi[at:at + 312] = render_rgb565_glyph(".", 6, 26, font, bg=bg)
 
 
-def write_small_vfo_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, color) -> None:
+def write_small_vfo_table(spi: bytearray, base: int, font: ImageFont.FreeTypeFont, bg) -> None:
     for d in range(10):
         at = base + d * 192
-        spi[at:at + 192] = render_rgb565_glyph(str(d), 8, 12, font, color)
+        spi[at:at + 192] = render_rgb565_glyph(str(d), 8, 12, font, bg=bg)
     at = base + 1920
-    spi[at:at + 192] = render_rgb565_glyph("-", 8, 12, font, color)
+    spi[at:at + 192] = render_rgb565_glyph("-", 8, 12, font, bg=bg)
     for ch, off in (("V", 2112), ("F", 2328), ("O", 2544)):
         at = base + off
-        spi[at:at + 216] = render_rgb565_glyph(ch, 9, 12, font, color)
+        spi[at:at + 216] = render_rgb565_glyph(ch, 9, 12, font, bg=bg)
 
 
 def write_ascii_1bpp_table(spi: bytearray, base: int, w: int, h: int, stride: int,
@@ -115,13 +116,13 @@ def main() -> None:
     f_16 = ImageFont.truetype(ttf, 14)
     f_12 = ImageFont.truetype(ttf, 10)
 
-    white = (255, 255, 255)
-    amber = (255, 196, 64)
+    black = (0, 0, 0)
+    selected = (0, 32, 41)       # the selected band's background
 
-    write_large_table(spi, 0x1CCF00, f_large, white)
-    write_large_table(spi, 0x1D0264, f_large, amber)
-    write_small_vfo_table(spi, 0x1D35C8, f_vfo, white)
-    write_small_vfo_table(spi, 0x1D4090, f_vfo, amber)
+    write_large_table(spi, 0x1CCF00, f_large, black)
+    write_large_table(spi, 0x1D0264, f_large, selected)
+    write_small_vfo_table(spi, 0x1D35C8, f_vfo, black)
+    write_small_vfo_table(spi, 0x1D4090, f_vfo, selected)
     write_ascii_1bpp_table(spi, 0x15C000, 13, 24, 39, f_24)
     write_ascii_1bpp_table(spi, 0x1C3C40, 6, 12, 12, f_12)
     # V0.27's 0x1986C0 loader shifts each column down by 1 bit; pre-shift up by 1 px so glyphs align cleanly.

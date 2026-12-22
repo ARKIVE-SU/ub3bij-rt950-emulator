@@ -252,7 +252,7 @@ gpioPortB:
     12 -> spiFlash@0
 
 // ---- display: ST7789V, 8080 8-bit; data PD8-PD15, WR PD0, CS PD1, D/C PD3 (Ferrite board.rs; JKI757 display.md) ----
-lcd: Miscellaneous.Rt950Lcd @ sysbus <0x5FFF0200, +0x10>
+lcd: Miscellaneous.Rt950Lcd @ sysbus <0x5FFF0200, +0x20>
     width: 320
     height: 320
 
@@ -308,3 +308,10 @@ gps: Miscellaneous.Rt950Gps @ sysbus <0x5FFF0700, +0x10>
 
 // Bluetooth (BLE) module: transparent UART bridge on USART1 (PA9/PA10), powered by PB9 (BT_PWR_EN, active-high). Own model Rt950Bt.cs.
 bt: Miscellaneous.Rt950Bt @ sysbus <0x5FFF0800, +0x10>
+
+// idle detector (models/Rt950Idle.cs) and the few bytes of code it sleeps in; both outside the chip's own addresses
+idleStub: Memory.MappedMemory @ sysbus 0x08F00000
+    size: 0x1000
+
+idle: Miscellaneous.Rt950Idle @ sysbus <0x5FFF0F00, +0x10>
+    sram: sram

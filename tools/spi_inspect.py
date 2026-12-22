@@ -16,9 +16,9 @@ KNOWN_REGIONS = [
     (0x1986C0, 0x199000, "Stock font 8x16 1-bpp ASCII"),
     (0x1C3C40, 0x1C4000, "Stock font 6x12 1-bpp ASCII"),
     (0x1CCF00, 0x1D0264, "Stock font large white RGB565"),
-    (0x1D0264, 0x1D35C8, "Stock font large amber RGB565"),
+    (0x1D0264, 0x1D35C8, "Stock font large selected RGB565"),
     (0x1D35C8, 0x1D4090, "Stock font small VFO white RGB565"),
-    (0x1D4090, 0x1D4B58, "Stock font small VFO amber RGB565"),
+    (0x1D4090, 0x1D4B58, "Stock font small VFO selected RGB565"),
 ]
 
 

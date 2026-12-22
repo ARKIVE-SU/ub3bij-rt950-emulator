@@ -39,7 +39,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Reset();
         }
 
-        public long Size => 0x10;
+        public long Size => 0x20;
         public int Width { get; }
         public int Height { get; }
         public long PixelWrites { get; private set; }
@@ -54,7 +54,28 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         public uint ReadDoubleWord(long offset) { return offset == 0 ? (uint)PixelWrites : 0; }
-        public void WriteDoubleWord(long offset, uint value) { }
+        /// Ports for the firmware fast paths (emu/run.py): 4 = one byte strobed in as it is, 8 = one data byte,
+        /// 0x10 = address and 0x14 = length of a block of data bytes, or 0x18 = length of a block of 16-bit pixels, also in bytes
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            switch(offset)
+            {
+            case 4:
+                if(!csHigh) { Latch((byte)value); }
+                FastBytes++;
+                break;
+            case 8:
+                var mode = dataMode;
+                dataMode = true;
+                Latch((byte)value);
+                dataMode = mode;
+                FastBytes++;
+                break;
+            case 0x10: blockAddress = value; break;
+            case 0x14: DataBytes(blockAddress, (int)value); break;
+            case 0x18: DataPixels16(blockAddress, (int)value / 2); break;
+            }
+        }
 
         public void OnGPIO(int number, bool value)
         {
@@ -146,6 +167,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             watchPath = null;
         }
 
+        private uint blockAddress;
         private void FlushWatch()
         {
             if(watchPath != null && watchBuf.Length > 0)

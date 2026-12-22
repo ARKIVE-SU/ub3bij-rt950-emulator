@@ -23,7 +23,7 @@ RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
 ICONS_BASE = 0x08080000      # 24 tiles of 58 x 58 RGB565 (tools/make_menu_tiles.py draws a set)
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",
@@ -39,6 +39,16 @@ def fwd(p):
     return os.path.abspath(p).replace("\\", "/")
 
 
+def at(p):
+    """A path as an argument in Renode's monitor: @path with its spaces escaped"""
+    return "@" + fwd(p).replace(" ", "\\ ")
+
+
+def at_root(line):
+    """The same for a ready monitor line that names a file inside this folder"""
+    return line.replace("@" + fwd(ROOT), at(ROOT))
+
+
 # Fast paths: firmware functions replaced by a hook that does the same work in the models, found by their code bytes
 # so they work for any build. Same results, far fewer MMIO exits (idea credit: theint3rn's D890UV-EMU).
 #   Ferrite <bus::Flash as Spi>::read(buf, len): len x spi2_xfer(0) -> W25qFlash.BulkRead
@@ -48,9 +58,71 @@ HOOK_HEAD = ("from Antmicro.Renode.Core import EmulationManager; "
              "m = list(EmulationManager.Instance.CurrentEmulation.Machines)[0]; ")
 
 
+# Loops a firmware spins in when it has nothing to do (offset of the loop's top from the pattern's start). Rt950Idle.cs
+# sleeps there, but only when a whole turn changed nothing.
+IDLE_LOOPS = [
+    ("stock main loop", re.compile(rb"\x1c\xb5.\x4c\x00\x20\x60\x70\xe0\x70\x20\x70\x20\x75.{34}.\x4d", re.S), 0x32),
+    # prvIdleTask: bl; ldr r3,[r6]; cmp r3,#1; bls; str.w r5,[r4,#0xd04]; dsb; isb
+    ("FreeRTOS idle task", re.compile(rb"....\x33\x68\x01\x2b\xfa\xd9\xc4\xf8\x04\x5d\xbf\xf3\x4f\x8f\xbf\xf3\x6f\x8f", re.S), 0),
+]
+
+
+def branch(at, to):
+    """B.W (T4) at `at` to `to`, as the little-endian word that goes into memory"""
+    o = to - at - 4
+    sign = o >> 24 & 1
+    return (0xF000 | sign << 10 | o >> 12 & 0x3FF
+            | (0x9000 | (1 ^ (o >> 23 & 1) ^ sign) << 13 | (1 ^ (o >> 22 & 1) ^ sign) << 11 | o >> 1 & 0x7FF) << 16)
+
+
+def bl_target(data, i):
+    """Offset in the image that the BL at offset i leads to"""
+    hi, lo = int.from_bytes(data[i:i + 2], "little"), int.from_bytes(data[i + 2:i + 4], "little")
+    s = hi >> 10 & 1
+    o = (s << 24 | (1 ^ (lo >> 13 & 1) ^ s) << 23 | (1 ^ (lo >> 11 & 1) ^ s) << 22 | (hi & 0x3FF) << 12 | (lo & 0x7FF) << 1)
+    return i + 4 + o - (s << 25)
+
+
 def fast_paths(image):
     data = open(image, "rb").read()
     out = []
+    for name, pat, off in IDLE_LOOPS:
+        ms = list(pat.finditer(data))
+        if len(ms) == 1:
+            addr = APP_BASE + ms[0].start() + off
+            out.append("idle Watch 0x%08X" % addr)
+            print("fast path: %s at 0x%08X" % (name, addr))
+    def divert(at, stub, words, name):
+        """Lead the code at `at` into a stub: its words go to `stub`, a B.W over the code's first instruction(s)"""
+        out.extend("sysbus WriteDoubleWord 0x%08X 0x%08X" % (stub + 4 * i, w) for i, w in enumerate(words))
+        out.append("sysbus WriteDoubleWord 0x%08X 0x%08X" % (at, branch(at, stub)))
+        print("fast path: %s at 0x%08X" % (name, at))
+
+    # PocketFox lcd_write8(byte): WR low, 8 data pins, WR high, each read back, plus nops -> one write to the LCD model
+    ms = list(re.finditer(rb".\x4b\x01\x22\x5a\x61\xd9\x68\xc1\x43\x00\x02\x40\xea\x01\x60\x18\x61\xd9\x68\x00\xbf", data, re.S))
+    if len(ms) == 1:                                  # ldr r3, =port; str r0, [r3]; bx lr
+        divert(APP_BASE + ms[0].start(), 0x08F00800, (0x60184B01, 0xBF004770, 0x5FFF0204), "PocketFox LCD byte")
+    # Stock (V0.27, V0.29, RadMod): the same for its three byte movers.
+    # 1. block of data bytes, r5 = buffer, r6 = length, r4 = index: the loop's body from its top to after its end
+    ms = list(re.finditer(rb"\x01\x21\x38\x46.{4}(?:\x00\xbf){5}\x29\x5d\x40\x46\x61\xf3\x1f\x20\x01\x46\x38\x46.{48}"
+                          rb"\x02\x21\x38\x46", data, re.S))
+    if len(ms) == 1:                                  # ldr r0, =port; str r5, [r0]; str r6, [r0, #4]; mov r4, r6; ldr pc, =end
+        top, end = APP_BASE + ms[0].start(), APP_BASE + ms[0].end() - 4
+        divert(top, 0x08F00820, (0x60054803, 0x46346046, 0xF000F8DF, end | 1, 0x5FFF0210), "stock LCD block")
+    # 2. one data byte (the command byte's function is its twin: there D/C is pulled low, by the same helper as CS)
+    twins = [m.start() for m in re.finditer(rb"\x70\xb5\x04\x46\x15\x4d\x02\x21\x28\x46(.{4})\x08\x21\x28\x46(.{4})\x01\x21\x28\x46", data, re.S)
+             if bl_target(data, m.start(2)) == bl_target(data, m.start(1)) + 4]
+    if len(twins) == 1:                               # ldr r1, =port; str r0, [r1]; bx lr
+        divert(APP_BASE + twins[0], 0x08F00840, (0x60084901, 0xBF004770, 0x5FFF0208), "stock LCD byte")
+    # 3. exchange of a byte with the SPI flash: no status polls (the model answers at once)
+    ms = list(re.finditer(rb"\x2d\xe9\xf0\x41\x00\x24\x14\x4f\x01\x46\x38\x46.{4}\x40\xf6\xb8\x35\x06\xe0", data, re.S))
+    if len(ms) == 1:                                  # ldr r1, =SPI2; strh r0, [r1, #12]; ldrh r0, [r1, #12]; uxtb; bx lr
+        divert(APP_BASE + ms[0].start(), 0x08F00860, (0x81884902, 0xB2C08988, 0xBF004770, 0x40003800), "stock SPI byte")
+    # Ferrite 0.9.14 and its relatives: 16-bit pixels from r1, r2 bytes of them; the loop's test sits 6 bytes before its body
+    ms = [m for m in re.finditer(rb"\x00\x2a.{4}(\x83\x60\x02\x3a\x05\x68\x31\xf8\x02\x5b)", data, re.S)]
+    if len(ms) == 1:         # ldr r4, =port; str r1, [r4]; str r2, [r4, #8]; add r1, r2; movs r2, #0; ldr pc, =test
+        divert(APP_BASE + ms[0].start(1), 0x08F00880, (0x60214C04, 0x441160A2, 0xBF002200, 0xF000F8DF,
+                                                       APP_BASE + ms[0].start() | 1, 0x5FFF0210), "Ferrite LCD pixels")
     i = data.find(FERRITE_FLASH_READ)
     if i >= 0 and data[i + 16:i + 20] == bytes.fromhex("05f8010b"):   # strb r0, [r5], #1 after the bl
         addr = APP_BASE + i
@@ -97,12 +169,16 @@ def fast_paths(image):
     return out
 
 
+# .NET settings that start Renode about 1.5 s sooner
+ENV = dict(os.environ, DOTNET_gcServer="0", DOTNET_gcConcurrent="0", DOTNET_TieredPGO="0")
+
+
 def renode_config(out):
     """Each Renode its own config and command history (history-path): parallel runs and the web panel's Renode
     fought over the shared %APPDATA%/renode/history file and one of them died.
     compiler-cache-enabled stays False: Renode 1.17.1 on Windows fails to reload its cached dynamic assembly GUID."""
     cfg = os.path.join(out, "renode.config")
-    open(cfg, "w").write("[general]\nterminal = Termsharp\ncompiler-cache-enabled = False\nhistory-path = %s\n"
+    open(cfg, "w", encoding="utf-8").write("[general]\nterminal = Termsharp\ncompiler-cache-enabled = False\nhistory-path = %s\n"
                          "[monitor]\nnumber-format = Hexadecimal\n" % os.path.join(out, "history"))
     return ["--config", fwd(cfg)]
 
@@ -177,21 +253,22 @@ def main(argv=None):
     log = fwd(os.path.join(out, "renode.log"))
     state = fwd(os.path.join(out, "state.txt"))
 
-    lines = ["include @%s" % fwd(combine_models(out))]
+    lines = ["include %s" % at(combine_models(out))]
     lines += ['mach create "rt950"',
-             "machine LoadPlatformDescription @%s" % fwd(make_platform(out, a.flash)),
-             "logFile @%s True" % log,
+             "machine LoadPlatformDescription %s" % at(make_platform(out, a.flash)),
+             "logFile %s True" % at(log),
              "logLevel 1",
              "sysbus LogAllPeripheralsAccess %s" % ("true" if a.trace else "false"),
+             "emulation SetAdvanceImmediately true",   # a sleeping CPU does not wait for the wall clock
              "flashCtrl Blank",                     # erased flash reads 0xFF
-             "sysbus LoadBinary @%s 0x%08X" % (fwd(a.image), APP_BASE)]
+             "sysbus LoadBinary %s 0x%08X" % (at(a.image), APP_BASE)]
     # stock's main-menu tiles: in the MCU's flash past the image, written at the factory, in no .BTF
     icons = os.path.join(os.path.dirname(os.path.abspath(a.image)), "icons.bin")
     if os.path.exists(icons) and APP_BASE + os.path.getsize(a.image) <= ICONS_BASE:
-        lines.append("sysbus LoadBinary @%s 0x%08X" % (fwd(icons), ICONS_BASE))
+        lines.append("sysbus LoadBinary %s 0x%08X" % (at(icons), ICONS_BASE))
     spi = a.spi or os.path.join(os.path.dirname(os.path.abspath(a.image)), "spi.img")
     if os.path.exists(spi):
-        lines.append("sysbus LoadBinary @%s 0x70000000" % fwd(spi))
+        lines.append("sysbus LoadBinary %s 0x70000000" % at(spi))
     # Stock keeps the radio's band permission at 0x00E020, written at the factory. Without it stock takes 18-64 MHz only,
     # so a flash image that has none gets the full-range one here (in memory; the file stays as it is).
     if b"About Machine" in open(a.image, "rb").read():
@@ -205,10 +282,10 @@ def main(argv=None):
             model = os.path.join(out, "model.bin")
             with open(model, "wb") as f:
                 f.write(rec + binascii.crc_hqx(rec, 0).to_bytes(2, "little"))
-            lines.append("sysbus LoadBinary @%s 0x7000E020" % fwd(model))
+            lines.append("sysbus LoadBinary %s 0x7000E020" % at(model))
     if a.boot:
-        lines += ["sysbus LoadBinary @%s 0x08000000" % fwd(BOOTLOADER),
-                  "sysbus LoadBinary @%s 0x00000000" % fwd(BOOTLOADER),
+        lines += ["sysbus LoadBinary %s 0x08000000" % at(BOOTLOADER),
+                  "sysbus LoadBinary %s 0x00000000" % at(BOOTLOADER),
                   "cpu VectorTableOffset 0x08000000"]
     else:
         lines += ["cpu VectorTableOffset 0x%08X" % APP_BASE]
@@ -218,7 +295,7 @@ def main(argv=None):
     lines += ["macro reset", '"""', "    cpu VectorTableOffset 0x%08X" % (0x08000000 if a.boot else APP_BASE), '"""']
     if not a.exact:
         lines += fast_paths(a.image)
-    lines += ["sysbus.%s CreateFileBackend @%s true" % (u, fwd(os.path.join(out, u + ".txt"))) for u in UARTS]
+    lines += ["sysbus.%s CreateFileBackend %s true" % (u, at(os.path.join(out, u + ".txt"))) for u in UARTS]
     if a.uart4_port:
         lines += ['emulation CreateServerSocketTerminal %d "uart4_tcp" false' % a.uart4_port,
                   "connector Connect sysbus.usart4 uart4_tcp"]
@@ -234,10 +311,10 @@ def main(argv=None):
     if a.serve:
         # interactive: no run, no quit; the monitor listens on TCP a.serve (driven by emu/webui.py / emu/monitor.py)
         resc = os.path.join(out, "run.resc")
-        open(resc, "w").write("\n".join(lines) + "\n")
-        logf = open(os.path.join(out, "renode-serve.txt"), "w")
-        p = subprocess.Popen([RENODE, "--disable-gui", "--plain"] + renode_config(out) + ["-P", str(a.serve), "-e", "i @%s" % fwd(resc)],
-                             stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT)
+        open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
+        logf = open(os.path.join(out, "renode-serve.txt"), "w", encoding="utf-8")
+        p = subprocess.Popen([RENODE, "--disable-gui", "--plain"] + renode_config(out) + ["-P", str(a.serve), "-e", "i %s" % at(resc)],
+                             env=ENV, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT)
         print("Renode pid %d, monitor on 127.0.0.1:%d, out %s" % (p.pid, a.serve, out))
         return p
     if a.profile and a.profile > 0:
@@ -255,22 +332,22 @@ def main(argv=None):
             lines.append('emulation RunFor "%s"' % secs)
         if cmd.strip() == "shot":
             shots += 1
-            lines.append("lcd Screenshot @%s" % fwd(os.path.join(out, "shot%d.ppm" % shots)))
+            lines.append("lcd Screenshot %s" % at(os.path.join(out, "shot%d.ppm" % shots)))
         elif cmd.strip():
             lines.append(cmd)
     lines += [
               "cpu PC", "cpu GetRegisterUnsafe 13", "cpu IsHalted",
               "cpu ExecutedInstructions",
               "lcd Info",
-              "lcd Screenshot @%s" % fwd(os.path.join(out, "lcd.ppm")),
+              "lcd Screenshot %s" % at(os.path.join(out, "lcd.ppm")),
               "dac Status", "dac Stop",
               "quit"]
     resc = os.path.join(out, "run.resc")
-    open(resc, "w").write("\n".join(lines) + "\n")
+    open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
     if os.path.exists(log.replace("/", os.sep)):
         os.remove(log.replace("/", os.sep))
-    r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + [fwd(resc)],
-                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
+    r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
+                       env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
     text = r.stdout + r.stderr
     open(state.replace("/", os.sep), "w", encoding="utf-8").write(text)
     if a.profile and a.profile > 0:

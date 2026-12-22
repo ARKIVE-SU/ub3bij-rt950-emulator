@@ -40,6 +40,11 @@ python emu/run.py IMAGE [--seconds S] [--then "S|CMD"]... [--extra CMD]... [--sp
 Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.wav`, `renode.log`, `state.txt`,
 `run.resc`. Python callers can use `run.main([...])` with the same arguments.
 
+## Start page
+
+`start.bat` (or `python emu/start.py [--port 8950] [--no-browser]`) opens a page where you drop a firmware file, and
+optionally a dump of the SPI flash, and press Run; the web panel then opens on port 8960 or the next free one.
+
 ## Web panel
 
 ```
@@ -346,12 +351,25 @@ Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu
 
 ## Speed
 
-Virtual time is not wall time, but Stage 30 eliminated the major bottlenecks (event-driven `At32Timer` including lazy `timer2`/`timer6`, single-file `AllModels.cs` compilation, on-demand idle `ClockEntry` removal in `At32Adc`/`At32Dac`/`Rt950Keypad`, Pillow PNG encoding in `webui.py`, and opt-in `--fast`):
+Seconds of a PC (AMD FX-8350, 2012) per virtual second, after booting:
 
-- **Startup:** ~17.7 s → **~10.0 s** (−45%)
-- **Hiram (6.0 s):** 67.32 s → **9.71 s** (`1.62×` default) / **7.70 s** (`1.28×` with `--fast`)
-- **Stock V0.27 (3.0 s):** 14.71 s → **13.13 s** (`4.38×` default) / **8.59 s** (`2.86×` with `--fast`)
-- **PocketFox (5.0 s):** 26.67 s → **24.72 s** (`4.94×` default) / **16.85 s** (`3.37×` with `--fast`)
+| Firmware | Before 22 Dec 2026 | Now |
+|---|---|---|
+| Stock V0.27 with a full SPI flash | 2.05 | 0.4 |
+| PocketFox 0.9.5 | 3.4 | 0.6 |
+| Ferrite 0.9.14 | — | 0.4 |
+| Hiram | — | 0.3 |
+| CEC Dock beta 0.6.0 (nothing recognised) | — | 4.6 |
+
+Starting Renode and compiling the models takes about 15 s more. `run.py` runs as fast as it can; the web panel holds
+the firmware to real time.
+
+Where the speed comes from (`--exact` turns off all of it):
+
+- **Fast paths:** the firmware's byte-by-byte drawing and flash routines are found by their machine code and hand their
+  data to the model in one access. `run.py` prints the ones it found.
+- **Idle detector** (`idle Status`, `idle Enabled false`): when a whole turn of the main loop changed neither memory nor
+  registers, the CPU sleeps until the next interrupt.
 
 Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and longer runs; default mode keeps exact 1.0× `PerformanceInMips`.
 

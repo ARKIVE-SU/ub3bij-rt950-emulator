@@ -28,6 +28,7 @@ ROOT_FILES = [
     "rt950.py",
     "LICENSE",
     "PROVENANCE.md",
+    "start.bat",
     "start-webui.bat",
     "start-webui.sh",
     "start-preflight.bat",
@@ -111,7 +112,28 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
     return count
 
 
-def write_zip(stage: str, out_zip: str, renode_dir: str = "") -> int:
+PY_FILES = re.compile(r"(python\.exe|python3\d*\.dll|vcruntime\d+(_1)?\.dll|LICENSE\.txt)$", re.I)
+PY_SKIP = {"__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo", "lib2to3", "ensurepip", "distutils"}
+
+
+def python_files(python_dir: str):
+    """(path, path in the archive) of a Windows CPython reduced to what the emulator needs: standard library, Pillow."""
+    for fn in sorted(os.listdir(python_dir)):
+        if PY_FILES.match(fn):
+            yield os.path.join(python_dir, fn), fn
+    for top in ("DLLs", "Lib"):
+        for dp, dns, fns in os.walk(os.path.join(python_dir, top)):
+            rel = os.path.relpath(dp, python_dir).replace("\\", "/")
+            if rel == "Lib/site-packages":
+                dns[:] = [d for d in dns if d == "PIL" or re.match(r"pillow-.*\.dist-info$", d, re.I)]
+                continue
+            dns[:] = [d for d in dns if d not in PY_SKIP]
+            for fn in sorted(fns):
+                if not re.search(r"\.pyc$|^_test|^(_tkinter|tcl|tk)|^direct_url\.json$", fn, re.I):
+                    yield os.path.join(dp, fn), rel + "/" + fn
+
+
+def write_zip(stage: str, out_zip: str, renode_dir: str = "", python_dir: str = "", demo: str = "") -> int:
     count = 0
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for dp, _, fns in os.walk(stage):
@@ -124,12 +146,20 @@ def write_zip(stage: str, out_zip: str, renode_dir: str = "") -> int:
             if not os.path.isdir(renode_dir):
                 raise FileNotFoundError("renode directory not found: %s" % renode_dir)
             prefix = "tools-bin/renode_1.17.1-portable"
-            for dp, _, fns in os.walk(renode_dir):
+            for dp, dns, fns in os.walk(renode_dir):
+                if dp == renode_dir:
+                    dns[:] = [d for d in dns if d != "tests"]
                 for fn in sorted(fns):
                     fp = os.path.join(dp, fn)
                     arc = prefix + "/" + os.path.relpath(fp, renode_dir).replace("\\", "/")
                     zf.write(fp, arc)
                     count += 1
+        for fp, rel in python_files(python_dir) if python_dir else ():
+            zf.write(fp, "python/" + rel)
+            count += 1
+        if demo:
+            zf.write(demo, "examples/hello-rt950/hello.btf")
+            count += 1
     return count
 
 
@@ -138,6 +168,8 @@ def main() -> None:
     ap.add_argument("--src", default=ROOT, help="source repository directory")
     ap.add_argument("--out", default="rt950-emulator-portable.zip", help="output ZIP path")
     ap.add_argument("--renode-dir", default="", help="optional portable Renode directory to include")
+    ap.add_argument("--python-dir", default="", help="optional Windows CPython (with Pillow) to include, reduced")
+    ap.add_argument("--demo", default="", help="optional hello.btf built from examples/hello-rt950, for the start page")
     ap.add_argument("--dry-run", action="store_true", help="stage and audit without writing a ZIP")
     ap.add_argument("--sha256", action="store_true", help="write <out>.sha256 checksum file next to the ZIP")
     a = ap.parse_args()
@@ -152,7 +184,8 @@ def main() -> None:
         if a.dry_run:
             print("DRY RUN OK (%d clean files, 0 audit issues)" % nfiles)
             return
-        total = write_zip(stage, a.out, renode_dir=a.renode_dir)
+        total = write_zip(stage, a.out, renode_dir=a.renode_dir,
+                          python_dir=a.python_dir, demo=a.demo)
     print("Wrote %s (%d files, %d bytes, 0 audit issues)" % (a.out, total, os.path.getsize(a.out)))
     if a.sha256:
         h = hashlib.sha256()

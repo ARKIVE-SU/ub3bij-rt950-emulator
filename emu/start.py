@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Start page: drop a firmware file into the browser and see the radio.
+
+    python emu/start.py [--port 8950] [--no-browser]
+
+Takes .BTF, .FFW or a plain mcu.bin, and, if you have one, a dump of your radio's SPI flash (.img / .bin, 4 or 16 MB).
+Files stay on this computer, in work/. Without a dump, stock gets our stand-in fonts and menu tiles.
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+WORK = os.path.join(ROOT, "work")
+DEMO = os.path.join(ROOT, "examples", "hello-rt950", "hello.btf")
+MAX_UPLOAD = 20 << 20
+APP_MAX = 0x100000 - 0x3000
+
+
+def free_port(first):
+    for p in range(first, first + 200):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                pass
+    raise RuntimeError("no free port")
+
+
+def tool(*args):
+    r = subprocess.run([sys.executable] + list(args), cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1])
+
+
+def add_firmware(name, data):
+    """Unpack an uploaded firmware into work/<name>/; returns the folder's name."""
+    stem, ext = os.path.splitext(os.path.basename(name.replace("\\", "/")))
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "firmware"
+    ext = ext.lower()
+    d = os.path.join(WORK, stem)
+    if ext in (".btf", ".ffw"):
+        os.makedirs(d, exist_ok=True)
+        src = os.path.join(d, "upload" + ext)
+        with open(src, "wb") as f:
+            f.write(data)
+        # a .BTF carries no SPI data: a flash dump added earlier stays
+        had = ext == ".btf" and os.path.exists(os.path.join(d, "spi.img"))
+        if had:
+            os.replace(os.path.join(d, "spi.img"), os.path.join(d, "spi.keep"))
+        try:
+            tool("tools/fwunpack.py", src, "-o", d)
+        finally:
+            if had:
+                os.replace(os.path.join(d, "spi.keep"), os.path.join(d, "spi.img"))
+    elif ext == ".bin":
+        sp, pc = int.from_bytes(data[:4], "little"), int.from_bytes(data[4:8], "little")
+        if not (0x20000000 < sp <= 0x20038000 and 0x08003000 <= pc < 0x08100000 and len(data) <= APP_MAX):
+            raise RuntimeError("this .bin is not an RT-950 Pro application image")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "mcu.bin"), "wb") as f:
+            f.write(data)
+    else:
+        raise RuntimeError("expected a .BTF, .FFW or .bin file")
+    prepare_stock(d)
+    return stem
+
+
+def prepare_stock(d):
+    """Fonts and menu pictures that stock keeps outside the .BTF: our own stand-ins, never over existing ones."""
+    with open(os.path.join(d, "mcu.bin"), "rb") as f:
+        if b"About Machine" not in f.read():
+            return
+    spi = os.path.join(d, "spi.img")
+    if not os.path.exists(spi):
+        with open(spi, "wb") as f:
+            f.write(b"\xff" * (16 << 20))
+    with open(spi, "rb") as f:
+        f.seek(0x1CCF00)
+        blank = not f.read(988).strip(b"\xff")
+    if blank:
+        tool("tools/make_stock_fonts.py", spi, spi)
+    if not os.path.exists(os.path.join(d, "icons.bin")):
+        tool("tools/make_menu_tiles.py", d)
+
+
+def add_spi(fw, data):
+    if len(data) not in (4 << 20, 16 << 20):
+        raise RuntimeError("an SPI dump is exactly 4 MB or 16 MB")
+    with open(os.path.join(folder(fw), "spi.img"), "wb") as f:
+        f.write(data)
+    prepare_stock(folder(fw))
+
+
+def folder(fw):
+    d = os.path.join(WORK, fw)
+    if fw in ("", ".", "..") or os.path.basename(fw) != fw or not os.path.isfile(os.path.join(d, "mcu.bin")):
+        raise RuntimeError("no such firmware")
+    return d
+
+
+def firmwares():
+    if not os.path.isdir(WORK):
+        return []
+    ds = [d for d in os.listdir(WORK) if os.path.isfile(os.path.join(WORK, d, "mcu.bin"))]
+    return sorted(ds, key=lambda d: -os.path.getmtime(os.path.join(WORK, d, "mcu.bin")))
+
+
+class Radio:
+    """The running web panel (emu/webui.py), one at a time."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.port = 0
+        self.fw = ""
+
+    def start(self, fw):
+        with self.lock:
+            self.stop()
+            d = folder(fw)
+            self.port = free_port(8960)
+            cmd = [sys.executable, os.path.join("emu", "webui.py"), os.path.join(d, "mcu.bin"), "--name", "start",
+                   "--port", str(self.port), "--monitor", str(free_port(13500))]
+            spi = os.path.join(d, "spi.img")
+            if os.path.exists(spi) and os.path.getsize(spi) == 4 << 20:
+                cmd += ["--flash", "zbit4m"]
+            os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
+            with open(os.path.join(HERE, "out", "start-webui.txt"), "wb") as log:
+                self.proc = subprocess.Popen(cmd, cwd=ROOT, env=dict(os.environ, PYTHONUTF8="1"), stdin=subprocess.DEVNULL, stdout=log,
+                                             stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+            self.fw = fw
+
+    def stop(self):
+        if self.proc is None:
+            return
+        if self.proc.poll() is None:
+            if os.name == "nt":       # the panel and the Renode it started
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
+            else:
+                import signal
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            self.proc.wait(10)
+        self.proc = None
+
+    def status(self):
+        if self.proc is None:
+            return {"state": "none"}
+        if self.proc.poll() is not None:
+            with open(os.path.join(HERE, "out", "start-webui.txt"), encoding="utf-8", errors="replace") as f:
+                tail = f.read().strip().splitlines()[-1:]
+            return {"state": "failed", "error": tail[0] if tail else "the emulator stopped"}
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/state" % self.port, timeout=1) as r:
+                ready = json.load(r)["frame"] > 0
+        except (OSError, ValueError, KeyError):
+            ready = False
+        return {"state": "ready" if ready else "starting", "port": self.port, "fw": self.fw}
+
+
+PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>RT-950 Pro emulator</title><style>
+body{background:#1b1d21;color:#ddd;font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px}
+h1{font-size:26px;margin:0 0 4px}p{color:#9aa}a{color:#6cc4d8}
+#drop{display:block;border:2px dashed #4a5058;border-radius:14px;padding:44px 20px;text-align:center;cursor:pointer;margin:22px 0}
+#drop.over,#drop:hover{border-color:#18a0b8;background:#20262b}#drop b{font-size:19px}
+button{font:inherit;color:#fff;background:#187f93;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;margin:0 8px 8px 0}
+button.fw{background:#2f343b}button:focus-visible,#drop:focus-within{outline:2px solid #6cc4d8}
+#msg{min-height:28px;margin:14px 0;font-weight:600}#msg.err{color:#ff7b6b}
+</style></head><body>
+<h1 data-t="h"></h1><p data-t="sub"></p>
+<label id="drop"><b data-t="drop"></b><br><span data-t="kinds"></span><input id="f" type="file" accept=".btf,.ffw,.bin,.img" style="position:absolute;opacity:0;width:1px"></label>
+<div id="msg" role="status"></div>
+<div><button id="demo" data-t="demo" hidden></button></div>
+<div id="had" hidden><p data-t="had"></p><div id="list"></div></div>
+<p data-t="where"></p>
+<script>
+const T={ru:{h:"Эмулятор RT-950 Pro",sub:"Перетащите файл прошивки, и рация включится здесь, в браузере.",
+drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin",demo:"Прошивки нет, показать пример",
+had:"Уже загруженные:",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
+up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
+en:{h:"RT-950 Pro emulator",sub:"Drop a firmware file and the radio starts right here in the browser.",
+drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin",demo:"No firmware: show the example",
+had:"Loaded before:",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
+up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
+const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
+document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
+const msg=(s,e)=>{const m=document.getElementById("msg");m.textContent=s;m.className=e?"err":""};
+let cur="";
+async function post(u,b){const r=await fetch(u,{method:"POST",headers:{"X-RT950":"1"},body:b});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function run(fw){cur=fw;msg(t.st);await post("/run?fw="+encodeURIComponent(fw));wait()}
+async function wait(){const s=await(await fetch("/status")).json();
+ if(s.state=="ready"){location.href="http://127.0.0.1:"+s.port+"/";return}
+ if(s.state=="failed"){msg(s.error,1);return}setTimeout(wait,700)}
+async function take(f){try{
+ if(/\\.img$/i.test(f.name)||(/\\.bin$/i.test(f.name)&&f.size>=4<<20)){const l=(await(await fetch("/list")).json()).fw;const fw=cur||l[0];
+  if(!fw){msg(t.spi,1);return}msg(t.up);await post("/spi?fw="+encodeURIComponent(fw),f);await run(fw);return}
+ msg(t.up);const j=await post("/firmware?name="+encodeURIComponent(f.name),f);await run(j.fw)}catch(e){msg(e.message,1)}}
+const d=document.getElementById("drop"),i=document.getElementById("f");
+i.onchange=()=>i.files[0]&&take(i.files[0]);
+addEventListener("dragover",e=>{e.preventDefault();d.classList.add("over")});addEventListener("dragleave",()=>d.classList.remove("over"));
+addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");e.dataTransfer.files[0]&&take(e.dataTransfer.files[0])});
+document.getElementById("demo").onclick=async()=>{try{msg(t.up);await run((await post("/demo")).fw)}catch(e){msg(e.message,1)}};
+fetch("/list").then(r=>r.json()).then(j=>{const l=j.fw;document.getElementById("demo").hidden=!j.demo;document.getElementById("had").hidden=!l.length;
+ for(const n of l){const b=document.createElement("button");b.className="fw";b.textContent=n;b.onclick=()=>run(n).catch(e=>msg(e.message,1));document.getElementById("list").append(b)}});
+</script></body></html>"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8950)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    port = free_port(a.port)
+    radio = Radio()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *x):
+            pass
+
+        def _send(self, code, body, ctype="application/json"):
+            body = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            p = self.path.split("?")[0]
+            if p == "/":
+                self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+            elif p == "/list":
+                self._send(200, {"fw": firmwares(), "demo": os.path.exists(DEMO)})
+            elif p == "/status":
+                self._send(200, radio.status())
+            else:
+                self._send(404, {"error": "not found"})
+
+        def do_POST(self):
+            u = urllib.parse.urlparse(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+            n = int(self.headers.get("Content-Length") or 0)
+            if self.headers.get("X-RT950") != "1" or n > MAX_UPLOAD:      # only our own page, only sane sizes
+                self.close_connection = True
+                self._send(400, {"error": "refused (file over 20 MB?)"})
+                return
+            data = self.rfile.read(n)
+            try:
+                if u.path == "/firmware":
+                    self._send(200, {"fw": add_firmware(q.get("name", ""), data)})
+                elif u.path == "/spi":
+                    radio.stop()
+                    add_spi(q.get("fw", ""), data)
+                    self._send(200, {})
+                elif u.path == "/demo":
+                    with open(DEMO, "rb") as f:
+                        self._send(200, {"fw": add_firmware("hello-rt950.btf", f.read())})
+                elif u.path == "/run":
+                    radio.start(q.get("fw", ""))
+                    self._send(200, {})
+                else:
+                    self._send(404, {"error": "not found"})
+            except (OSError, RuntimeError) as e:
+                self._send(400, {"error": str(e)})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    url = "http://127.0.0.1:%d/" % port
+    print("RT-950 Pro emulator: %s   (close this window to stop)" % url, flush=True)
+    if not a.no_browser:
+        threading.Timer(0.5, webbrowser.open, (url,)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        radio.stop()
+
+
+if __name__ == "__main__":
+    main()
