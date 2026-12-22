@@ -10,6 +10,7 @@
     { "op": "run_for", "seconds": 1.0 },
     { "op": "assert_battery", "contains": "auto=on", "min_mv": 7680, "max_mv": 7720 },
 
+    { "op": "monitor", "cmd": "bk0 Poke 0x37 0x9F1F" },
     { "op": "monitor", "cmd": "bk0 Poke 0x36 0xAA3F" },
     { "op": "monitor", "cmd": "bk0 Poke 0x30 0xBFF3" },
     { "op": "run_for", "seconds": 0.2 },
@@ -24,9 +25,9 @@
     { "op": "monitor", "cmd": "bk0 Poke 0x38 0x9260" },
 
     { "op": "signal", "mhz": 146.529, "dbm": -70 },
-    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x0040" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x4008" },
     { "op": "assert_reg", "chip": "bk0", "reg": "0x67", "equals": "0x0040" },
-    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x4040" },
+    { "op": "monitor", "cmd": "bk0 Poke 0x43 0x3028" },
     { "op": "assert_reg", "chip": "bk0", "reg": "0x67", "equals": "0x0078" },
 
     { "op": "clear_air" },

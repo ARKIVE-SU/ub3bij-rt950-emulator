@@ -191,6 +191,6 @@ Alex Harvey VA7IF and the [Ferrite](https://github.com/FerriteFW/ferrite) projec
 hardware is wired; [JKI757](https://github.com/JKI757/radtel-950-pro) for the pinout and the V0.27 analysis;
 theint3rn, whose [D168UV-EMU](https://github.com/theint3rn/D168UV-EMU) showed that an AT32F403A radio can be emulated
 in Renode; Matt Murphy NQ6N and the RAD950 / Hiram project; SQ5FOX for PocketFox; Kārlis Goba for ft8_lib;
-nicsure for nicFW and the BK4829 register table; Jason Martin (`jaymart1983`) for the `Bk4829.cs` read-timing bug report and hardware confirmations (`2×BK4829`, Zbit 4 MB flash, `PA11`/`PB9`, `SI4732` PN). Details in [PROVENANCE.md](PROVENANCE.md).
+nicsure for nicFW and the BK4829 register table; Dušan Simić for the open [BK4819/BK4829 knowledge base](https://github.com/dusansimic/bk4819-bk4829); Jason Martin (`jaymart1983`) for the `Bk4829.cs` read-timing bug report and hardware confirmations (`2×BK4829`, Zbit 4 MB flash, `PA11`/`PB9`, `SI4732` PN). Details in [PROVENANCE.md](PROVENANCE.md).
 
 <p align="center"><sub>Made at the UB3BIJ station, KO85, Moscow · <a href="https://ub3bij.ru">ub3bij.ru</a> · 73 & 88</sub></p>

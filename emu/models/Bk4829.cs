@@ -9,26 +9,32 @@
 // REG_00 reads 0x4829 (chip ID); writing REG_00 with bit 15 set is a soft reset to the power-on values.
 //
 // Our own model. BK4829 framing: facts from the Ferrite driver (drivers/bk4829). Register meanings: the
-// BK4819 V3 register list (Beken, 2020-12-18; the BK4829 is the same family; facts, not copied text).
+// BK4819 V3 register list (Beken, 2020-12-18), corrected for the BK4829 from the public knowledge base
+// dusansimic/bk4819-bk4829 (reset values, REG_02, REG_37, REG_43, REG_5F, REG_68; facts, not copied text).
 // Monitor: bk0 Peek 0x30 / bk0 Poke 0x02 0x0123 / bk0 Trace true / bk0 Stats
 // The air (shared by both chips): bk0 Signal 146520000 -80  (a carrier, Hz and dBm)
 //   bk0 SignalTone 146520000 -80 88.5  (the same with a CTCSS tone, Hz) / bk0 Clear / bk0 Air
 //   bk0 SignalAudio 146520000 -73 0 "path.wav"  (starts adc1 Stream when squelch & CTCSS open, stops on close)
 // What the receiver reads:
 //   REG_67 RSSI <8:0>, half dB: dBm = value / 2 - 160. The strongest carrier within 12.5 kHz of the tuned frequency
-//     (REG_39:REG_38, 10 Hz steps), less 30 dB from 6.25 kHz off; else the noise floor, -128 dBm.
+//     (REG_39:REG_38, 10 Hz steps), less 30 dB outside the REG_43 filter; else the noise floor, -128 dBm.
+//     The chip hears nothing unless REG_30 has the RX link <13:10> and RX DSP <0> on and REG_37<15> (DSP) is set.
 //   REG_65 ex-noise <6:0> (dB) falls as the carrier rises; REG_63 glitch <7:0>: 0 on a carrier, 40 on noise.
 //   Squelch (REG_0C<1>, 1 = link) with hysteresis. Opens when RSSI >= REG_78<15:8>, noise <= REG_4F<6:0> and
 //     glitch <= REG_4E<7:0>; closes when RSSI < REG_78<7:0>, noise > REG_4F<14:8> or glitch > the larger glitch
 //     threshold (REG_4D<7:0> / REG_4E<7:0>).
-//   Interrupts: an event sets its REG_02 flag when its REG_3F enable is set; REG_0C<0> = any flag pending; writing
-//     REG_02 clears them. Events: squelch found <3> / lost <2>, CTCSS found <7> / lost <6>.
+//   Interrupts: an event sets its REG_02 flag when its REG_3F enable is set; REG_0C<0> = any flag pending. Firmware
+//     writes 0 to REG_02 and then reads the flags from it (stock, Ferrite, UV-K5): the write latches them for one read.
+//     Events: <2> "squelch lost" = the squelch opens, <3> "squelch found" = it closes (UV-K1/K5 firmware agrees;
+//     not yet measured on an RT-950), CTCSS found <7> / lost <6>.
 //   CTCSS: REG_07 (mode <15:13> = 0) holds CTC1 = Hz * 20.64888 (26 MHz crystal, REG_3C<7:6>); kept separately so a
 //     later CTC2 (0x21CD, mode 1) write does not clobber it. REG_0C<10> when REG_51<12> = 1 (CTCSS mode) and the open
-//     carrier's tone is within 1% of CTC1. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word.
+//     carrier's tone is within 1% of CTC1. REG_68 CTCSS scan: <15> busy, <12:0> the tone's word, at 20.38 per Hz (CtcssScanScale; Ferrite
+//     measured it on an RT-950 Pro, the documents say 20.64888).
 //   Frequency scan: with REG_32<0> set, REG_0D<15> busy 0 and REG_0D<10:0>:REG_0E the strongest carrier (10 Hz).
 //   DTMF / FSK FIFO: bk0 SendDtmf "123#" / bk0 DtmfClear (REG_0B<11:8>, REG_02<11>);
-//     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 PopFskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>).
+//     bk0 SendFsk "DEADBEEF" / bk0 FskTxHex / bk0 PopFskTxHex / bk0 FskClear (REG_5F RX/TX FIFO, REG_59<15:14> clear, REG_0B<6,4>, REG_02<1,12..15>). The first byte
+//     on the air is the LOW half of a REG_5F word (measured for receive; assumed the same for transmit).
 //   CDCSS (DCS) & VOX: bk0 SignalDcs 146520000 -73 "023N" (REG_08, REG_69/6A, REG_0C<15:14>, REG_02<9:8>);
 //     bk0 MicLevel 200 (REG_64, REG_31<2>, REG_46/REG_79, REG_0C<2>, REG_02<5:4>).
 //   Tone generator & telemetry: Tone1Hz/Tone2Hz (REG_70..72), TxPower / RadioPower (REG_36 + DAC2),
@@ -38,6 +44,7 @@ using System;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
@@ -60,7 +67,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Interference { get; set; } = false;
         public long Writes { get; private set; }
         public long Reads { get; private set; }
-        public string RxBandwidth() { return (((regs[0x43] >> 12) & 7) < 2) ? "NARROW 12.5 kHz" : "WIDE 25 kHz"; }
+        public double CtcssScanScale { get; set; } = 20.38;
+        // REG_43<5:4> bandwidth mode: 00 = 12.5 kHz, 01 = 6.25 kHz, 10 = 25/20 kHz.
+        public string RxBandwidth()
+        {
+            var m = (regs[0x43] >> 4) & 3;
+            return m >= 2 ? "WIDE 25 kHz" : (m == 1 ? "NARROW 6.25 kHz" : "NARROW 12.5 kHz");
+        }
+        // Receive filter half width, Hz: REG_43<14:12> = 2.0 to 5.5 kHz in 0.5 kHz steps, doubled by bit 5.
+        private long FilterHz() { return (2000 + 500 * ((regs[0x43] >> 12) & 7)) * ((regs[0x43] & 0x20) != 0 ? 2 : 1); }
+        public bool Receiving => (regs[0x37] & 0x8000) != 0 && (regs[0x30] & 1) != 0 && (regs[0x30] & 0x3C00) != 0;
 
         public void Reset()
         {
@@ -68,16 +84,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             PowerOn();
         }
 
-        // Power-on register values from the BK4819 V3 register list (fields assembled into whole registers).
+        // Power-on register values of the BK4829 (facts from Beken's BK4829 register table, as collected in
+        // dusansimic/bk4819-bk4829; the BK4819's differ in about 50 registers).
         private static readonly ushort[,] Defaults = {
-            {0x10, 0x0038}, {0x11, 0x025A}, {0x12, 0x037B}, {0x13, 0x03DE}, {0x14, 0x0000}, {0x19, 0x8000},
-            {0x1A, 0x5800}, {0x1F, 0x0008}, {0x24, 0x001E}, {0x28, 0x6B38}, {0x29, 0xAB40}, {0x2E, 0x0200},
-            {0x33, 0xFF00}, {0x36, 0x003F}, {0x37, 0x1F00}, {0x38, 0x3A98}, {0x39, 0x0271}, {0x3B, 0x5880},
-            {0x3C, 0x4F80}, {0x3D, 0x2AAB}, {0x3E, 0x8E6A}, {0x40, 0x14D0}, {0x43, 0x4040}, {0x44, 0x9009},
-            {0x45, 0x31A9}, {0x46, 0x0050}, {0x47, 0x2100}, {0x48, 0x03CF}, {0x4D, 0x0020}, {0x4E, 0x2E08},
-            {0x4F, 0x2F2E}, {0x52, 0x028F}, {0x54, 0x9009}, {0x55, 0x31A9}, {0x5A, 0x85CF}, {0x5B, 0xAB45},
-            {0x5C, 0x0040}, {0x5D, 0x0F00}, {0x5E, 0x0204}, {0x71, 0x8517}, {0x72, 0x2854}, {0x74, 0xF50B},
-            {0x75, 0xF50B}, {0x78, 0x4846}, {0x79, 0x4040}, {0x7A, 0x8000}, {0x7D, 0x0010}, {0x7E, 0x302E},
+            {0x05, 0x7819}, {0x10, 0x0038}, {0x11, 0x025A}, {0x12, 0x037B}, {0x13, 0x03DE}, {0x15, 0x8005},
+            {0x16, 0x8080}, {0x17, 0x7839}, {0x18, 0x4525}, {0x19, 0x9041}, {0x1A, 0x5850}, {0x1B, 0x2200},
+            {0x1D, 0x2AAB}, {0x1E, 0x4C51}, {0x1F, 0x5454}, {0x21, 0x06D8}, {0x22, 0x4D08}, {0x23, 0x8410},
+            {0x24, 0x8C5E}, {0x25, 0xC1BA}, {0x28, 0x0A00}, {0x29, 0xA600}, {0x2A, 0x5109}, {0x2C, 0x3462},
+            {0x2D, 0x4B18}, {0x2E, 0x9608}, {0x2F, 0x98D8}, {0x32, 0x0244}, {0x33, 0xFF00}, {0x36, 0x003F},
+            {0x37, 0x1F00}, {0x38, 0x3A98}, {0x39, 0x0271}, {0x3A, 0x049A}, {0x3B, 0x5880}, {0x3C, 0x4F88},
+            {0x3E, 0x8E6A}, {0x40, 0x34D0}, {0x41, 0x81C3}, {0x42, 0x6B5A}, {0x43, 0x4048}, {0x44, 0x9009},
+            {0x45, 0x31A9}, {0x46, 0xA050}, {0x47, 0x6140}, {0x48, 0x338F}, {0x49, 0x2830}, {0x4A, 0x5448},
+            {0x4B, 0x710D}, {0x4C, 0xA520}, {0x4D, 0xA020}, {0x4E, 0x6F08}, {0x4F, 0x2F2E}, {0x52, 0x028F},
+            {0x53, 0x1130}, {0x54, 0x9009}, {0x55, 0x31A9}, {0x56, 0x1021}, {0x5A, 0x85CF}, {0x5B, 0xAB45},
+            {0x5C, 0x56F9}, {0x5D, 0x0F00}, {0x5E, 0x3044}, {0x71, 0x8517}, {0x72, 0x2854}, {0x73, 0x4682},
+            {0x74, 0xF50B}, {0x75, 0xF50B}, {0x76, 0xE380}, {0x77, 0xA8FF}, {0x78, 0x4846}, {0x79, 0x4040},
+            {0x7A, 0x889A}, {0x7B, 0xAE34}, {0x7C, 0x8000}, {0x7D, 0xE51C}, {0x7E, 0x302E},
         };
 
         private void PowerOn()
@@ -85,7 +107,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
             squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
-            Interference = false;
+            Interference = false; latched = 0; seen = 0; dtmfRun++;
             cdcssHi = 0; cdcssLo = 0; dcsPosFound = false; dcsNegFound = false; micLevel = 0; voxActive = false;
             dtmfQueue.Clear(); lastDtmfCode = 0;
             fskRxFifo.Clear(); fskTxFifo.Clear(); fskSyncPos = false; fskCrcOk = false;
@@ -94,7 +116,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }
 
-        public ushort Peek(int reg) { return ReadReg(reg & 0x7F); }
+        public ushort Peek(int reg)
+        {
+            if((reg & 0x7F) == 0x02) { Update(); return (ushort)(regs[0x02] | latched); }   // look without taking the flags
+            return ReadReg(reg & 0x7F);
+        }
         public void Poke(int reg, ushort value)
         {
             var r = reg & 0x7F;
@@ -156,8 +182,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 if(reg == 0) { if((word & 0x8000) != 0) { PowerOn(); } }   // REG_00: ID on read, soft reset bit 15
                 else if(reg == 0x02)
                 {
-                    regs[0x02] = 0;                                         // writing REG_02 clears the interrupts
-                    if(dtmfQueue.Count > 0) { lastDtmfCode = dtmfQueue.Dequeue(); Raise(11); }
+                    latched = (ushort)(regs[0x02] & ~seen);                 // clears the request; the next read gets the flags
+                    regs[0x02] = 0; seen = 0;
                 }
                 else
                 {
@@ -207,7 +233,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 if(squelchOpen) { return (ushort)Math.Max(20, Math.Min(90, (int)Math.Round((Level() + 140) * 1.1))); }
                 return 0;
             }
-            case 0x02: Update(); return regs[0x02];
+            case 0x02:
+            {
+                Update();
+                var f = (ushort)(regs[0x02] | latched);
+                seen |= regs[0x02]; latched = 0;                            // read first, clear after: not reported twice
+                return f;
+            }
             case 0x0B:
                 return (ushort)(((lastDtmfCode & 0xF) << 8) | (fskSyncPos ? (1 << 6) : 0) | (fskCrcOk ? (1 << 4) : 0));
             case 0x5F:
@@ -232,7 +264,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x68:
             {
                 var t = Tone();
-                return (ushort)(t > 0 ? ((int)Math.Round(t * ToneFactor()) & 0x1FFF) : 0x8000);
+                return (ushort)(t > 0 ? ((int)Math.Round(t * CtcssScanScale) & 0x1FFF) : 0x8000);
             }
             case 0x69: case 0x6A:
             {
@@ -256,6 +288,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ---- receiver state: squelch with hysteresis, CTCSS, CDCSS, VOX, interrupts ----
         private bool squelchOpen, toneFound;
+        private ushort latched, seen;     // REG_02 flags held for the read after a clear; flags already read
+        private int dtmfRun;
         private ushort ctc1;
         private ushort cdcssHi, cdcssLo;
         private bool dcsPosFound, dcsNegFound;
@@ -285,16 +319,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 dtmfQueue.Enqueue(code);
                 added = true;
             }
-            if(added && dtmfQueue.Count > 0)
-            {
-                lastDtmfCode = dtmfQueue.Dequeue();
-                Raise(11);
-            }
+            if(added) { NextDtmf(++dtmfRun); }
+        }
+
+        // One digit now, the next ones every 100 ms (a usual DTMF rate).
+        private void NextDtmf(int run)
+        {
+            if(run != dtmfRun || dtmfQueue.Count == 0) { return; }
+            lastDtmfCode = dtmfQueue.Dequeue();
+            Raise(11);
+            if(dtmfQueue.Count > 0) { machine.ScheduleAction(TimeInterval.FromMilliseconds(100), _ => NextDtmf(run)); }
         }
 
         public void DtmfClear()
         {
-            dtmfQueue.Clear();
+            dtmfQueue.Clear(); dtmfRun++;
             lastDtmfCode = 0;
             regs[0x02] &= unchecked((ushort)~(1 << 11));
         }
@@ -319,7 +358,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
             for(var i = 0; i < bytes.Length; i += 2)
             {
-                fskRxFifo.Enqueue((ushort)((bytes[i] << 8) | bytes[i + 1]));
+                fskRxFifo.Enqueue((ushort)(bytes[i] | (bytes[i + 1] << 8)));
             }
             fskSyncPos = true;
             fskCrcOk = true;
@@ -332,7 +371,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             if(fskTxFifo.Count == 0) { return ""; }
             var sb = new System.Text.StringBuilder(fskTxFifo.Count * 4);
-            foreach(var w in fskTxFifo) { sb.AppendFormat("{0:X4}", w); }
+            foreach(var w in fskTxFifo) { sb.AppendFormat("{0:X2}{1:X2}", w & 0xFF, w >> 8); }
             return sb.ToString();
         }
 
@@ -386,7 +425,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             bool open;
             if(!squelchOpen) { open = rssi >= (regs[0x78] >> 8) && noise <= (regs[0x4F] & 0x7F) && glitch <= gOpen; }
             else { open = !(rssi < (regs[0x78] & 0xFF) || noise > ((regs[0x4F] >> 8) & 0x7F) || glitch > gClose); }
-            if(open != squelchOpen) { squelchOpen = open; Raise(open ? 3 : 2); }
+            if(open != squelchOpen) { squelchOpen = open; Raise(open ? 2 : 3); }
 
             var ctcssRequired = ctc1 != 0 && (regs[0x51] & 0x1000) != 0;
             var found = false;
@@ -476,8 +515,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 switch(bit)
                 {
                 case 1: name = "FSK RX sync"; break;
-                case 2: name = "squelch lost"; break;
-                case 3: name = "squelch found"; break;
+                case 2: name = "squelch opened (REG_02 squelch lost)"; break;
+                case 3: name = "squelch closed (REG_02 squelch found)"; break;
                 case 4: name = "VOX lost"; break;
                 case 5: name = "VOX found"; break;
                 case 6: name = "CTCSS lost"; break;
@@ -495,8 +534,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        // ---- transmit: REG_30 bit 1 (the transmit chain; receive is 0xBFF1, bit 1 clear) ----
-        public bool Transmitting => (regs[0x30] & 2) != 0;
+        // ---- transmit: REG_30 TX DSP <1> with the PLL/VCO <7:4> on, and the DSP powered (REG_37<15>) ----
+        public bool Transmitting => (regs[0x37] & 0x8000) != 0 && (regs[0x30] & 2) != 0 && (regs[0x30] & 0xF0) != 0;
+        // The DCS word sent: REG_51<15> on, <12> 0. On the BK4829 bit 13 = 1 sends the word as written, 0 its complement.
+        public string TxDcs()
+        {
+            uint w = (((uint)cdcssHi << 12) | cdcssLo) & 0x7FFFFFu;
+            if((regs[0x51] & 0x9000) != 0x8000 || w == 0) { return "off"; }
+            return string.Format("0x{0:X6}", (regs[0x51] & 0x2000) != 0 ? w : (~w & 0x7FFFFFu));
+        }
         // Configured transmit CTCSS tone (Hz, 0 if disabled).
         public double TxToneHz => ((regs[0x51] & 0x9000) == 0x9000 && ctc1 != 0) ? Math.Round(ctc1 / ToneFactor(), 1) : 0.0;
         // Internal tone generator frequencies (REG_70<15> / <7> enable, REG_71 / REG_72 word = Hz * 10.32444 at 26 MHz).
@@ -704,10 +750,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             wav = null;
             dcsWord = 0;
             dcsNeg = false;
-            bool narrow = ((regs[0x43] >> 12) & 7) < 2;
-            long maxOff = narrow ? 7500 : 12500;
-            long attenOff = narrow ? 3500 : 6250;
-            double attenDb = narrow ? 25.0 : 30.0;
+            if(!Receiving) { return best; }
+            long attenOff = FilterHz();
+            long maxOff = 2 * attenOff;
+            const double attenDb = 30.0;
             lock(air)
             {
                 foreach(var kv in air)
