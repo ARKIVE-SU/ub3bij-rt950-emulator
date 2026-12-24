@@ -16,7 +16,7 @@ publication and are not in this repository's history.
 | `emu/rt950.repl` | Artery SVD (addresses, IRQ numbers), AT32F403A reference manual | Pin wiring: FerriteFW/ferrite `firmware/src/board.rs`. The approach of describing an AT32F403A radio in Renode: theint3rn's D168UV-EMU / D890UV-EMU |
 | `emu/run.py` | — | Layout of a Renode-driven run script: theint3rn's emulators. Chip ID 0x70050344: Ferrite `chipid.rs` |
 | `emu/webui.py` | — | Idea of a browser panel driving Renode's monitor over TCP in time slices: theint3rn's emulators |
-| `emu/start.py`, `start.bat` | — | — |
+| `emu/start.py`, `emu/channels_page.py`, `start.bat` | — | — |
 | `emu/models/Rt950Idle.cs` | Our measurements of stock's main loop; FreeRTOS's idle task as seen in PocketFox's machine code | — |
 | `emu/regress.py` | — | — |
 | `tools/channels.py` | — | 32-byte channel record: facts from bartasx/Radtel-RT-950-PRO-bluetooth-reverse-engineering (MIT); columns: CHIRP's CSV format (facts) |

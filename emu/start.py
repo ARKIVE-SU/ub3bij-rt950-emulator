@@ -20,6 +20,8 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import channels_page
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WORK = os.path.join(ROOT, "work")
@@ -193,16 +195,16 @@ button.fw{background:#2f343b}button:focus-visible,#drop:focus-within{outline:2px
 <div id="msg" role="status"></div>
 <div><button id="demo" data-t="demo" hidden></button></div>
 <div id="had" hidden><p data-t="had"></p><div id="list"></div></div>
-<p data-t="where"></p>
+<p data-t="where"></p><p><a href="/channels" data-t="chan"></a></p>
 <script>
 const T={ru:{h:"Эмулятор RT-950 Pro",sub:"Перетащите файл прошивки, и рация включится здесь, в браузере.",
 drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin",demo:"Прошивки нет, показать пример",
 had:"Уже загруженные:",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
-up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
+chan:"Каналы рации таблицей",up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
 en:{h:"RT-950 Pro emulator",sub:"Drop a firmware file and the radio starts right here in the browser.",
 drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin",demo:"No firmware: show the example",
 had:"Loaded before:",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
-up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
+chan:"The radio's channels as a table",up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
 const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
 document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
 const msg=(s,e)=>{const m=document.getElementById("msg");m.textContent=s;m.className=e?"err":""};
@@ -251,6 +253,8 @@ def main():
             p = self.path.split("?")[0]
             if p == "/":
                 self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+            elif p == "/channels":
+                self._send(200, channels_page.PAGE.encode(), "text/html; charset=utf-8")
             elif p == "/list":
                 self._send(200, {"fw": firmwares(), "demo": os.path.exists(DEMO)})
             elif p == "/status":
@@ -277,12 +281,14 @@ def main():
                 elif u.path == "/demo":
                     with open(DEMO, "rb") as f:
                         self._send(200, {"fw": add_firmware("hello-rt950.btf", f.read())})
+                elif u.path.startswith("/channels/"):
+                    self._send(200, channels_page.handle(u.path, data))
                 elif u.path == "/run":
                     radio.start(q.get("fw", ""))
                     self._send(200, {})
                 else:
                     self._send(404, {"error": "not found"})
-            except (OSError, RuntimeError) as e:
+            except (OSError, RuntimeError, ValueError) as e:
                 self._send(400, {"error": str(e)})
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)

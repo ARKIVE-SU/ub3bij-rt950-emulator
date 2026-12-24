@@ -95,6 +95,9 @@ python tools/channels.py write my-radio.bin channels.csv new.bin
 python tools/channels.py send my-radio.bin new.bin --tcp 9951   # into the emulator started with --bt-port 9951
 ```
 
+The same without a command line: the start page (`start.bat`) has a link to a table where you open the backup, edit the
+channels or take a CSV, and save a new copy. A CSV from Excel with semicolons and decimal commas is fine too.
+
 The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
 doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,
 width, shift, CTCSS/DCS and AM as in the table. `send` first checks that the radio still holds the channels

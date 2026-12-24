@@ -400,6 +400,17 @@ def main():
                 except OSError:
                     assert os.path.exists(plan)
             assert bytes(flash) == want and not os.path.exists(plan), cut
+    # The start page's table: open -> save gives the same file, also through a CSV as Russian Excel writes it
+    import base64
+    import json
+    sys.path.insert(0, os.path.join(ROOT, "emu"))
+    import channels_page  # noqa: E402
+    shown = channels_page.handle("/channels/open", bytes(old_file))["rows"]
+    excel = channels.csv_text(shown).replace(",", ";").replace(".", ",").encode("cp1251")
+    for rows in (shown, channels_page.handle("/channels/csv-in", excel)["rows"]):
+        body = json.dumps({"rows": rows, "backup": base64.b64encode(old_file).decode()}).encode()
+        assert base64.b64decode(channels_page.handle("/channels/save", body)["file"]) == old_file
+    print("OK  channels_page.py: open, CSV and save")
     print("OK  channels.py: writing survives a dropped link and leaves the neighbours alone")
 
     # 18. Visual LCD screenshot diff tool

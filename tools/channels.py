@@ -19,6 +19,7 @@ stock firmware in the emulator.
 import argparse
 import asyncio
 import csv
+import io
 import json
 import os
 import sys
@@ -201,41 +202,58 @@ def load_backup(path):
     return data
 
 
-def read(args):
-    data = load_backup(args.backup)
+def rows_of(data):
+    """The channels of a backup's bytes, as CSV rows."""
+    if len(data) != SIZE:
+        raise ValueError("%d bytes: a backup made by ble_backup.py has %d" % (len(data), SIZE))
     rows = [to_row(n, data[offset(n):offset(n) + 32]) for n in range(1, SLOTS + 1) if n not in HOLE]
-    rows = [r for r in rows if r]
-    with open(args.csv, "x", encoding="utf-8-sig", newline="") as f:
-        out = csv.DictWriter(f, COLUMNS)
-        out.writeheader()
-        out.writerows(rows)
-    print("%d channels -> %s" % (len(rows), args.csv))
+    return [r for r in rows if r]
 
 
-def write(args):
-    data = bytearray(load_backup(args.backup))
-    with open(args.csv, encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+def csv_text(rows):
+    f = io.StringIO()
+    out = csv.DictWriter(f, COLUMNS, extrasaction="ignore", restval="")
+    out.writeheader()
+    out.writerows(rows)
+    return f.getvalue()
+
+
+def parse_csv(data):
+    """CSV bytes -> rows. Also as Excel saves it where commas are decimal: semicolons and the Windows code page."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1251", "replace")
+    head = text.split("\n", 1)[0]
+    delimiter = max(",;\t", key=head.count)
+    rows = [r for r in csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter) if any((v or "") for v in r.values() if isinstance(v, str))]
     if not rows or not {"Location", "Frequency"} <= set(rows[0]):
-        sys.exit("%s: no channels, or not a CHIRP CSV (Location and Frequency are needed)" % args.csv)
-    new, wrong = {}, []
-    for line, row in enumerate(rows, 2):
+        raise ValueError("no channels, or not a CHIRP CSV (Location and Frequency are needed)")
+    return [{k: v or "" for k, v in r.items() if isinstance(k, str)} for r in rows]
+
+
+def apply(old_data, rows):
+    """A backup's bytes with these channels -> (bytes, counts). ValueError tells everything that is wrong."""
+    rows_of(old_data)
+    data, new, wrong = bytearray(old_data), {}, []
+    for line, row in enumerate(rows, 1):
+        where = "row %d (channel %s)" % (line, row.get("Location"))
         try:
             n = int(row["Location"])
             if not 1 <= n <= SLOTS:
-                raise ValueError("channel %d: the radio has 1 to %d" % (n, SLOTS))
+                raise ValueError("the radio has channels 1 to %d" % SLOTS)
             if n in HOLE:
                 raise ValueError("channels 281 to 284 are skipped by the vendor's own program and by this one")
             if n in new:
-                raise ValueError("channel %d is there twice" % n)
+                raise ValueError("this channel is there twice")
             new[n] = to_record(row, bytes(data[offset(n):offset(n) + 32]))
         except UnicodeEncodeError as e:
-            wrong.append("line %d: the radio has no letter %r" % (line, e.object))
-        except (ValueError, TypeError) as e:
-            wrong.append("line %d: %s" % (line, e))
+            wrong.append("%s: the radio has no letter %s" % (where, e.object))
+        except (ValueError, TypeError, KeyError, ArithmeticError) as e:
+            wrong.append("%s: %s" % (where, e))
     if wrong:
-        sys.exit("nothing written:\n  " + "\n  ".join(wrong[:20]))
-    added = changed = removed = 0
+        raise ValueError("\n".join(wrong[:20]))
+    count = {"total": len(new), "added": 0, "changed": 0, "removed": 0}
     for n in range(1, SLOTS + 1):
         if n in HOLE:
             continue
@@ -244,15 +262,33 @@ def write(args):
         if n not in new and not used:
             continue
         rec = new.get(n, EMPTY)
-        added += n in new and not used
-        removed += n not in new
-        changed += n in new and used and rec != old
+        count["added"] += n in new and not used
+        count["removed"] += n not in new
+        count["changed"] += n in new and used and rec != old
         data[offset(n):offset(n) + 32] = rec
+    return bytes(data), count
+
+
+def read(args):
+    rows = rows_of(load_backup(args.backup))
+    with open(args.csv, "x", encoding="utf-8-sig", newline="") as f:
+        f.write(csv_text(rows))
+    print("%d channels -> %s" % (len(rows), args.csv))
+
+
+def write(args):
+    with open(args.csv, "rb") as f:
+        text = f.read()
+    try:
+        rows = parse_csv(text)
+        data, count = apply(load_backup(args.backup), rows)
+    except ValueError as e:
+        sys.exit("nothing written: %s" % e)
     with open(args.out, "xb") as f:
         f.write(data)
     if any(not (row.get("Name") or "").isascii() for row in rows):
         print("note: names in letters other than English have not been checked on a real radio")
-    print("%s: %d channels (%d new, %d changed, %d removed)" % (args.out, len(new), added, changed, removed))
+    print("%s: %d channels (%d new, %d changed, %d removed)" % ((args.out,) + tuple(count.values())))
 
 
 async def ask(session, addr):
