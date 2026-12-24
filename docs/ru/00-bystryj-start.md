@@ -45,6 +45,17 @@
 
 В саму рацию она ничего не пишет.
 
+## Linux
+
+```bash
+git clone https://github.com/ARKIVE-SU/ub3bij-rt950-emulator
+cd ub3bij-rt950-emulator
+./start.sh
+```
+
+Нужен Python 3.10 или новее, для заводской прошивки ещё Pillow (`sudo apt install python3-pil`). При первом запуске
+скачается Renode, около 70 МБ. Откроется та же стартовая страница. Проверено на Ubuntu 24.04.
+
 ## Если не получилось
 
 - **Страница не открылась:** откройте <http://127.0.0.1:8950> сами.

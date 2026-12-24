@@ -9,20 +9,16 @@ FROM python:3.11-slim
 
 ARG RENODE_VERSION=1.17.1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl ca-certificates libicu-dev \
+        curl ca-certificates libicu-dev fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /opt/renode \
-    && curl -fsSL "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable-dotnet.tar.gz" \
+    && curl -fsSL "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable.tar.gz" \
         | tar -xz -C /opt/renode --strip-components=1
 
 RUN pip install --no-cache-dir pillow numpy scipy
 
 WORKDIR /app
-COPY emu/ ./emu/
-COPY tools/ ./tools/
-COPY docs/ ./docs/
-COPY ref/at32f403a.svd ./ref/at32f403a.svd
-COPY start-webui.sh README.md LICENSE ./
+COPY . .
 RUN chmod +x /app/start-webui.sh && python3 tools/check_smoke.py
 
 ENV RENODE=/opt/renode/renode

@@ -4,7 +4,7 @@ From nothing to a firmware running on the emulated RT-950 Pro, in about ten minu
 through the single root CLI `python rt950.py --help` (`setup`, `check`, `webui`, `run`, `inspect`, `spi`, `diff`, `smoke`, `regress`).
 
 > Work in progress: tested on Windows 10/11 and confirmed running on Linux (Renode 1.17.1). Use `start.bat`
-> (Windows) or `./start-webui.sh` (Linux/macOS) for one-step launch.
+> (Windows) or `./start.sh` (Linux) for one-step launch.
 
 ## 0. Windows without installing anything
 
@@ -21,6 +21,17 @@ and run `start.bat`. Python and Renode are inside. The start page (http://127.0.
 Everything stays on your computer. Close the black window to stop the emulator. `start.bat` also works in a clone of
 this repository: it then uses the installed Python and downloads Renode the first time. The rest of this page is for
 working with the scripts.
+
+## 0a. Linux
+
+```bash
+git clone https://github.com/ARKIVE-SU/ub3bij-rt950-emulator
+cd ub3bij-rt950-emulator
+./start.sh                       # or ./start.sh firmware.btf
+```
+
+Needs Python 3.10+; Pillow (`sudo apt install python3-pil`) for stock firmware's stand-in fonts. The first start downloads
+Renode, about 70 MB, and checks its SHA-256. Tried on Ubuntu 24.04. The same start page opens as on Windows.
 
 ## 1. What you need
 

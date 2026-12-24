@@ -481,7 +481,7 @@ function ensureSpk(){if(spkCtx)return;const AC=window.AudioContext||window.webki
 function toggleSpk(){const on=document.getElementById('vspk').checked;if(on){ensureSpk();if(spkCtx&&spkCtx.state==='suspended')spkCtx.resume().catch(()=>{})}
  else if(spkCtx){const now=spkCtx.currentTime;g1.gain.setTargetAtTime(0,now,0.02);g2.gain.setTargetAtTime(0,now,0.02);nGain.gain.setTargetAtTime(0,now,0.02)}}
 function updateSpk(str){const el=document.getElementById('spkst');if(!str){el.textContent='';return}
- const kv={};str.split(/\s+/).forEach(p=>{const i=p.indexOf('=');if(i>0)kv[p.slice(0,i)]=parseFloat(p.slice(i+1))});
+ const kv={};str.split(/\\s+/).forEach(p=>{const i=p.indexOf('=');if(i>0)kv[p.slice(0,i)]=parseFloat(p.slice(i+1))});
  const amp=kv.AMP===1,sq=kv.SQ===1,rssi=isNaN(kv.RSSI)?-128:kv.RSSI,t1=kv.T1||0,t2=kv.T2||0,af=kv.AF||0,vol=kv.VOL||0,tx=kv.TX===1;
  const parts=[amp?'AMP ON':'AMP OFF'];
  if(t1>0||t2>0){parts.push('TONE '+(t1>0?t1.toFixed(0):'')+(t1>0&&t2>0?'+':'')+(t2>0?t2.toFixed(0):'')+' Hz')}
@@ -568,7 +568,7 @@ let last=-1,lastU4='',lastAudio='',fastInit=false;function setFast(on){fetch('/f
  rdl.style.display=rc>0?'inline-block':'none';
  if(rc>0)document.getElementById('recDlBtn').textContent='JSON ('+rc+')';
  updateSpk(s.speaker||'');
- if(s.indicators){const m=/RED=(\d) GREEN=(\d) BL=(\d+) KEYBL=(\d+)/.exec(s.indicators);
+ if(s.indicators){const m=/RED=(\\d) GREEN=(\\d) BL=(\\d+) KEYBL=(\\d+)/.exec(s.indicators);
   if(m){document.getElementById('ledR').classList.toggle('on',m[1]==='1');
    document.getElementById('ledG').classList.toggle('on',m[2]==='1');
    const bl=parseInt(m[3],10);document.getElementById('blPct').textContent=t.blLbl+' '+bl+'% / K '+m[4]+'%';
@@ -917,6 +917,10 @@ def main():
 
     srv = ThreadingHTTPServer((a.host, a.port), H)
     print("open http://%s:%d  (Ctrl+C to stop)" % (a.host, a.port))
+    if os.name != "nt":                                      # as in start.py
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, lambda *x: sys.exit(0))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -925,7 +929,7 @@ def main():
         emu.close()
         try:
             mon.do("quit")
-        except Exception:
+        except (Exception, SystemExit):         # the monitor closes the line in answer
             pass
         proc.terminate()
 

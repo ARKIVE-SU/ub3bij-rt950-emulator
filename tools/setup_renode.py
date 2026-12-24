@@ -3,14 +3,15 @@
 """One-command locator and installer for portable Renode 1.17.1.
 
     python tools/setup_renode.py --check
-    python tools/setup_renode.py --install [--platform windows|linux] [--force]
-    python tools/setup_renode.py --url-only [--platform windows|linux]
+    python tools/setup_renode.py --install [--platform windows|linux|linux-arm64] [--force]
+    python tools/setup_renode.py --url-only [--platform windows|linux|linux-arm64]
 
 Installs the official portable Renode build into:
     tools-bin/renode_1.17.1-portable/
 so emu/run.py, tools/preflight.py, and CI workflows find it automatically.
 """
 import argparse
+import hashlib
 import os
 import platform
 import shutil
@@ -26,10 +27,14 @@ ROOT = os.path.dirname(HERE)
 RENODE_VERSION = "1.17.1"
 DEFAULT_DEST = os.path.join(ROOT, "tools-bin", "renode_%s-portable" % RENODE_VERSION)
 
-RELEASE_URLS = {
-    "windows": "https://github.com/renode/renode/releases/download/v1.17.1/renode_1.17.1-portable.zip",
-    "linux": "https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable-dotnet.tar.gz",
+BASE = "https://github.com/renode/renode/releases/download/v1.17.1/"
+# the release's own files and their SHA-256, as GitHub lists them
+RELEASES = {
+    "windows": ("renode-1.17.1.windows-portable.zip", "226e7f984e9532847733ef3befe11063a225991e6ad7e7c1423d1f59edf2e744"),
+    "linux": ("renode-1.17.1.linux-portable.tar.gz", "ac94177678f0ad8f76f0a95bb1b8ad666b448d9a71545b1a06c80b3a847f8d9c"),
+    "linux-arm64": ("renode-1.17.1.linux-arm64-portable.tar.gz", "b5f3a084a760d9efb27655bf0e6e030b81a1265801ea1104e0fdf0ca43b5100e"),
 }
+RELEASE_URLS = {plat: BASE + name for plat, (name, _) in RELEASES.items()}
 
 
 def detect_platform(override: str = "") -> str:
@@ -37,12 +42,12 @@ def detect_platform(override: str = "") -> str:
         p = override.strip().lower()
         if p in RELEASE_URLS:
             return p
-        raise ValueError("unsupported platform %r (choose: windows, linux)" % override)
+        raise ValueError("unsupported platform %r (choose: %s)" % (override, ", ".join(RELEASE_URLS)))
     sysname = platform.system().lower()
     if "windows" in sysname:
         return "windows"
     if "linux" in sysname:
-        return "linux"
+        return "linux-arm64" if platform.machine().lower() in ("aarch64", "arm64") else "linux"
     raise RuntimeError("unsupported OS %r; install Renode %s manually and set RENODE=/path/to/renode" % (sysname, RENODE_VERSION))
 
 
@@ -100,6 +105,10 @@ def install_renode(dest_dir: str = DEFAULT_DEST, plat: str = "", force: bool = F
         os.makedirs(extract_root, exist_ok=True)
         print("Downloading %s ..." % url, flush=True)
         urllib.request.urlretrieve(url, archive)
+        with open(archive, "rb") as f:
+            got = hashlib.sha256(f.read()).hexdigest()
+        if got != RELEASES[plat][1]:
+            raise RuntimeError("the download is damaged or not the expected file (SHA-256 %s)" % got)
         print("Extracting to %s ..." % dest_dir, flush=True)
         if suffix == ".zip":
             with zipfile.ZipFile(archive, "r") as zf:
@@ -116,7 +125,7 @@ def main() -> None:
     ap.add_argument("--check", action="store_true", help="check if Renode is already available")
     ap.add_argument("--install", action="store_true", help="download and install portable Renode %s" % RENODE_VERSION)
     ap.add_argument("--force", action="store_true", help="re-download even if already installed")
-    ap.add_argument("--platform", choices=["windows", "linux"], default="")
+    ap.add_argument("--platform", choices=sorted(RELEASE_URLS), default="")
     ap.add_argument("--dest", default=DEFAULT_DEST)
     ap.add_argument("--url-only", action="store_true", help="print the official archive URL and exit")
     a = ap.parse_args()

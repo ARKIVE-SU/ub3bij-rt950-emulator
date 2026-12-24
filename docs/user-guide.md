@@ -192,7 +192,7 @@ python emu/scenario.py tests/scenarios/hello_starter.json --image work/hello-rt9
 ```
 
 On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start.bat` to unpack and start it in
-one step (`start-webui.bat` is the same). On Linux/macOS, use `./start-webui.sh path/to/firmware.btf`.
+one step (`start-webui.bat` is the same). On Linux, use `./start.sh path/to/firmware.btf`.
 
 ## Two radios in one virtual ether
 

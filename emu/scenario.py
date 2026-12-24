@@ -467,7 +467,7 @@ def main() -> None:
         runner.run_steps(doc["steps"])
         try:
             mon.do("quit")
-        except Exception:
+        except (Exception, SystemExit):         # the monitor closes the line in answer
             pass
     finally:
         if runner:

@@ -13,13 +13,17 @@ import argparse
 import binascii
 import re
 import os
+import shutil
 import socket
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1-portable", "renode.exe"))
+RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1-portable",
+                                                 "renode.exe" if os.name == "nt" else "renode"))
+if not os.path.isfile(RENODE):
+    RENODE = shutil.which("renode") or RENODE
 # --boot: the stock bootloader (not included; dump it from your radio). Default place: work/bootloader.bin.
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
@@ -242,7 +246,13 @@ def make_platform(out, flash_profile="w25q128"):
 
 def ppm_to_png(ppm, png, scale=2):
     """A screenshot (PPM, controller memory order) as a PNG, each pixel scale x scale."""
-    from PIL import Image
+    try:
+        from PIL import Image
+    except ImportError:
+        import webui                                         # its own slower writer
+        with open(ppm, "rb") as f, open(png, "wb") as g:
+            g.write(webui.ppm_to_png(f.read(), scale=scale))
+        return
     img = Image.open(ppm)
     img.resize((img.width * scale, img.height * scale), Image.NEAREST).save(png)
 

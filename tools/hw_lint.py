@@ -227,7 +227,7 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
 
         try:
             mon.do("quit")
-        except Exception:
+        except (Exception, SystemExit):         # the monitor closes the line in answer
             pass
     finally:
         try:

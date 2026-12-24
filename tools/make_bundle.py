@@ -29,6 +29,7 @@ ROOT_FILES = [
     "LICENSE",
     "PROVENANCE.md",
     "start.bat",
+    "start.sh",
     "start-webui.bat",
     "start-webui.sh",
     "start-preflight.bat",
@@ -101,10 +102,13 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
         txt = re.sub(r"`?[A-Z]:\\[^`\s]+`?", "локальный архив", txt)
         open(zh, "w", encoding="utf-8", newline="\n").write(txt)
 
-    for sh_name in ("start-webui.sh", "start-preflight.sh"):
+    for sh_name in ("start.sh", "start-webui.sh", "start-preflight.sh"):
         sh = os.path.join(stage, sh_name)
         if os.path.isfile(sh):
-            open(sh, "wb").write(open(sh, "rb").read().replace(b"\r\n", b"\n"))
+            with open(sh, "rb") as f:          # read first: opening for writing empties it
+                text = f.read().replace(b"\r\n", b"\n")
+            with open(sh, "wb") as f:
+                f.write(text)
 
     count = 0
     for _, _, fns in os.walk(stage):

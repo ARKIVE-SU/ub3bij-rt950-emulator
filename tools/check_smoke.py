@@ -159,7 +159,9 @@ def main():
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_bundle.py"), "--out", zpath], check=True, capture_output=True)
         with zipfile.ZipFile(zpath, "r") as zf:
             names = set(zf.namelist())
-        for req in ("emu/run.py", "emu/webui.py", "start-webui.bat", "start-webui.sh", "start-preflight.bat", "start-preflight.sh", "Dockerfile"):
+            for n in names:
+                assert not n.endswith((".sh", ".bat")) or zf.getinfo(n).file_size > 100, "%s is empty" % n
+        for req in ("emu/run.py", "emu/webui.py", "start.bat", "start.sh", "start-webui.bat", "start-webui.sh", "start-preflight.bat", "start-preflight.sh", "Dockerfile"):
             assert req in names, "bundle missing %s" % req
         bad = [n for n in names if n.lower().endswith((".bin", ".btf", ".ffw", ".img", ".tar.gz"))]
         assert not bad, "bundle contains forbidden binaries: %s" % bad
@@ -221,7 +223,7 @@ def main():
 
     # 13. Renode setup helper & firmware CI template
     import setup_renode  # noqa: E402
-    for plat in ("windows", "linux"):
+    for plat in ("windows", "linux", "linux-arm64"):
         u = setup_renode.release_url(plat)
         assert u.startswith("https://github.com/renode/renode/releases/download/v1.17.1/"), "bad URL: %s" % u
     ci_tpl = os.path.join(ROOT, "tools", "ci_firmware_template.yml")

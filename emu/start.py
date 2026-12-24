@@ -47,6 +47,9 @@ def tool(*args):
     r = subprocess.run([sys.executable] + list(args), cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
     if r.returncode:
+        if "No module named 'PIL'" in r.stderr:
+            raise RuntimeError("Pillow is needed for this firmware. Debian, Ubuntu: sudo apt install python3-pil. "
+                               "Others: pip install pillow")
         raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1])
 
 
@@ -432,6 +435,10 @@ def main():
     print("RT-950 Pro emulator: %s   (close this window to stop)" % url, flush=True)
     if not a.no_browser:
         threading.Timer(0.5, webbrowser.open, (page,)).start()
+    if os.name != "nt":                                      # a closed terminal must not leave the emulator running
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, lambda *x: sys.exit(0))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -267,7 +267,7 @@ def main() -> None:
         rep = inspect_monitor(mon, elf=a.elf)
         try:
             mon.do("quit")
-        except Exception:
+        except (Exception, SystemExit):         # the monitor closes the line in answer
             pass
     finally:
         try:
