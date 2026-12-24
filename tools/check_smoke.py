@@ -327,6 +327,30 @@ def main():
     assert not aprs_errs, aprs_errs
     print("OK  spi_inspect.py map/diff/hexdump & aprs_stream/spi_dump schema verified")
 
+    # The channel table: every kind of tone, shift and mode survives CSV -> record -> CSV, and bad input is refused
+    import channels  # noqa: E402
+    table = [{"Location": n, "Name": "CH%d" % n, "Frequency": "145.6", "Duplex": d, "Offset": o, "Tone": t, "rToneFreq": "88.5",
+              "cToneFreq": "123.0", "DtcsCode": "023", "DtcsPolarity": "NR", "RxDtcsCode": "754", "CrossMode": x, "Mode": m,
+              "Skip": k, "Power": p}
+             for n, (d, o, t, x, m, k, p) in enumerate([
+                 ("", "", "", "", "FM", "", "High"), ("-", "0.6", "Tone", "", "NFM", "S", "Low"),
+                 ("split", "438.1", "TSQL", "", "AM", "", "Medium"), ("off", "", "DTCS", "", "FM", "", "High"),
+                 ("+", "1.6", "Cross", "Tone->DTCS", "FM", "", "High"), ("", "", "Cross", "DTCS->", "NFM", "", "High"),
+                 ("", "", "Cross", "->Tone", "NFM", "", "High")], 1)]
+    for row in table:
+        rec = channels.to_record(row, channels.EMPTY)
+        again = channels.to_row(row["Location"], rec)
+        assert channels.to_record(again, channels.EMPTY) == rec, row
+        assert all(again[c] == row[c] for c in ("Duplex", "Tone", "Mode", "Skip", "Power", "Name")), (row, again)
+    assert channels.offset(280) == 0x22E0 and channels.offset(285) == 0x2300 and channels.offset(960) == 0x7760
+    for bad in ({"Mode": "DMR"}, {"Frequency": "1456"}, {"Tone": "DTCS", "DtcsCode": "024"}):
+        try:
+            channels.to_record(dict(table[0], **bad), channels.EMPTY)
+        except ValueError:
+            continue
+        raise AssertionError("channels.py took %r" % bad)
+    print("OK  channels.py: CSV <-> stock channel records")
+
     # 18. Visual LCD screenshot diff tool
     import screen_diff  # noqa: E402
     img1 = Image.new("RGB", (64, 64), (16, 24, 32))

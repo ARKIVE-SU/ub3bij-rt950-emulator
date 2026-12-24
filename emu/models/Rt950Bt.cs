@@ -23,7 +23,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             this.machine = machine;
             this.uartName = uartName;
-            Reset();
         }
 
         public long Size => 0x10;
@@ -31,12 +30,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool ForcePower { get; set; }
         public long BytesInjected { get; private set; }
 
-        public void Reset()
-        {
-            Powered = false;
-            ForcePower = false;
-            BytesInjected = 0;
-        }
+        // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
+        public void Reset() { }
 
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }

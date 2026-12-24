@@ -239,6 +239,7 @@ class Runner:
             elif op == "mic_level":
                 chip = st.get("chip", "bk0")
                 self.mon.do("%s MicLevel %d" % (chip, int(st["amplitude"])))
+                self.mon.do("adc1 Channel 0 %d" % max(32, min(4095, int(st["amplitude"]))))
             elif op == "gps_fix":
                 self.mon.do("gps Fix %s %s %s" % (float(st["lat"]), float(st["lon"]), float(st.get("alt", 150.0))))
                 if st.get("force_power", True):

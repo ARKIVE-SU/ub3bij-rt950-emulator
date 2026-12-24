@@ -565,11 +565,12 @@ def signal_dcs(mhz: float, dcs: str, dbm: float = -73.0) -> str:
 
 @mcp.tool()
 def mic_level(amplitude: int, chip: str = "bk0") -> str:
-    """Set BK4829 voice amplitude (REG_64) to trigger/clear VOX against REG_46/REG_79 when REG_31<2> is enabled."""
+    """Set the microphone's level for VOX: PA0 of the MCU (stock, Ferrite) and the BK4829's REG_64 (REG_31<2>)."""
     if chip not in ("bk0", "bk1"):
         raise ValueError("chip must be bk0 or bk1")
     m = S.need()
     m.do("%s MicLevel %d" % (chip, int(amplitude)))
+    m.do("adc1 Channel 0 %d" % max(32, min(4095, int(amplitude))))
     return "%s REG_64=%s REG_0C=%s REG_02=%s" % (
         chip, m.do("%s Peek 0x64" % chip).strip(), m.do("%s Peek 0x0C" % chip).strip(), m.do("%s Peek 0x02" % chip).strip()
     )

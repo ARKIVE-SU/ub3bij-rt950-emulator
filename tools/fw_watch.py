@@ -7,7 +7,8 @@
     python tools/fw_watch.py work/new --against work/old   # compare two builds
 
 For each MENU 0 <group> <item> it opens the screen, takes a picture, goes back, and checks that the firmware is on its
-home screen again, with the receivers set up as before and no CPU fault. A changed screen is not a bug by itself:
+home screen again, with the receivers set up as before and no CPU fault. Then it turns the knob on every line of
+every settings list, restarts the radio and checks that the lists still show the new values. A changed screen is not a bug by itself:
 the report (emu/out/watch/<new>-vs-<old>.html) shows old, new and the difference for a person to judge.
 Exit code: 0 no problem found, 1 a problem (see "PROBLEM" lines), 2 the walk could not run.
 """
@@ -133,6 +134,39 @@ def walk(build):
     return res
 
 
+def restart_part(build, tag, g, wait=6):
+    """Change what the knob can change in one menu group, restart the radio -> a problem's text or None"""
+    name = "watch-%s-set%s" % (tag, g)
+    d = os.path.join(ROOT, "emu", "out", name)
+    show = key("MENU", 0.6) + key("0") + key(g) + ["--then", "0.6|shot"]
+    back = 4 * key("EXIT")
+    a = [sys.executable, "emu/run.py", os.path.join(build, "mcu.bin"), "--spi", os.path.join(build, "spi-cal.img"),
+         "--seconds", "6", "--name", name] + key("HASH", 1) + key("HASH", 1) + ["--then", "1|echo \"@-\""] + show
+    for _ in range(9):
+        a += ["--then", "0.3|board Knob 1"] + key("DOWN", 0.5)
+    a += back + show + back + ["--then", "%s|machine Reset" % wait, "--then", "7|echo \"@-\""] + show
+    p = subprocess.run(a, cwd=ROOT, capture_output=True)
+    before, after, again = (os.path.join(d, "shot%d.png" % n) for n in (1, 2, 3))
+    if p.returncode or not os.path.isfile(again):
+        raise RuntimeError("settings check %s stopped early, see %s" % (g, d))
+    if g not in "39" and not changed(before, after, True):  # Tools and System: nothing there for the knob
+        return "MENU 0 %s: the knob changed nothing" % g
+    if changed(after, again, True):
+        return "MENU 0 %s: other values after a restart, compare %s and shot3.png" % (g, after)
+    return None
+
+
+def settings(res, build):
+    """The restart check of a walked build; kept in the same result.json"""
+    if "settings" not in res:
+        with ThreadPoolExecutor(len(PARTS)) as ex:
+            res["settings"] = [t for t in ex.map(lambda g: restart_part(build, res["build"], g), "123456789") if t]
+        with open(os.path.join(OUT, res["build"], "result.json"), "w", encoding="utf-8") as f:
+            json.dump(res, f, indent=1)
+    res["problems"] = res["problems"] + res["settings"]
+    return res
+
+
 def compare(old, new):
     """-> (path of the report, changed, added, removed)"""
     def pic(img):
@@ -219,7 +253,7 @@ def main():
         if build is None:
             print("NOTHING NEW: the latest release has been walked already")
             return 0
-        new = walk(build)
+        new = settings(walk(build), build)
         against = a.against or previous(new["build"])
         old = walk(against if a.against else os.path.join("work", against)) if against else None
     except (RuntimeError, OSError, subprocess.CalledProcessError) as e:

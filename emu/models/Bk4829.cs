@@ -57,7 +57,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             this.sdaPin = sdaPin;
             this.sdaBsrr = sdaBsrr;
             regs = new ushort[128];
-            Reset();
+            cs = true;
+            PowerOn();
             lock(chips) { chips.Add(this); }
         }
 
@@ -78,11 +79,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private long FilterHz() { return (2000 + 500 * ((regs[0x43] >> 12) & 7)) * ((regs[0x43] & 0x20) != 0 ? 2 : 1); }
         public bool Receiving => (regs[0x37] & 0x8000) != 0 && (regs[0x30] & 1) != 0 && (regs[0x30] & 0x3C00) != 0;
 
-        public void Reset()
-        {
-            cs = true; sck = false; sda = false; phase = Phase.Done; count = 0; word = 0;
-            PowerOn();
-        }
+        // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
+        public void Reset() { }
 
         // Power-on register values of the BK4829 (facts from Beken's BK4829 register table, as collected in
         // dusansimic/bk4819-bk4829; the BK4819's differ in about 50 registers).
@@ -106,7 +104,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             Array.Clear(regs, 0, regs.Length);
             for(var i = 0; i < Defaults.GetLength(0); i++) { regs[Defaults[i, 0]] = Defaults[i, 1]; }
-            squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio();
+            squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio(); phase = Phase.Done;
             Interference = false; latched = 0; seen = 0; dtmfRun++;
             cdcssHi = 0; cdcssLo = 0; dcsPosFound = false; dcsNegFound = false; micLevel = 0; voxActive = false;
             dtmfQueue.Clear(); lastDtmfCode = 0;

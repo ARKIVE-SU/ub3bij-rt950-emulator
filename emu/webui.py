@@ -798,6 +798,7 @@ def main():
                     self._send(400, "text/plain", b"bad vox amp")
                     return
                 emu.key("CMD", "bk0 MicLevel %d" % amp)
+                emu.key("CMD", "adc1 Channel 0 %d" % max(32, amp))      # PA0: what stock and Ferrite listen to
                 emu.recorder.record(emu.vtime, {"op": "mic_level", "amplitude": amp})
                 self._send(200, "text/plain", b"ok")
                 return

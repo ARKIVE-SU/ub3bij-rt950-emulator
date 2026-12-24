@@ -27,7 +27,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         {
             base.Reset();
             odr = 0; crl = 0x44444444; crh = 0x44444444;
-            if(extDriven != null) { Array.Clear(extDriven, 0, 16); Array.Clear(extLevel, 0, 16); }
+            if(extDriven == null) { return; }              // called by the base constructor
+            // A reset of the MCU doesn't change what the board drives into its pins, and models report changes only.
+            for(int i = 0; i < 16; i++) { if(extDriven[i]) { base.OnGPIO(i, extLevel[i]); } }
         }
 
         public new uint ReadDoubleWord(long offset)

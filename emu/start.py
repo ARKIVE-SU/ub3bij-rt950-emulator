@@ -75,16 +75,23 @@ def add_firmware(name, data):
             f.write(data)
     else:
         raise RuntimeError("expected a .BTF, .FFW or .bin file")
-    prepare_stock(d)
+    prepare(d)
     return stem
 
 
-def prepare_stock(d):
-    """Fonts and menu pictures that stock keeps outside the .BTF: our own stand-ins, never over existing ones."""
+def prepare(d):
+    """What a firmware expects in the radio's flash and does not bring along: our own stand-ins, never over existing data."""
     with open(os.path.join(d, "mcu.bin"), "rb") as f:
-        if b"About Machine" not in f.read():
-            return
+        image = f.read()
     spi = os.path.join(d, "spi.img")
+    if b"Ferrite" in image and os.path.exists(spi):      # and its relatives: the factory calibration
+        with open(spi, "rb") as f:
+            f.seek(0x00F000)
+            blank = not f.read(0x1000).strip(b"\xff")
+        if blank:
+            tool("tools/make_calibration.py", spi, spi)
+    if b"About Machine" not in image:
+        return
     if not os.path.exists(spi):
         with open(spi, "wb") as f:
             f.write(b"\xff" * (16 << 20))
@@ -102,7 +109,7 @@ def add_spi(fw, data):
         raise RuntimeError("an SPI dump is exactly 4 MB or 16 MB")
     with open(os.path.join(folder(fw), "spi.img"), "wb") as f:
         f.write(data)
-    prepare_stock(folder(fw))
+    prepare(folder(fw))
 
 
 def folder(fw):

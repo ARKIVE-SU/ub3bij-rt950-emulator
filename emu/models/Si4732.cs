@@ -28,7 +28,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             this.sdaPort = sdaPort;
             this.sdaPin = sdaPin;
             this.address = address;
-            Reset();
+            sda = true; scl = true; phase = Phase.Idle; func = -1; reply = new byte[] { 0x80 };
         }
 
         public GPIO Sda { get; } = new GPIO();
@@ -48,13 +48,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Muted => (Prop(0x4001, 0) & 0x03) == 0x03;
         public int SsbBfoHz => (short)Prop(0x0102, 0);
 
-        public void Reset()
-        {
-            sda = true; scl = true; phase = Phase.Idle; slaveLow = false;
-            powered = false; func = -1; freq = 0; stc = false; reply = new byte[] { 0x80 };
-            StopStationAudio();
-            ClearPatch();
-        }
+        // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
+        // (Its RST# line falls when the MCU's pins float; that is what resets it.)
+        public void Reset() { }
 
         private void ClearPatch() { patchMode = false; Patched = false; PatchRecords = 0; PatchBytes = 0; patchSum = 0; }
 

@@ -27,7 +27,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             this.machine = machine;
             this.uartName = uartName;
-            Reset();
+            utc = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
             machine.ClockSource.AddClockEntry(new ClockEntry(1, 1, Tick, this, "rt950_gps"));
         }
 
@@ -43,21 +43,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public int Satellites { get; set; } = 8;
         public long SentencesSent { get; private set; }
 
-        public void Reset()
-        {
-            powered = false;
-            Enabled = false;
-            ForcePower = false;
-            HasFix = true;
-            Latitude = 55.7558;
-            Longitude = 37.6173;
-            Altitude = 150.0;
-            SpeedKnots = 0.0;
-            CourseDeg = 0.0;
-            Satellites = 8;
-            SentencesSent = 0;
-            utc = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
-        }
+        // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
+        public void Reset() { }
 
         public uint ReadDoubleWord(long offset) { return 0; }
         public void WriteDoubleWord(long offset, uint value) { }

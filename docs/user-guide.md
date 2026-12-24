@@ -84,6 +84,22 @@ python tools/ble_backup.py --scan
 python tools/ble_backup.py --out my-radio.bin
 ```
 
+### Channels as a table
+
+`tools/channels.py` turns the channels of such a file into a CHIRP CSV, which CHIRP, RepeaterBook and spreadsheets know,
+and puts an edited table back into a copy:
+
+```
+python tools/channels.py read my-radio.bin channels.csv
+python tools/channels.py write my-radio.bin channels.csv new.bin
+python tools/channels.py load new.bin --tcp 9951      # into the emulator started with --bt-port 9951
+```
+
+The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
+doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,
+width, shift, CTCSS/DCS and AM as in the table. There is no command that writes to a real radio. Names in Cyrillic are
+stored, but whether a real radio shows them has not been checked. Channels 281 to 284 are left alone, as the vendor's program does.
+
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
 selects session key 0, reads (single block or multi-block `--dump`) or writes (`--write-file`, reading back the first
 block to verify) 128-byte blocks, and closes the session cleanly.
@@ -358,9 +374,10 @@ python tools/fw_watch.py work/my-build --against work/ferrite-0.9.18
 
 Opens every item of every menu group (`MENU 0 n m`, 88 screens in 0.9.18), goes back, and checks each time that the
 firmware is on its home screen again, that both receivers are set up as before (AM/FM, bandwidth) and that the CPU has not
-faulted. The report `emu/out/watch/<new>-vs-<old>.html` shows every changed screen: old, new, difference. A changed
-screen is not a bug by itself. About 3.5 minutes and 2.5 GB of memory (five emulators at once). It opens screens and
-does not change settings or transmit.
+faulted. Then it turns the knob on every line of the settings lists, restarts the radio and checks that the new values are
+still there. The report `emu/out/watch/<new>-vs-<old>.html` shows every changed screen: old, new, difference. A changed
+screen is not a bug by itself. About 7 minutes and 2.5 GB of memory (five emulators at once). It never keys the
+transmitter.
 
 ## Speed
 

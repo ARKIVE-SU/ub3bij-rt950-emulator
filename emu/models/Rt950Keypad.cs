@@ -46,7 +46,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void Reset()
         {
-            for(int r = 0; r < 4; r++) { rowLow[r] = false; }
+            // rowLow stays: the ports tell about changes only, and these are their lines
             releaseAt.Clear();
             UpdateClock();
             Update();

@@ -31,6 +31,8 @@ namespace Antmicro.Renode.Peripherals.Analog
         {
             this.machine = machine;
             DmaRequest = new GPIO();
+            chans[0] = 0x20;                       // PA0, the microphone's envelope (VOX): silence
+            chans[1] = 0xA20; chans[16] = 0x6EE; chans[17] = 0x5D1;
             Reset();
         }
         public GPIO DmaRequest { get; private set; }
@@ -57,19 +59,9 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         public void Reset()
         {
+            // The board stays as it is when the MCU restarts: channel voltages, battery, temperature.
             regs.Clear();
-            chans[1] = 0xA20; chans[16] = 0x6EE; chans[17] = 0x5D1;
             toneHz1 = 0; toneHz2 = 0; toneAmp = 0; phase1 = 0; phase2 = 0;
-            BatteryAuto = false;
-            BatteryBaseMv = 7800.0;
-            BatterySagMv = 600.0;
-            BatteryDrainMvPerSec = 0.0;
-            BatteryCharge = false;
-            ChargeRateMvPerSec = 0.0;
-            BatteryMaxMv = 8400.0;
-            BatteryCurrentMv = 7800.0;
-            TempCurrentC = 25.0;
-            lastSagMv = 0.0;
             batTick = 0;
             UpdateClock();
         }
