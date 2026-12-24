@@ -16,7 +16,6 @@ import argparse
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 
@@ -31,15 +30,35 @@ import run  # noqa: E402
 from webui import Monitor, ppm_to_png  # noqa: E402
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _to_int(s: str) -> int:
     s = s.strip().strip('"')
     return int(s, 16) if s.lower().startswith("0x") else int(s)
+
+
+def chip_blocks():
+    """Address ranges the AT32F403A has something at, from its SVD, plus the factory information block."""
+    blocks = [(0x1FFFF000, 0x1FFFF810), (0xE0000000, 0xE0100000)]
+    svd = os.path.join(ROOT, "ref", "at32f403a.svd")
+    with open(svd, encoding="utf-8", errors="replace") as f:
+        for base in re.findall(r"<baseAddress>\s*(0x[0-9A-Fa-f]+)", f.read()):
+            blocks.append((int(base, 16), int(base, 16) + 0x400))
+    return blocks
+
+
+def unhandled_accesses(log):
+    """(addresses the chip has nothing at, registers or bits only the emulator lacks), from renode.log."""
+    nowhere, unmodelled, blocks = set(), set(), None
+    for line in log.splitlines():
+        m = re.search(r"non existing peripheral at (0x[0-9A-Fa-f]+)", line)
+        if m:
+            blocks = blocks or chip_blocks()
+            known = any(a <= int(m.group(1), 16) < b for a, b in blocks)
+            (unmodelled if known else nowhere).add(m.group(1))
+            continue
+        m = re.search(r"(\w+): Unhandled (?:read|write)[^\n]*?(0x[0-9A-Fa-f]+)", line)
+        if m:
+            unmodelled.add("%s+%s" % m.groups())
+    return sorted(nowhere), sorted(unmodelled)
 
 
 def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
@@ -70,7 +89,7 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         }
 
     # 2. Live boot check
-    mport = _free_port()
+    mport = run.own_port()
     out_dir = os.path.join(EMU, "out", name)
     argv = [image, "--name", name, "--serve", str(mport), "--flash", flash]
     if boot:
@@ -116,15 +135,20 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         if px > 0:
             add("OK", "display_activity", "%d pixel writes" % px)
         else:
-            add("WARN", "display_activity", "0 pixel writes after %.1f s" % seconds)
+            mon.do('emulation RunFor "5"')     # some start slowly
+            px = _to_int(mon.do("lcd PixelWrites").strip() or "0")
+            if px > 0:
+                add("OK", "display_activity", "%d pixel writes, the first ones after %.1f s" % (px, seconds))
+            else:
+                add("FAIL", "display_activity", "nothing drawn on the screen in %.1f s" % (seconds + 5))
 
         for chip in ("bk0", "bk1"):
             r30 = _to_int(mon.do("%s Peek 0x30" % chip))
             r36 = _to_int(mon.do("%s Peek 0x36" % chip))
             r37 = _to_int(mon.do("%s Peek 0x37" % chip))
             if (r30 & 0x0002) != 0:
-                if (r36 & 0xFF00) == 0:
-                    add("WARN", chip + "_tx_pa", "TX active with PA bias 0 (REG_36=0x%04X)" % r36)
+                if "WARN_BIAS0" in mon.do("%s TxPower" % chip):
+                    add("WARN", chip + "_tx_pa", "TX active with PA bias 0 (REG_36=0x%04X) and DAC2 at 0" % r36)
                 elif (r37 & 0x07) != 0x07:
                     add("WARN", chip + "_tx_ldo", "TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % r37)
                 else:
@@ -144,37 +168,46 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
                 with open(screenshot_out, "wb") as f:
                     f.write(ppm_to_png(open(ppm_fs, "rb").read()))
 
-        if ptt:
-            mon.do('board Set "E3" false')
-            mon.do('emulation RunFor "%s"' % ptt_seconds)
+        if ptt and px > 0:                      # with a dead screen PTT says nothing more
+            def hold_ptt():
+                mon.do('board Set "E3" false')
+                mon.do('emulation RunFor "%s"' % ptt_seconds)
+                return [c for c in ("bk0", "bk1") if _to_int(mon.do("%s Peek 0x30" % c)) & 0x0002]
+
+            sending = hold_ptt()
+            if not sending:                    # perhaps a first-start wizard: Ferrite and its relatives leave it with a long #
+                mon.do('board Set "E3" true')
+                for _ in range(2):
+                    mon.do('emulation RunFor "0.5"')
+                    mon.do('keypad Press "HASH" 1000')
+                    mon.do('emulation RunFor "1.5"')
+                sending = hold_ptt()
             ind_ptt = mon.do("board Indicators").strip().strip('"')
-            rp = mon.do("bk0 RadioPower").strip().strip('"')
-            any_tx = False
-            for chip in ("bk0", "bk1"):
-                r30 = _to_int(mon.do("%s Peek 0x30" % chip))
-                r36 = _to_int(mon.do("%s Peek 0x36" % chip))
+            for chip in sending:
                 r37 = _to_int(mon.do("%s Peek 0x37" % chip))
-                if (r30 & 0x0002) != 0:
-                    any_tx = True
-                    if (r36 & 0xFF00) == 0:
-                        add("WARN", "ptt_tx_pa", "%s TX active with PA bias 0 (%s)" % (chip, rp))
-                    elif (r37 & 0x07) != 0x07:
-                        add("WARN", "ptt_tx_ldo", "%s TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % (chip, r37))
-                    else:
-                        add("OK", "ptt_tx", "%s %s (%s)" % (chip, rp, ind_ptt))
-            if not any_tx:
-                add("WARN", "ptt_tx", "PTT held %.1f s, neither BK4829 entered TX (%s)" % (ptt_seconds, ind_ptt))
+                tp = mon.do("%s TxPower" % chip).strip().strip('"')
+                if "WARN_BIAS0" in tp:
+                    add("WARN", "ptt_tx_pa", "%s transmits, but neither REG_36 nor DAC2 drives the power amplifier (%s)" % (chip, tp))
+                elif (r37 & 0x07) != 0x07:
+                    add("WARN", "ptt_tx_ldo", "%s TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % (chip, r37))
+                else:
+                    add("OK", "ptt_tx", "%s %s (%s)" % (chip, tp, ind_ptt))
+            if not sending:
+                add("NOTE", "ptt_tx", "did not transmit in %.1f s: some firmwares want their setup or region first, so "
+                    "transmitting was not checked (%s)" % (ptt_seconds, ind_ptt))
 
             mon.do('board Set "E3" true')
-            mon.do('emulation RunFor "0.5"')
-            stuck = False
-            for chip in ("bk0", "bk1"):
-                if (_to_int(mon.do("%s Peek 0x30" % chip)) & 0x0002) != 0:
-                    stuck = True
+            waited = 0.0                       # a tail (roger beep, tail tone) may follow the release
+            while waited < 5:
+                mon.do('emulation RunFor "0.5"')
+                waited += 0.5
+                stuck = [c for c in ("bk0", "bk1") if _to_int(mon.do("%s Peek 0x30" % c)) & 0x0002]
+                if not stuck:
+                    break
             if stuck:
-                add("FAIL", "ptt_release", "BK4829 stuck in TX after PTT release!")
-            else:
-                add("OK", "ptt_release", "returned to RX cleanly after PTT release")
+                add("FAIL", "ptt_release", "%s still transmits %.0f s after PTT was released" % (stuck[0], waited))
+            elif sending:
+                add("OK", "ptt_release", "back to receiving within %.1f s of the release" % waited)
 
         try:
             mon.do("quit")
@@ -190,12 +223,12 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
     log_path = os.path.join(out_dir, "renode.log")
     if os.path.isfile(log_path):
         txt = open(log_path, "r", encoding="utf-8", errors="replace").read()
-        unhandled = sorted(set(re.findall(r"Unhandled (?:read|write)[^\n]*?(0x[0-9A-Fa-f]+)", txt)))
+        unhandled, unmodelled = unhandled_accesses(txt)
         if unhandled:
-            sample = ", ".join(unhandled[:8])
-            add("WARN", "unhandled_io", "%d unique unhandled address(es): %s" % (len(unhandled), sample))
+            add("WARN", "unhandled_io", "%d address(es) used where the chip has nothing; a real one would fault: %s" % (len(unhandled), ", ".join(unhandled[:8])))
         else:
-            add("OK", "unhandled_io", "0 unhandled peripheral accesses")
+            add("OK", "unhandled_io", "every address used exists in the chip" + (
+                "; the emulator leaves out: " + ", ".join(unmodelled[:6]) if unmodelled else ""))
 
     fails = sum(1 for c in checks if c["level"] == "FAIL")
     warns = sum(1 for c in checks if c["level"] == "WARN")

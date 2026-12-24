@@ -45,6 +45,10 @@ Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.
 `start.bat` (or `python emu/start.py [--port 8950] [--no-browser]`) opens a page where you drop a firmware file, and
 optionally a dump of the SPI flash, and press Run; the web panel then opens on port 8960 or the next free one.
 
+**check** beside a loaded firmware runs `tools/preflight.py` on it in the background, usually under a minute: does it start,
+keep the power on, draw on the screen, transmit on PTT and go back to receiving, and use only addresses the chip has. A
+firmware that never draws anything fails. "No problems found" is about the emulator, not a promise about your radio.
+
 ## Web panel
 
 ```

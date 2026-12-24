@@ -233,6 +233,46 @@ class Radio:
         return {"state": "ready" if ready else "starting", "port": self.port, "fw": self.fw}
 
 
+class Check:
+    """tools/preflight.py on one firmware, in the background; the report is a page."""
+
+    def __init__(self):
+        self.proc, self.fw = None, ""
+        self.html = os.path.join(HERE, "out", "start-check.html")
+        self.log = os.path.join(HERE, "out", "start-check.txt")
+
+    def start(self, fw):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        d = folder(fw)
+        prepare(d)
+        ups = [os.path.join(d, "upload" + e) for e in (".btf", ".ffw") if os.path.exists(os.path.join(d, "upload" + e))]
+        cmd = [sys.executable, os.path.join("tools", "preflight.py"), ups[0] if len(ups) == 1 else os.path.join(d, "mcu.bin"),
+               "--ptt", "--html", self.html, "--label", fw]
+        spi = os.path.join(d, "spi.img")
+        if os.path.exists(spi):
+            cmd += ["--spi", spi] + (["--flash", "zbit4m"] if os.path.getsize(spi) == 4 << 20 else [])
+        os.makedirs(os.path.dirname(self.html), exist_ok=True)
+        if os.path.exists(self.html):
+            os.remove(self.html)
+        self.fw = fw
+        with open(self.log, "wb") as log:
+            self.proc = subprocess.Popen(cmd, cwd=ROOT, env=dict(os.environ, PYTHONUTF8="1"), stdin=subprocess.DEVNULL,
+                                         stdout=log, stderr=subprocess.STDOUT)
+
+    def status(self):
+        if self.proc is None:
+            return {"state": "none"}
+        if self.proc.poll() is None:
+            return {"state": "running", "fw": self.fw}
+        with open(self.log, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        m = re.search(r"PREFLIGHT (PASS|WARN|FAIL)", text)
+        if not m or not os.path.exists(self.html):
+            return {"state": "failed", "fw": self.fw, "error": (text.strip().splitlines() or ["the check stopped"])[-1]}
+        return {"state": "done", "fw": self.fw, "verdict": m.group(1), "no_tx": "[NOTE] ptt_tx" in text}
+
+
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>RT-950 Pro emulator</title><style>
 body{background:#1b1d21;color:#ddd;font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px}
@@ -240,7 +280,7 @@ h1{font-size:26px;margin:0 0 4px}p{color:#9aa}a{color:#6cc4d8}
 #drop{display:block;border:2px dashed #4a5058;border-radius:14px;padding:44px 20px;text-align:center;cursor:pointer;margin:22px 0}
 #drop.over,#drop:hover{border-color:#18a0b8;background:#20262b}#drop b{font-size:19px}
 button{font:inherit;color:#fff;background:#187f93;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;margin:0 8px 8px 0}
-button.fw{background:#2f343b}button:focus-visible,#drop:focus-within{outline:2px solid #6cc4d8}
+button.fw{background:#2f343b;margin:0;border-radius:8px 0 0 8px;overflow-wrap:anywhere}.one{display:inline-flex;margin:0 10px 10px 0;max-width:100%}.chk{background:#24282e;color:#9cc;margin:0;border-radius:0 8px 8px 0;border-left:1px solid #444b54}.chk:disabled{opacity:.5}button:focus-visible,#drop:focus-within{outline:2px solid #6cc4d8}
 #msg{min-height:28px;margin:14px 0;font-weight:600}#msg.err{color:#ff7b6b}
 </style></head><body>
 <h1 data-t="h"></h1><p data-t="sub"></p>
@@ -252,11 +292,11 @@ button.fw{background:#2f343b}button:focus-visible,#drop:focus-within{outline:2px
 <script>
 const T={ru:{h:"Эмулятор RT-950 Pro",sub:"Перетащите файл прошивки, и рация включится здесь, в браузере.",
 drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin",demo:"Прошивки нет, показать пример",
-had:"Уже загруженные:",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
+had:"Уже загруженные (нажмите, чтобы включить):",chk:"проверить",chkt:"Проверить перед прошивкой: ",cw:n=>"Проверяю "+n+" в эмуляторе: запуск, экран, питание, передача. Обычно до минуты…",PASS:"проблем в эмуляторе не найдено",WARN:"есть предупреждения",FAIL:"найдены проблемы, прошивать не стоит",rep:"Открыть отчёт",notx:"Передачу проверить не удалось: прошивка сначала просит настройку.",nb:"Живую рацию такая проверка не заменяет.",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
 chan:"Каналы рации таблицей",up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
 en:{h:"RT-950 Pro emulator",sub:"Drop a firmware file and the radio starts right here in the browser.",
 drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin",demo:"No firmware: show the example",
-had:"Loaded before:",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
+had:"Loaded before (click to start):",chk:"check",chkt:"Check before flashing: ",cw:n=>"Checking "+n+" in the emulator: start, screen, power, transmitting. Usually under a minute…",PASS:"no problems found in the emulator",WARN:"there are warnings",FAIL:"problems found, better not flash it",rep:"Open the report",notx:"Transmitting could not be checked: the firmware wants its setup first.",nb:"This does not replace a real radio.",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
 chan:"The radio's channels as a table",up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
 const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
 document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
@@ -267,6 +307,10 @@ async function run(fw){cur=fw;msg(t.st);await post("/run?fw="+encodeURIComponent
 async function wait(){const s=await(await fetch("/status")).json();
  if(s.state=="ready"){location.href="http://127.0.0.1:"+s.port+"/";return}
  if(s.state=="failed"){msg(s.error,1);return}setTimeout(wait,700)}
+async function look(n){const C=document.querySelectorAll(".chk");C.forEach(b=>b.disabled=true);try{msg(t.cw(n));await post("/check?fw="+encodeURIComponent(n));let s;
+ do{await new Promise(r=>setTimeout(r,700));s=await(await fetch("/check")).json()}while(s.state=="running");
+ if(s.state!="done")throw Error(s.error||s.state);msg(s.fw+": "+t[s.verdict]+". "+(s.no_tx?t.notx+" ":"")+t.nb+" ",s.verdict=="FAIL");
+ const a=document.createElement("a");a.href="/report";a.target="_blank";a.textContent=t.rep;document.getElementById("msg").append(a)}finally{C.forEach(b=>b.disabled=false)}}
 async function take(f){try{
  if(/\\.img$/i.test(f.name)||(/\\.bin$/i.test(f.name)&&f.size>=4<<20)){const l=(await(await fetch("/list")).json()).fw;const fw=cur||l[0];
   if(!fw){msg(t.spi,1);return}msg(t.up);await post("/spi?fw="+encodeURIComponent(fw),f);await run(fw);return}
@@ -277,7 +321,9 @@ addEventListener("dragover",e=>{e.preventDefault();d.classList.add("over")});add
 addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");e.dataTransfer.files[0]&&take(e.dataTransfer.files[0])});
 document.getElementById("demo").onclick=async()=>{try{msg(t.up);await run((await post("/demo")).fw)}catch(e){msg(e.message,1)}};
 fetch("/list").then(r=>r.json()).then(j=>{const l=j.fw;document.getElementById("demo").hidden=!j.demo;document.getElementById("had").hidden=!l.length;
- for(const n of l){const b=document.createElement("button");b.className="fw";b.textContent=n;b.onclick=()=>run(n).catch(e=>msg(e.message,1));document.getElementById("list").append(b)}});
+ for(const n of l){const b=document.createElement("button");b.className="fw";b.textContent=n;b.onclick=()=>run(n).catch(e=>msg(e.message,1));
+  const c=document.createElement("button");c.className="chk";c.textContent=t.chk;c.title=t.chkt+n;c.setAttribute("aria-label",t.chkt+n);c.onclick=()=>look(n).catch(e=>msg(e.message,1));
+  const s=document.createElement("span");s.className="one";s.append(b,c);document.getElementById("list").append(s)}});
 </script></body></html>"""
 
 
@@ -289,6 +335,7 @@ def main():
     port = free_port(a.port)
     radio = Radio()
     reader = channels_page.Reader(ROOT)
+    check = Check()
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *x):
@@ -311,6 +358,11 @@ def main():
                 self._send(200, channels_page.PAGE.encode(), "text/html; charset=utf-8")
             elif p == "/channels/ble" and self.headers.get("X-RT950") == "1":    # the radio's data: only for our own page
                 self._send(200, reader.status())
+            elif p == "/check":
+                self._send(200, check.status())
+            elif p == "/report" and os.path.exists(check.html):
+                with open(check.html, "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8")
             elif p == "/list":
                 self._send(200, {"fw": firmwares(), "demo": os.path.exists(DEMO)})
             elif p == "/status":
@@ -337,6 +389,9 @@ def main():
                 elif u.path == "/demo":
                     with open(DEMO, "rb") as f:
                         self._send(200, {"fw": add_firmware("hello-rt950.btf", f.read())})
+                elif u.path == "/check":
+                    check.start(q.get("fw", ""))
+                    self._send(200, {})
                 elif u.path == "/channels/ble-start":
                     reader.start()
                     self._send(200, {})

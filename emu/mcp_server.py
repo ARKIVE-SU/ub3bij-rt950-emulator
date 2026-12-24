@@ -52,7 +52,7 @@ class Session:
         """Each UART also goes to a TCP terminal: the usartN.txt files are locked by Renode on Windows, and the
         socket lets us type into the port as well."""
         for n in range(1, 6):
-            port = free_port()
+            port = run.own_port()
             self.mon.do('emulation CreateServerSocketTerminal %d "mcp_uart%d" false' % (port, n))
             self.mon.do("connector Connect sysbus.usart%d mcp_uart%d" % (n, n))
             sock = socket.create_connection(("127.0.0.1", port), timeout=10)
@@ -99,12 +99,6 @@ class Session:
 S = Session()
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def state_line():
     m = S.need()
     radio = m.do("bk0 Radio").strip().strip('"')
@@ -118,7 +112,7 @@ def boot(image: str, spi: str = "", name: str = "mcp", exact: bool = False, flas
     tools/fwunpack.py from a .btf). spi: optional SPI flash image (default spi.img next to the image). flash: w25q128
     (16 MB, default) or zbit4m (4 MB, JEDEC 5E 40 16). Stops any running session. Call run_for(seconds) next."""
     S.stop()
-    port = free_port()
+    port = run.own_port()
     argv = [image, "--name", name, "--serve", str(port), "--flash", flash] + (["--spi", spi] if spi else []) + (["--exact"] if exact else [])
     with contextlib.redirect_stdout(sys.stderr):   # stdout carries the MCP protocol
         S.proc = run.main(argv)

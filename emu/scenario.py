@@ -94,12 +94,6 @@ def validate_scenario(doc: dict) -> list:
     return errs
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _parse_int(s: str) -> int:
     s = s.strip().strip('"')
     return int(s, 16) if s.lower().startswith("0x") else int(s)
@@ -119,7 +113,7 @@ class Runner:
     def attach_uart(self, port: int) -> None:
         if port in self.uart_sock:
             return
-        tp = _free_port()
+        tp = run.own_port()
         self.mon.do('emulation CreateServerSocketTerminal %d "scen_uart%d" false' % (tp, port))
         self.mon.do("connector Connect sysbus.usart%d scen_uart%d" % (port, port))
         sock = socket.create_connection(("127.0.0.1", tp), timeout=10)
@@ -458,7 +452,7 @@ def main() -> None:
 
     name = a.name or ("scen-" + os.path.splitext(os.path.basename(a.scenario))[0])
     out_dir = os.path.join(HERE, "out", name)
-    mport = _free_port()
+    mport = run.own_port()
     argv = [a.image, "--name", name, "--serve", str(mport), "--flash", a.flash]
     if a.spi:
         argv += ["--spi", a.spi]

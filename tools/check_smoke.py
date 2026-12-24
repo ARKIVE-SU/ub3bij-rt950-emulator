@@ -444,6 +444,12 @@ def main():
                 assert f.read()[0xF000:] == after
     start.WORK = work
     print("OK  start.py: the radio's own calibration")
+    import hw_lint
+    log = """[1] [WARNING] sysbus: [cpu: 0x80F7412] WriteDoubleWord to non existing peripheral at 0x40013434, value 0x540.
+[1] [WARNING] sysbus: [cpu: 0x80F7412] ReadDoubleWord from non existing peripheral at 0x70A00000.
+[1] [WARNING] afio: Unhandled write to offset 0x4. Unhandled bits: [25] when writing value 0x2"""
+    assert hw_lint.unhandled_accesses(log) == (["0x70A00000"], ["0x40013434", "afio+0x4"])
+    print("OK  hw_lint.py: a missing address is told from one the emulator leaves out")
     print("OK  channels.py: writing survives a dropped link and leaves the neighbours alone")
 
     # 18. Visual LCD screenshot diff tool

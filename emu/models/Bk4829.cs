@@ -573,7 +573,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             int g1 = (regs[0x36] >> 3) & 7;
             int g2 = regs[0x36] & 7;
             uint dac2 = ReadDac2();
-            if(bias == 0)
+            if(bias == 0 && dac2 == 0)          // stock leaves REG_36 bias at 0 and drives the amplifier from DAC2
             {
                 return string.Format("WARN_BIAS0 bias=0 g1={0} g2={1} dac2={2}", g1, g2, dac2);
             }

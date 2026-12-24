@@ -13,6 +13,7 @@ import argparse
 import binascii
 import re
 import os
+import socket
 import subprocess
 import sys
 
@@ -33,6 +34,25 @@ SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            # factory), every other byte FF/00 (EOPB0 = 96 KB SRAM)
            "sysbus WriteWord 0x1FFFF800 0xFFFF"] + ["sysbus WriteWord 0x%08X 0x00FF" % a for a in range(0x1FFFF802, 0x1FFFF830, 2)]
 UARTS = ["usart1", "usart2", "usart3", "usart4", "usart5"]
+
+
+_ports_given = 0
+
+
+def own_port():
+    """A free TCP port, never the same twice and rarely another process's: a port from the system is only free until
+    somebody else asks, and two emulators on one port end each other."""
+    global _ports_given
+    for _ in range(400):
+        port = 20000 + (os.getpid() // 4 * 7 + _ports_given * 101) % 20000
+        _ports_given += 1
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                pass
+    raise RuntimeError("no free port")
 
 
 def fwd(p):

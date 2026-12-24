@@ -21,6 +21,7 @@ import html
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -42,6 +43,23 @@ import run  # noqa: E402
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 RUN_LOCK = threading.Lock()
+
+
+NAMES = {   # check -> what it means, in Russian and English
+    "static_header": ("Похоже на прошивку для этой рации", "Looks like a firmware for this radio"),
+    "boot_state": ("Запускается", "Starts"),
+    "bootloader": ("Заводской загрузчик", "Stock bootloader"),
+    "bootloader_handoff": ("Заводской загрузчик её принимает", "The stock bootloader takes it"),
+    "fault_state": ("Работает без сбоя процессора", "No processor fault"),
+    "power_latch": ("Держит питание включённым", "Keeps the power on"),
+    "display_activity": ("Рисует на экране", "Draws on the screen"),
+    "bk0_idle": ("Радиочип 1 сам не передаёт", "Radio chip 1 does not transmit by itself"),
+    "bk1_idle": ("Радиочип 2 сам не передаёт", "Radio chip 2 does not transmit by itself"),
+    "indicators": ("Светодиоды и подсветка", "LEDs and backlight"),
+    "ptt_tx": ("Передаёт по кнопке PTT", "Transmits on PTT"),
+    "ptt_release": ("Возвращается на приём", "Goes back to receiving"),
+    "unhandled_io": ("Обращается только к тому, что есть в чипе", "Uses only what the chip has"),
+}
 
 
 def compute_verdict(fails: int, warns: int) -> str:
@@ -141,17 +159,18 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
         else:
             import hw_lint  # noqa: E402
             shot_path = os.path.join(tmp, "screen.png")
-            short_h = meta["sha256"][:8]
+            name = "preflight-%s-%d" % (meta["sha256"][:8], os.getpid())
             res = hw_lint.lint(
                 meta["mcu_path"],
                 spi=meta["spi_path"],
                 flash=flash,
                 seconds=seconds,
-                name="preflight-" + short_h,
+                name=name,
                 ptt=ptt,
                 screenshot_out=shot_path,
                 boot=boot,
             )
+            shutil.rmtree(os.path.join(EMU, "out", name), ignore_errors=True)
             checks = res["checks"]
             fails = res["fails"]
             warns = res["warns"]
@@ -186,10 +205,11 @@ def render_html(report: dict) -> str:
     rows = []
     for c in report["checks"]:
         lvl = c["level"]
-        cls = {"OK": "ok", "WARN": "warn", "FAIL": "fail"}.get(lvl, "ok")
+        cls = {"OK": "ok", "WARN": "warn", "FAIL": "fail", "NOTE": "note1"}.get(lvl, "ok")
         rows.append(
-            "<tr><td><span class='badge %s'>%s</span></td><td><code>%s</code></td><td>%s</td></tr>"
-            % (cls, html.escape(lvl), html.escape(c["check"]), html.escape(c["detail"]))
+            "<tr><td><span class='badge %s'>%s</span></td><td><span class='n' data-ru='%s' data-en='%s'>%s</span><br><code>%s</code></td><td>%s</td></tr>"
+            % ((cls, html.escape(lvl)) + tuple(html.escape(n, True) for n in NAMES.get(c["check"], (c["check"],) * 2))
+               + (html.escape(NAMES.get(c["check"], (c["check"],))[0]), html.escape(c["check"]), html.escape(c["detail"])))
         )
     table_rows = "\n".join(rows)
 
@@ -217,6 +237,7 @@ th,td{padding:8px 10px;border-bottom:1px solid #262c35;text-align:left;vertical-
 .ok{background:#12261a;color:#3fb950;border:1px solid #2ea043}
 .warn{background:#2a210d;color:#e3b341;border:1px solid #d29922}
 .fail{background:#2d1415;color:#f85149;border:1px solid #f85149}
+.note1{background:#14233a;color:#79b8ff;border:1px solid #388bfd}
 .shot img{display:block;width:240px;height:320px;image-rendering:pixelated;border:3px solid #0b0d10;border-radius:8px;background:#000}
 code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12px}
 .meta{font-size:12px;color:#9aa3b2;margin-top:8px;word-break:break-all}
@@ -234,10 +255,11 @@ button{background:#262c36;color:#e6edf3;border:1px solid #38404d;border-radius:8
 </div>%(shot)s</div>
 <p class="note" id="disc">Проверка выполнена в эмуляторе UB3BIJ RT-950 Pro (поведенческая модель). Мощность ВЧ, КСВ, гармоники и нагрев на реальной рации не проверяются — всегда тестируйте передачу на эквивалент нагрузки.</p>
 </div><script>
-let ru=true;
+let ru=true;if(!navigator.language.startsWith('ru'))setTimeout(tLang);
 function tLang(){ru=!ru;
  document.getElementById('vt').textContent=ru?%(jru)s:%(jen)s;
  document.getElementById('lb').textContent=ru?'EN':'RU';
+ document.querySelectorAll('.n').forEach(e=>e.textContent=ru?e.dataset.ru:e.dataset.en);
  document.getElementById('hS').textContent=ru?'Статус':'Status';
  document.getElementById('hC').textContent=ru?'Проверка':'Check';
  document.getElementById('hD').textContent=ru?'Подробности':'Details';
@@ -461,6 +483,7 @@ def main() -> None:
     ap.add_argument("--boot", action="store_true", help="boot through the real stock bootloader (work/bootloader.bin or RT950_BOOTLOADER)")
     ap.add_argument("--static-only", action="store_true", help="only run static header checks (no Renode)")
     ap.add_argument("--html", default="", help="write standalone HTML report to this path")
+    ap.add_argument("--label", default="", help="name to show in the report instead of the file's")
     ap.add_argument("--json", default="", help="write JSON report to this path")
     ap.add_argument("--serve", action="store_true", help="start drag-and-drop web UI")
     ap.add_argument("--host", default="127.0.0.1")
@@ -484,6 +507,8 @@ def main() -> None:
         static_only=a.static_only,
         boot=a.boot,
     )
+    if a.label:
+        rep["filename"] = a.label
     for c in rep["checks"]:
         print("[%-4s] %-16s %s" % (c["level"], c["check"], c["detail"]))
     print("PREFLIGHT %s: %d FAIL, %d WARN (%s, %d B)" % (

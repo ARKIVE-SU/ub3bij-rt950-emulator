@@ -107,7 +107,7 @@ rotary encoder knob (`[`/`]`), live UART4 console, Save PNG / Save SPI downloads
 run `start.bat`. Python and Renode are inside; nothing is installed. The start page opens in the browser: press
 **show the example**, or drop a `.btf` / `.ffw` file there. No radio firmware is included except our own small demo.
 The link **the radio's channels as a table** on that page reads your radio by Bluetooth, edits its channels and shows them
-in the emulator. It never writes to a radio.
+in the emulator. It never writes to a radio. **check** beside a firmware looks for trouble before you flash it.
 
 **From the source:**
 

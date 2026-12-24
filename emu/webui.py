@@ -56,6 +56,16 @@ class Monitor:
                 pass
         except socket.timeout:
             pass
+        # On a busy computer that prompt may come later still: go on only after the answer to a line of our own.
+        self.buf, mark = b"", b"in-step-%d" % port
+        self.s.settimeout(60)
+        self.s.send(b'echo "' + mark + b'"\n')
+        while not re.search(rb"[\r\n]" + mark, re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", self.buf)):
+            d = self.s.recv(65536)
+            if not d:
+                raise SystemExit("monitor closed")
+            self.buf += d
+        self._until_prompt()
         self.s.settimeout(3600)
         self.buf = b""
 
@@ -113,12 +123,6 @@ def ppm_to_png(data, w_crop=240, scale=2):
         return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xffffffff)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w2 * scale, h * scale, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + chunk(b"IEND", b""))
-
-
-def _free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class ScenarioRecorder:
@@ -204,7 +208,7 @@ class Emu:
 
     def _attach_uart4(self):
         try:
-            uport = _free_port()
+            uport = run.own_port()
             self.mon.do('emulation CreateServerSocketTerminal %d "webui_uart4" false' % uport)
             self.mon.do("connector Connect sysbus.usart4 webui_uart4")
             sock = socket.create_connection(("127.0.0.1", uport), timeout=10)

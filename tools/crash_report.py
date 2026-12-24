@@ -13,7 +13,6 @@ import glob
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 
@@ -240,12 +239,6 @@ def inspect_monitor(mon, elf: str = "") -> dict:
     }
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("image", help="raw firmware mcu.bin path")
@@ -261,7 +254,7 @@ def main() -> None:
     import run  # noqa: E402
     from webui import Monitor  # noqa: E402
 
-    mport = _free_port()
+    mport = run.own_port()
     argv = [a.image, "--name", a.name, "--serve", str(mport), "--flash", a.flash]
     if a.spi:
         argv += ["--spi", a.spi]

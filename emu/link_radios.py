@@ -14,7 +14,6 @@ by the transmitting radio's DAC (play_<n>.wav) are automatically streamed into t
 import argparse
 import json
 import os
-import socket
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -22,12 +21,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run  # noqa: E402
 from webui import Monitor  # noqa: E402
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def parse_then(items):
@@ -103,7 +96,7 @@ def main():
     ap.add_argument("--assert-link", action="store_true", help="exit 1 if no TX carrier was heard (> -120 dBm)")
     a = ap.parse_args()
 
-    port_a, port_b = free_port(), free_port()
+    port_a, port_b = run.own_port(), run.own_port()
     fast_flag = ["--fast"] if a.fast else []
     argv_a = [a.a, "--name", a.name_a, "--serve", str(port_a), "--flash", a.flash_a] + fast_flag + (["--spi", a.spi_a] if a.spi_a else [])
     argv_b = [a.b, "--name", a.name_b, "--serve", str(port_b), "--flash", a.flash_b] + fast_flag + (["--spi", a.spi_b] if a.spi_b else [])
