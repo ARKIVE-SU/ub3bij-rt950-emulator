@@ -8,10 +8,13 @@ through the single root CLI `python rt950.py --help` (`setup`, `check`, `webui`,
 
 ## 0. Windows without installing anything
 
-Download `rt950-emulator-windows.zip` from [Releases](https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest), unpack it anywhere
+По-русски: [быстрый старт](ru/00-bystryj-start.md).
+
+Download [`rt950-emulator-windows.zip`](https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest/download/rt950-emulator-windows.zip), unpack it anywhere
 and run `start.bat`. Python and Renode are inside. The start page (http://127.0.0.1:8950) opens in the browser:
 
 - **No firmware: show the example** runs our own small firmware;
+- **check** beside a loaded firmware looks for trouble before you flash it;
 - drop a `.btf`, `.ffw` or `mcu.bin` file to load a firmware, and a 4 or 16 MB dump of a radio's SPI flash to use
   its real fonts, icons and settings. Without a dump, stand-in fonts and icons are drawn for stock.
 

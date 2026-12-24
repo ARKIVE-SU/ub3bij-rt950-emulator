@@ -8,9 +8,12 @@
 <i>Ничего не надо прошивать, в эфир ничего не уходит.</i>
 </p>
 
+<p align="center"><a href="https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest/download/rt950-emulator-windows.zip"><b>⬇ Скачать для Windows</b></a> (устанавливать ничего не нужно: распаковать и запустить <code>start.bat</code>)<br>
+<a href="docs/ru/00-bystryj-start.md"><b>Как запустить за пять минут</b></a></p>
+
 <p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Страница проекта: ub3bij.ru/rt950</b></a></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="docs/getting-started.md">Быстрый старт (EN)</a> · <a href="docs/user-guide.md">Руководство (EN)</a> · <a href="docs/hardware-map.html">Карта железа</a> · <a href="docs/for-agents.md">Для ИИ-агентов (EN)</a> · <a href="docs/ru/05-zhurnal.md">Журнал работ</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/ru/00-bystryj-start.md">Быстрый старт</a> · <a href="docs/user-guide.md">Руководство (EN)</a> · <a href="docs/hardware-map.html">Карта железа</a> · <a href="docs/for-agents.md">Для ИИ-агентов (EN)</a> · <a href="docs/ru/05-zhurnal.md">Журнал работ</a></p>
 
 ---
 
@@ -50,7 +53,7 @@ RadMod и другие.
 |---|---|
 | **Hiram** (RAD950-Mode, сборка с передачей) | Мастер настройки → главный экран с тремя VFO; кнопки и боковые клавиши; **S-метр растёт**, когда в «эфир» поставлен сигнал; **передача по PTT** (регион US), звук передачи записывается; меню; писк кнопок в WAV. |
 | **PocketFox 0.9.5** (FT8) | Работает на 240 МГц с 224 КБ ОЗУ; **расшифровывает настоящие записи FT8** (4 станции из 5 в тестовом файле ft8_lib, пропускает только сигнал −16 дБ); время ставится через его консоль. Пишет «no SSB patch» (патч SI4732 не эмулируется). |
-| **Ferrite 0.9.14, 0.9.17, 0.9.18** | Проходит самопроверку процессора, flash, BK4829, SI4732 и доходит до мастера настройки. |
+| **Ferrite 0.9.14, 0.9.17, 0.9.18** | Проходит самопроверку процессора, flash, BK4829, SI4732; мастер настройки, меню, справка по кнопкам; **передача по PTT** на 145,500, если в памяти есть калибровка (0.9.17, 0.9.18). |
 | **RAD950** | Мастер настройки. |
 | **nicAI950** | Главный экран, батарея 7,59 В. |
 | **Заводская V0.27, V0.29** | Главный экран и меню, кнопки работают. Фирменные шрифты лежат в SPI-памяти рации (публичного дампа нет), но `tools/make_stock_fonts.py` теперь рисует все **7 подменных таблиц** (крупные/мелкие цифры, обычные и для выбранной полосы, + 3 ASCII-шрифта меню) — частоты и меню полностью читаемы без дампа. |
@@ -82,7 +85,7 @@ python emu/webui.py work/hiram-tx/mcu.bin                # и открыть htt
 ```
 
 Renode 1.17.1 (портативная сборка) — в `tools-bin/renode_1.17.1-portable/`, либо путь в переменной `RENODE`.
-Подробно — [Getting started](docs/getting-started.md).
+Подробно: [быстрый старт по-русски](docs/ru/00-bystryj-start.md), [из исходников (EN)](docs/getting-started.md).
 
 ## Ограничения (честно)
 

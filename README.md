@@ -16,6 +16,9 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 <img alt="platform" src="https://img.shields.io/badge/Windows%20%7C%20Linux-f4ecdf">
 </p>
 
+<p align="center"><a href="https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest/download/rt950-emulator-windows.zip"><b>⬇ Download for Windows</b></a> (nothing to install: unpack, run <code>start.bat</code>)<br>
+<a href="docs/ru/00-bystryj-start.md"><b>По-русски: скачать и запустить за пять минут</b></a></p>
+
 <p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Project page: ub3bij.ru/rt950</b></a></p>
 
 <p align="center"><a href="README.ru.md">Читать по-русски</a> · <a href="docs/getting-started.md">Getting started</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/ci-for-firmware-authors.md">CI for firmware authors</a> · <a href="docs/hardware-map.html">Hardware map</a> · <a href="docs/for-agents.md">For AI agents</a> · <a href="docs/architecture.md">How it works</a> · <a href="docs/roadmap.md">Roadmap</a></p>
@@ -62,7 +65,7 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 |---|---|
 | **Hiram** (RAD950-Mode, TX build) | Setup wizard → main screen with three VFOs; keys and side keys; the **S-meter rises** for a carrier put "on the air"; **PTT transmits** (region US) and the transmit audio is captured; menus; key beeps recorded as WAV. |
 | **PocketFox 0.9.5** (FT8) | Boots at 240 MHz with 224 KB RAM; **decodes real FT8 recordings** (4 of the 5 stations in an ft8_lib test file; it misses the −16 dB one); clock set through its console. Shows "no SSB patch" as shipped (the patch is not ours to give); with a dummy patch bundle (`tools/make_dummy_ssbpatch.py`) it loads the patch into the emulated SI4732 and opens its FT8 screen on 10 m. |
-| **Ferrite 0.9.14, 0.9.17, 0.9.18** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
+| **Ferrite 0.9.14, 0.9.17, 0.9.18** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks; setup wizard, menus, key help; **transmits on PTT** on 145.500 with a calibration in the flash (0.9.17, 0.9.18). |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
 | **Stock V0.27, V0.29** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
