@@ -119,7 +119,9 @@ def fast_paths(image):
     if len(ms) == 1:                                  # ldr r1, =SPI2; strh r0, [r1, #12]; ldrh r0, [r1, #12]; uxtb; bx lr
         divert(APP_BASE + ms[0].start(), 0x08F00860, (0x81884902, 0xB2C08988, 0xBF004770, 0x40003800), "stock SPI byte")
     # Ferrite 0.9.14 and its relatives: 16-bit pixels from r1, r2 bytes of them; the loop's test sits 6 bytes before its body
-    ms = [m for m in re.finditer(rb"\x00\x2a.{4}(\x83\x60\x02\x3a\x05\x68\x31\xf8\x02\x5b)", data, re.S)]
+    # (0.9.18 and older set the two constants before the loop, later builds inside it)
+    ms = [m for m in re.finditer(rb"\x00\x2a.{4}((?:\x01\x23\x4f\xf4\x7f.)?(?:\x83\x60\x02\x3a|\x02\x3a\x83\x60).\x68\x31\xf8\x02.)",
+                                 data, re.S)]
     if len(ms) == 1:         # ldr r4, =port; str r1, [r4]; str r2, [r4, #8]; add r1, r2; movs r2, #0; ldr pc, =test
         divert(APP_BASE + ms[0].start(1), 0x08F00880, (0x60214C04, 0x441160A2, 0xBF002200, 0xF000F8DF,
                                                        APP_BASE + ms[0].start() | 1, 0x5FFF0210), "Ferrite LCD pixels")
@@ -346,8 +348,14 @@ def main(argv=None):
     open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
     if os.path.exists(log.replace("/", os.sep)):
         os.remove(log.replace("/", os.sep))
-    r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
-                       env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
+    # The console needs an input that stays open: at the end of one it spins, taking a core and about 8 MB of memory a second
+    rd, wr = os.pipe()
+    try:
+        r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
+                           env=ENV, stdin=rd, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
+    finally:
+        os.close(rd)
+        os.close(wr)
     text = r.stdout + r.stderr
     open(state.replace("/", os.sep), "w", encoding="utf-8").write(text)
     if a.profile and a.profile > 0:

@@ -349,6 +349,19 @@ Inspect a `.ffw`, `.btf`, or raw `.bin` without unpacking to disk: `python tools
 Cases (firmware folder, virtual seconds, keys) are in `CASES` at the top of `emu/regress.py`; cases whose
 `work/<dir>/mcu.bin` is missing are skipped.
 
+## Every new Ferrite, walked by itself
+
+```
+python tools/fw_watch.py --latest                              # the newest release, if it has not been walked yet
+python tools/fw_watch.py work/my-build --against work/ferrite-0.9.18
+```
+
+Opens every item of every menu group (`MENU 0 n m`, 88 screens in 0.9.18), goes back, and checks each time that the
+firmware is on its home screen again, that both receivers are set up as before (AM/FM, bandwidth) and that the CPU has not
+faulted. The report `emu/out/watch/<new>-vs-<old>.html` shows every changed screen: old, new, difference. A changed
+screen is not a bug by itself. About 3.5 minutes and 2.5 GB of memory (five emulators at once). It opens screens and
+does not change settings or transmit.
+
 ## Speed
 
 Seconds of a PC (AMD FX-8350, 2012) per virtual second, after booting:

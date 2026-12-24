@@ -19,6 +19,7 @@ publication and are not in this repository's history.
 | `emu/start.py`, `start.bat` | — | — |
 | `emu/models/Rt950Idle.cs` | Our measurements of stock's main loop; FreeRTOS's idle task as seen in PocketFox's machine code | — |
 | `emu/regress.py` | — | — |
+| `tools/fw_watch.py` | — | Menu layout: Ferrite's manual (facts) |
 | `emu/mcp_server.py` | MCP Python SDK (MIT) as a dependency, not included | — |
 | `emu/models/At32Crm.cs` | AT32F403A RM ch. 4 | PLL formula cross-checked with ArteryTek's firmware library `crm_clocks_freq_get` (Apache-2.0, facts only) |
 | `emu/models/At32Timer.cs` | RM ch. 14 | Behaviour Ferrite's `hal/time_driver.rs` relies on |
