@@ -23,14 +23,6 @@ jobs:
       - name: Checkout firmware repository
         uses: actions/checkout@v4
 
-      - name: Build firmware
-        run: |
-          echo "Replace this step with your firmware build command."
-          # Examples:
-          #   C (bare-metal):  python .rt950-emu/examples/hello-rt950/build.py
-          #   Rust (Ferrite):  cargo build --release
-          #   Custom Makefile: make
-
       - name: Checkout UB3BIJ RT-950 Pro Emulator
         uses: actions/checkout@v4
         with:
@@ -44,6 +36,14 @@ jobs:
 
       - name: Install Python dependencies
         run: pip install pillow numpy scipy
+
+      - name: Build firmware
+        run: |
+          echo "Replace this step with your firmware build command."
+          # Examples:
+          #   C (bare-metal):  python .rt950-emu/examples/hello-rt950/build.py
+          #   Rust (Ferrite):  cargo build --release
+          #   Custom Makefile: make
 
       - name: Cache portable Renode 1.17.1
         uses: actions/cache@v4

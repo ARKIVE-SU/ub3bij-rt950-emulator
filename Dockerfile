@@ -4,7 +4,7 @@
 # Build:
 #   docker build -t rt950-emu .
 # Run (mount your own firmware folder into /app/work):
-#   docker run --rm -p 8950:8950 -v "$(pwd)/work:/app/work" rt950-emu work/hiram-tx/mcu.bin --host 0.0.0.0
+#   docker run --rm -p 127.0.0.1:8950:8950 -v "$(pwd)/work:/app/work" rt950-emu work/hiram-tx/mcu.bin --host 0.0.0.0
 FROM python:3.11-slim
 
 ARG RENODE_VERSION=1.17.1

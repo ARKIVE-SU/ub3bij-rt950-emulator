@@ -33,6 +33,15 @@ cd ub3bij-rt950-emulator
 Needs Python 3.10+; Pillow (`sudo apt install python3-pil`) for stock firmware's stand-in fonts. The first start downloads
 Renode, about 70 MB, and checks its SHA-256. Tried on Ubuntu 24.04. The same start page opens as on Windows.
 
+## 0b. Docker
+
+```bash
+docker build -t rt950-emu .
+docker run --rm -p 127.0.0.1:8950:8950 -v "$(pwd)/work:/app/work" rt950-emu work/myfw/mcu.bin --host 0.0.0.0
+```
+
+The radio's panel is then at http://127.0.0.1:8950. The image is about 1 GB; it was built and run on 24 December 2026.
+
 ## 1. What you need
 
 | Piece | Why | Where |
