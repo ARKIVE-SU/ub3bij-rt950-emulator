@@ -139,7 +139,7 @@ function draw(){const B=$("rows");B.textContent="";
  rows.forEach((r,n)=>{const tr=document.createElement("tr"),label=k=>t.cols[k]+", "+r.Location;
   const cell=e=>{const d=document.createElement("td");d.append(e);tr.append(d);return e};
   const inp=(k,f,w)=>{const e=document.createElement("input");e.value=f?r[f]:"";e.style.width=w;e.disabled=!f;e.setAttribute("aria-label",label(k));e.onchange=()=>{r[f]=e.value.trim()};return cell(e)};
-  const sel=(k,f,o,again)=>{const e=document.createElement("select");for(const v in o)e.add(new Option(o[v],v,false,(r[f]||"")===v));if(r[f]&&!(r[f] in o))e.add(new Option(r[f],r[f],true,true));e.style.maxWidth="128px";e.setAttribute("aria-label",label(k));e.onchange=()=>{r[f]=e.value;if(again)draw()};return cell(e)};
+  const sel=(k,f,o,again)=>{const e=document.createElement("select");for(const v in o)e.add(new Option(o[v],v,false,(r[f]||"")===v));if(r[f]&&!(r[f] in o))e.add(new Option(r[f],r[f],true,true));e.style.maxWidth="128px";e.setAttribute("aria-label",label(k));e.onchange=()=>{const was=r[f]||"";r[f]=e.value;if(f==="Duplex"&&(["split","off"].includes(was)||e.value==="split"))r.Offset="";else if(f==="Duplex"&&was==="-"&&e.value==="off"&&r.Offset)r.Offset="-"+r.Offset;if(again)draw()};return cell(e)};
   inp(0,"Location","58px");inp(1,"Name","130px");inp(2,"Frequency","104px");sel(3,"Duplex",t.dup,1);inp(4,["+","-","split"].includes(r.Duplex)?"Offset":"","84px");
   sel(5,"Tone",t.tone,1);inp(6,field(r),"70px");sel(7,"Mode",t.mode);sel(8,"Power",t.pow);
   const c=document.createElement("input");c.type="checkbox";c.checked=r.Skip!=="S";c.setAttribute("aria-label",label(9));c.onchange=()=>{r.Skip=c.checked?"":"S"};cell(c);

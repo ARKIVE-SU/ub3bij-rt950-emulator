@@ -101,7 +101,11 @@ the channels or take a CSV, and save a new copy. **Show in the emulator** starts
 the start page with these channels and settings (`tools/backup_flash.py`; the image is for the emulator only). The backup does not hold which
 channel was open last, so another one may show first.
 After such a reading the start page also gives stock and Ferrite your radio's own calibration, in place of the made-up one;
-a flash dump you dropped yourself is left alone. A CSV from Excel with semicolons and decimal commas is fine too.
+a flash dump you dropped yourself is left alone. A CSV from Excel with semicolons and decimal commas is fine too, and so is one that
+counts from 0, as CHIRP's own files do: 0 becomes channel 1.
+
+Moving to Ferrite: **Save CSV** writes the columns that Ferrite Console's channel import reads, a receive-only
+channel's transmit frequency included. This follows Console's source; the import itself has not been tried.
 
 The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
 doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,

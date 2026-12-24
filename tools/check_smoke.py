@@ -410,6 +410,13 @@ def main():
     for rows in (shown, channels_page.handle("/channels/csv-in", excel)["rows"]):
         body = json.dumps({"rows": rows, "backup": base64.b64encode(old_file).decode()}).encode()
         assert base64.b64decode(channels_page.handle("/channels/save", body)["file"]) == old_file
+    head = "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq\n"
+    rows = channels.parse_csv((head + "0,A,145.6,-,-0.6,,,\n1,B,145.6,,-0.6,,,\n2,C,145.6,off,145.0,,,\n3,D,145.6,off,0,,,\n").encode())
+    recs = [channels.to_record(r, channels.EMPTY) for r in rows]
+    assert [r["Location"] for r in rows] == ["1", "2", "3", "4"]
+    assert ["%.1f" % channels.get_freq(r[4:8]) for r in recs] == ["145.0", "145.0", "145.0", "145.6"]
+    for r in recs:
+        assert channels.to_record(channels.to_row(1, r), channels.EMPTY) == r
     print("OK  channels_page.py: open, CSV and save")
     import backup_flash
     import binascii

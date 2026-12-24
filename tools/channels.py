@@ -98,6 +98,8 @@ def to_row(n, r):
                Skip="" if flags & SCAN else "S", Power=POWERS[min(r[14] & 15, 2)])
     if not flags & TX_ON:
         row["Duplex"] = "off"
+        if tx and tx != rx:                    # the unused transmit frequency, as Ferrite Console keeps it too
+            row["Offset"] = "%.6f" % tx
     elif tx and tx != rx:
         shift = tx - rx
         row["Duplex"], row["Offset"] = (("+" if shift > 0 else "-"), "%.6f" % abs(shift)) if abs(shift) <= 70 else \
@@ -174,7 +176,13 @@ def to_record(row, old):
     duplex, shift = (row.get("Duplex") or "").strip(), number(row.get("Offset"), "0")
     if duplex not in ("", "+", "-", "split", "off"):
         raise ValueError("Duplex %r" % duplex)
-    tx = {"+": rx + shift, "-": rx - shift, "split": shift}.get(duplex, rx)
+    if duplex == "" and (row.get("Offset") or "").strip()[:1] in ("+", "-") and shift:
+        duplex = "-" if shift < 0 else "+"     # some programs put the direction into the number
+    if duplex in ("+", "-"):
+        shift = abs(shift)
+    elif duplex == "off" and shift:            # a transmit frequency, or a shift left there
+        shift = shift if shift > 70 or 0 < shift and abs(shift - rx) <= 70 else rx + shift
+    tx = {"+": rx + shift, "-": rx - shift, "split": shift, "off": shift or rx}.get(duplex, rx)
     send, receive = tones(row)
     mode = (row.get("Mode") or "FM").strip().upper()
     if mode not in ("FM", "NFM", "AM"):
@@ -229,7 +237,12 @@ def parse_csv(data):
     rows = [r for r in csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter) if any((v or "") for v in r.values() if isinstance(v, str))]
     if not rows or not {"Location", "Frequency"} <= set(rows[0]):
         raise ValueError("no channels, or not a CHIRP CSV (Location and Frequency are needed)")
-    return [{k: v or "" for k, v in r.items() if isinstance(k, str)} for r in rows]
+    rows = [{k: v or "" for k, v in r.items() if isinstance(k, str)} for r in rows]
+    if any(r["Location"].strip() == "0" for r in rows):      # CHIRP's own CSV files count from 0, the radio from 1
+        for r in rows:
+            if r["Location"].strip().isdigit():
+                r["Location"] = str(int(r["Location"]) + 1)
+    return rows
 
 
 def apply(old_data, rows):
