@@ -411,6 +411,15 @@ def main():
         body = json.dumps({"rows": rows, "backup": base64.b64encode(old_file).decode()}).encode()
         assert base64.b64decode(channels_page.handle("/channels/save", body)["file"]) == old_file
     print("OK  channels_page.py: open, CSV and save")
+    import backup_flash
+    import binascii
+    image = backup_flash.put(b"\xff" * (4 << 20), bytes(old_file))
+    assert channels.get_freq(image[channels.offset(1):][:4]) == channels.get_freq(old_file[channels.offset(1):][:4])
+    full = bytes(i % 251 for i in range(channels.SIZE))
+    image = backup_flash.put(b"\xff" * (4 << 20), full)
+    assert image[0x2380:0x7C00] == full[0x2300:0x7B80] and image[0xA000:0xD300] == full[0x7C80:0xAF80]
+    assert image[0x8000] == 0xFE and image[0x80D2:0x80D4] == binascii.crc_hqx(full[0x7B80:0x7BE0], 0).to_bytes(2, "little")
+    print("OK  backup_flash.py: a backup in the emulator's flash")
     print("OK  channels.py: writing survives a dropped link and leaves the neighbours alone")
 
     # 18. Visual LCD screenshot diff tool

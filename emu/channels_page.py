@@ -56,23 +56,31 @@ class Reader:
                 "rows": channels.rows_of(data)}
 
 
+def request(data):
+    try:
+        q = json.loads(data)
+        if not all(isinstance(r, dict) for r in q["rows"]):
+            raise TypeError
+        return q["rows"], base64.b64decode(q.get("backup") or "")
+    except (TypeError, KeyError, AttributeError, ValueError):
+        raise ValueError("bad request")
+
+
+def edited(data):
+    """The page's backup with the page's channels -> (bytes, counts)."""
+    rows, backup = request(data)
+    return channels.apply(backup, rows)
+
+
 def handle(path, data):
     """One request of the page -> what to answer. Raises ValueError with a text for the person."""
     if path == "/channels/open":
         return {"rows": channels.rows_of(data)}
     if path == "/channels/csv-in":
         return {"rows": [as_shown(r) for r in channels.parse_csv(data)]}
-    try:
-        q = json.loads(data)
-        rows = q["rows"]
-        if not all(isinstance(r, dict) for r in rows):
-            raise TypeError
-        if path == "/channels/csv-out":
-            return {"file": base64.b64encode(channels.csv_text(rows).encode("utf-8-sig")).decode()}
-        old = base64.b64decode(q["backup"])
-    except (TypeError, KeyError, AttributeError):
-        raise ValueError("bad request")
-    new, count = channels.apply(old, rows)
+    if path == "/channels/csv-out":
+        return {"file": base64.b64encode(channels.csv_text(request(data)[0]).encode("utf-8-sig")).decode()}
+    new, count = edited(data)
     return {"file": base64.b64encode(new).decode(), "count": count}
 
 
@@ -89,7 +97,7 @@ td input[type=checkbox]{width:18px;height:18px}.x{background:none;color:#c88;mar
 </style></head><body><p><a href="/" data-t="back"></a></p><h1 data-t="h"></h1><p data-t="sub"></p>
 <button id="ble" data-t="ble"></button><label class="b g"><span data-t="open"></span><input id="bin" type="file" accept=".bin"></label>
 <label class="b g"><span data-t="cin"></span><input id="cin" type="file" accept=".csv,.txt"></label>
-<button class="g" id="cout" data-t="cout"></button><button id="save" data-t="save"></button>
+<button class="g" id="cout" data-t="cout"></button><button id="save" data-t="save"></button><button class="g" id="show" data-t="show"></button>
 <div id="msg" role="status"></div><div class="w"><table hidden><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div>
 <button class="g" id="add" data-t="add" hidden></button>
 <script>
@@ -97,7 +105,7 @@ const T={ru:{back:"← к эмулятору",h:"Каналы рации таб�
 ble:"Снять копию по Bluetooth",how:"Включите Bluetooth в меню рации, закройте программу на телефоне и положите рацию рядом с компьютером. На время чтения рация покажет «Program…», не выключайте её. Обычно это несколько минут.",
 look:"Ищу рацию…",r1:"Читаю рацию: ",r2:"Проверяю вторым чтением: ",again:"Связь оборвалась, подключаюсь снова…",kept:n=>"Копия снята и лежит в папке work/radio-backups: "+n+". В ней ваш позывной и каналы, не выкладывайте её.",
 none:"Рация не найдена. Включён ли в ней Bluetooth, и есть ли Bluetooth у компьютера?",nob:"Нет библиотеки Bluetooth. В архиве для Windows она есть; иначе: pip install bleak",fail:"Не получилось прочитать рацию: ",
-open:"Открыть копию рации",cin:"Взять таблицу CSV",cout:"Сохранить CSV",save:"Сохранить новую копию",add:"Добавить канал",
+open:"Открыть копию рации",cin:"Взять таблицу CSV",cout:"Сохранить CSV",save:"Сохранить новую копию",show:"Показать в эмуляторе",wait:"Включаю рацию с этими каналами и настройками, обычно 15–30 секунд…",shown:"Рация включена: ",nofw:"Сначала перетащите заводскую прошивку (файл с сайта Radtel) на стартовую страницу.",add:"Добавить канал",
 cols:["№","Имя","Частота, МГц","Сдвиг","на, МГц","Тон","значение","Режим","Мощность","Скан",""],
 dup:{"":"нет","+":"+","-":"−",split:"передача на","off":"приём"},tone:{"":"нет",Tone:"CTCSS пер.",TSQL:"CTCSS оба",DTCS:"DCS",Cross:"разные"},
 mode:{FM:"FM",NFM:"FM узкая",AM:"AM"},pow:{High:"большая",Medium:"средняя",Low:"малая"},del:"Удалить канал",
@@ -107,7 +115,7 @@ en:{back:"← to the emulator",h:"The radio's channels as a table",sub:"Make or 
 ble:"Read my radio by Bluetooth",how:"Turn Bluetooth on in the radio's menu, close the phone app and put the radio next to the computer. The radio shows “Program…” meanwhile; don't switch it off. It usually takes some minutes.",
 look:"Looking for the radio…",r1:"Reading: ",r2:"Checking with a second reading: ",again:"The link dropped, connecting again…",kept:n=>"The backup is in the folder work/radio-backups: "+n+". It holds your callsign and channels: keep it private.",
 none:"No radio found. Is Bluetooth on in its menu, and does this computer have Bluetooth?",nob:"The Bluetooth library is missing. The Windows archive has it; otherwise: pip install bleak",fail:"Could not read the radio: ",
-open:"Open a backup",cin:"Take a CSV",cout:"Save CSV",save:"Save a new copy",add:"Add a channel",
+open:"Open a backup",cin:"Take a CSV",cout:"Save CSV",save:"Save a new copy",show:"Show in the emulator",wait:"Starting the radio with these channels and settings, usually 15-30 seconds…",shown:"The radio is on: ",nofw:"First drop the stock firmware (the file from Radtel's site) on the start page.",add:"Add a channel",
 cols:["No.","Name","Frequency, MHz","Shift","by, MHz","Tone","value","Mode","Power","Scan",""],
 dup:{"":"none","+":"+","-":"−",split:"transmit on","off":"receive only"},tone:{"":"none",Tone:"CTCSS sent",TSQL:"CTCSS both",DTCS:"DCS",Cross:"different"},
 mode:{FM:"FM",NFM:"narrow FM",AM:"AM"},pow:{High:"high",Medium:"medium",Low:"low"},del:"Delete the channel",
@@ -136,7 +144,7 @@ function draw(){const B=$("rows");B.textContent="";
   sel(5,"Tone",t.tone,1);inp(6,field(r),"70px");sel(7,"Mode",t.mode);sel(8,"Power",t.pow);
   const c=document.createElement("input");c.type="checkbox";c.checked=r.Skip!=="S";c.setAttribute("aria-label",label(9));c.onchange=()=>{r.Skip=c.checked?"":"S"};cell(c);
   const x=document.createElement("button");x.className="x";x.textContent="✕";x.title=t.del;x.setAttribute("aria-label",t.del+" "+r.Location);x.onclick=()=>{rows.splice(n,1);draw()};cell(x);B.append(tr)});
- document.querySelector("table").hidden=!rows.length;$("add").hidden=!backup&&!rows.length;$("save").disabled=!backup||!rows.length;$("cout").disabled=!rows.length}
+ document.querySelector("table").hidden=!rows.length;$("add").hidden=!backup&&!rows.length;$("save").disabled=$("show").disabled=!backup||!rows.length;$("cout").disabled=!rows.length}
 $("bin").onchange=safe(async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const j=await post("/channels/open",f);backup=await b64(f);name=f.name.replace(/\.bin$/i,"");rows=j.rows;draw();msg(t.got(rows.length))});
 async function watch(){const s=await(await fetch("/channels/ble",{headers:{"X-RT950":"1"}})).json(),b=$("ble");b.disabled=s.state==="running";
  if(s.state==="running"){const m=/(reading|checking): *(\d+)%/.exec(s.text);msg(t.how+"\n"+(m?(m[1]==="reading"?t.r1:t.r2)+m[2]+" %":/^connection/.test(s.text)&&!/no radio found/.test(s.text)?t.again:t.look));setTimeout(safe(watch),700)}
@@ -147,6 +155,12 @@ $("cin").onchange=safe(async e=>{const f=e.target.files[0];e.target.value="";if(
 $("cout").onclick=safe(async()=>down((await post("/channels/csv-out",JSON.stringify({rows}))).file,name+"-channels.csv"));
 $("save").onclick=safe(async()=>{const j=await post("/channels/save",JSON.stringify({rows,backup}));down(j.file,name+"-new.bin");
  msg(t.done(j.count)+(rows.some(r=>/[^\x00-\x7f]/.test(r.Name||""))?"\n"+t.name:""))});
+$("show").onclick=safe(async()=>{const w=window.open("about:blank");$("show").disabled=true;msg(t.wait);
+ try{await post("/channels/show",JSON.stringify({rows,backup}));let s;
+  do{await new Promise(r=>setTimeout(r,700));s=await(await fetch("/status")).json()}while(s.state==="starting");
+  if(s.state!=="ready")throw Error(s.error||s.state);const u="http://127.0.0.1:"+s.port+"/",a=document.createElement("a");
+  if(w)w.location=u;msg(t.shown);a.href=a.textContent=u;a.target="_blank";$("msg").append(a)}
+ catch(e){if(w)w.close();throw e.message==="no stock firmware yet"?Error(t.nofw):e}finally{$("show").disabled=false}});
 $("add").onclick=()=>{const used=new Set(rows.map(r=>+r.Location));let n=1;while(used.has(n)||(n>280&&n<285))n++;
  rows.push({Location:n,Name:"",Frequency:"",Duplex:"",Offset:"",Tone:"",rToneFreq:"88.5",cToneFreq:"88.5",DtcsCode:"023",DtcsPolarity:"NN",RxDtcsCode:"023",Mode:"FM",Skip:"",Power:"High"});draw();$("rows").lastChild.querySelectorAll("input")[1].focus()};
 draw();

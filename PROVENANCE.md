@@ -41,6 +41,7 @@ publication and are not in this repository's history.
 | `emu/models/Bk4829.cs` | Our own state machine; Beken BK4819 V3 register list (squelch, interrupts, CTCSS, scan); BK4829 power-on values, `REG_02` latch, `REG_37`, `REG_43` filter table, FIFO byte order and `REG_68` scale: facts from [dusansimic/bk4819-bk4829](https://github.com/dusansimic/bk4819-bk4829) (documents CC BY 4.0), with Ferrite's bench notes | 3-wire protocol: Ferrite `drivers/bk4829/src/wire.rs`; `AfterFall` read-timing fix and dual-BK4829 confirmation: Jason Martin (`jaymart1983`) |
 | `emu/models/Si4732.cs` | Skyworks AN332 (incl. patch download: POWER_UP PATCH bit, 0x15/0x16 records; `FM_RDS_STATUS` 0A/2A groups) | Response values as in Ferrite's SI4732 test mock (facts); configurable `PartNumber` (`0x3F` seen on hardware by Jason Martin / `jaymart1983`) |
 | `emu/link_radios.py` | — | Two-session lockstep virtual ether (carrier, CTCSS, WAV forwarding) |
+| `tools/backup_flash.py` | Our own code; layout found by comparing our backups with the emulator's flash | — |
 | `tools/check_smoke.py`, `tools/ci_check.yml` | — | Clean-room smoke test suite and GitHub Actions CI template |
 | `tools/flash_btf.py`, `start-webui.bat` | — | Bootloader UART4 framing (`0x0A`, `0x02`, `0x04`, `0x03`, `0x45`, CRC-16/XMODEM): community notes (facts) |
 | `tools/make_dummy_ssbpatch.py` | — | Bundle layout PFXSSB01: PocketFox `src/drivers/ssbpatch.c` (facts); contains no Silicon Labs code |

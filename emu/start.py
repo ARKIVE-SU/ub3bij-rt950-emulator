@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,6 +29,7 @@ WORK = os.path.join(ROOT, "work")
 DEMO = os.path.join(ROOT, "examples", "hello-rt950", "hello.btf")
 MAX_UPLOAD = 20 << 20
 APP_MAX = 0x100000 - 0x3000
+COPY = "radio-copy"
 
 
 def free_port(first):
@@ -112,6 +114,34 @@ def add_spi(fw, data):
     with open(os.path.join(folder(fw), "spi.img"), "wb") as f:
         f.write(data)
     prepare(folder(fw))
+
+
+def show_backup(backup):
+    """A radio's backup with the last stock firmware dropped here -> work/radio-copy/, ready to run."""
+    import backup_flash                                      # tools/, on the path since channels_page
+    for fw in firmwares():
+        src = os.path.join(WORK, fw)
+        if fw == COPY:
+            continue
+        with open(os.path.join(src, "mcu.bin"), "rb") as f:
+            if b"About Machine" in f.read():
+                break
+    else:
+        raise RuntimeError("no stock firmware yet")
+    d = os.path.join(WORK, COPY)
+    os.makedirs(d, exist_ok=True)
+    flash = b"\xff" * (16 << 20)
+    if os.path.exists(os.path.join(src, "spi.img")):
+        with open(os.path.join(src, "spi.img"), "rb") as f:
+            flash = f.read()
+    flash = backup_flash.put(flash, backup)
+    if os.path.exists(os.path.join(src, "icons.bin")):
+        shutil.copyfile(os.path.join(src, "icons.bin"), os.path.join(d, "icons.bin"))
+    shutil.copyfile(os.path.join(src, "mcu.bin"), os.path.join(d, "mcu.bin"))
+    with open(os.path.join(d, "spi.img"), "wb") as f:
+        f.write(flash)
+    prepare(d)
+    return COPY
 
 
 def folder(fw):
@@ -286,6 +316,11 @@ def main():
                         self._send(200, {"fw": add_firmware("hello-rt950.btf", f.read())})
                 elif u.path == "/channels/ble-start":
                     reader.start()
+                    self._send(200, {})
+                elif u.path == "/channels/show":
+                    backup, _ = channels_page.edited(data)
+                    radio.stop()
+                    radio.start(show_backup(backup))
                     self._send(200, {})
                 elif u.path.startswith("/channels/"):
                     self._send(200, channels_page.handle(u.path, data))
