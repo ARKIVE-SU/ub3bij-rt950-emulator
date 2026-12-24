@@ -82,9 +82,10 @@ Example: check that a build boots, shows the main screen and keys up on PTT.
 
 ```bash
 python emu/run.py work/mybuild/mcu.bin --name check --seconds 6 \
-  --then '0|keypad Press "HASH" 150' --then "1|shot" \
+  --then "0|shot" \
   --then '0|board Set "E3" false' --then "1|bk0 Radio" --then "0|shot" \
   --then '0|board Set "E3" true' --then "1|bk0 Radio"
+# a Ferrite-family build starts in a setup wizard: press "HASH", "HASH", then "EXIT" for 1000 ms, a second apart
 # read: emu/out/check/shot1.png, shot2.png; the "TX …"/"RX" lines in emu/out/check/state.txt
 ```
 
@@ -160,4 +161,5 @@ screenshot()                          -> "Can't transmit: Transmit is locked: th
 ```
 
 The last line is the firmware's own answer, not an emulator failure: this SPI image had no calibration. Give
-`boot` an `spi` image made with `tools/make_calibration.py` and the same steps end in `TX 146520000`.
+`boot` an `spi` image made with `tools/make_calibration.py`. It then refuses 146.520 because no region is set; hold
+`EXIT` for a second, type `1 4 5 5 0 0`, and PTT ends in `TX 145500000`.

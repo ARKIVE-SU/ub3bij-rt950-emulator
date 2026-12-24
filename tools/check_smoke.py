@@ -588,6 +588,31 @@ def main():
     assert "who-drew" in p_h.stdout, p_h.stdout
     print("OK  who_drew.py rect/pixel parsers, aggregation & rt950.py who-drew verified")
 
+    # Names used but defined nowhere fail only when that line runs: two MCP tools were broken so
+    import builtins
+    import symtable
+
+    def lost_names(path):
+        with open(path, encoding="utf-8") as fh:
+            top = symtable.symtable(fh.read(), path, "exec")
+        known = {x.get_name() for x in top.get_symbols() if x.is_assigned() or x.is_imported() or x.is_namespace()}
+        known |= set(dir(builtins)) | {"__file__", "__name__", "__doc__"}
+        lost, todo = set(), [top]
+        while todo:
+            t = todo.pop()
+            todo += t.get_children()
+            known |= {x.get_name() for x in t.get_symbols() if x.is_declared_global() and x.is_assigned()}
+            lost |= {x.get_name() for x in t.get_symbols() if x.is_global() and x.is_referenced()}
+        return lost - known
+
+    for sub in ("", "emu", "tools", "examples/hello-rt950"):
+        folder = os.path.join(ROOT, sub)
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".py"):
+                lost = lost_names(os.path.join(folder, name))
+                assert not lost, "%s/%s uses undefined names: %s" % (sub, name, sorted(lost))
+    print("OK  no program uses a name that is defined nowhere")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

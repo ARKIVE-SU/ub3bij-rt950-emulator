@@ -133,12 +133,14 @@ Renode starts without a window, runs 3 seconds of **virtual** time (this takes l
 ```bash
 python emu/run.py work/hiram-tx/mcu.bin --seconds 6 \
     --then '0|keypad Press "HASH" 150' \
-    --then "1|shot" \
+    --then '1|keypad Press "HASH" 150' \
+    --then '1|keypad Press "EXIT" 1000' \
+    --then "2|shot" \
     --then '0|bk0 Signal 146520000 -73' \
     --then "1|shot"
 ```
 
-That boots Hiram, presses `#` for 150 ms (skipping its setup wizard), takes `shot1.png`, puts a −73 dBm carrier on
+That boots Hiram, leaves its setup wizard (`#` twice, then BACK held for a second), takes `shot1.png`, puts a −73 dBm carrier on
 146.520 MHz and takes `shot2.png` with the S-meter up.
 
 ## 6. The web panel

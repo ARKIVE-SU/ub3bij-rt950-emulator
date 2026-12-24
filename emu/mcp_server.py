@@ -14,6 +14,7 @@ audio_in, uart_write) with run(seconds) and looks at screenshot(), radio(), uart
 run(), so everything is repeatable. Underneath it is the same Renode monitor the web panel uses (run.py --serve).
 """
 import contextlib
+import json
 import os
 import socket
 import subprocess
@@ -22,9 +23,17 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import run  # noqa: E402
 from webui import Monitor, ppm_to_png, MATRIX, PINS  # noqa: E402
+
+# Loaded before the server starts to read stdin: on Windows numpy's DLLs hang when they load beside a waiting read.
+for _lib in ("numpy", "PIL.Image"):
+    try:
+        __import__(_lib)
+    except ImportError:
+        pass
 
 try:
     from mcp.server.fastmcp import FastMCP, Image

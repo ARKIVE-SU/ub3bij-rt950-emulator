@@ -35,6 +35,8 @@ def sector():
 
 
 def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
     src, dst = sys.argv[1], sys.argv[2]
     img = bytearray(open(src, "rb").read())
     img[CAL:CAL + 0x1000] = sector()

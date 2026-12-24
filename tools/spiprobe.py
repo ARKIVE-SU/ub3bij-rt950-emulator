@@ -24,6 +24,8 @@ def label(n, w, h, colour):
     d.text((2, h // 2 - 5), str(n), fill=(255, 255, 0), font=ImageFont.load_default())
     return rgb565(im)
 
+if len(sys.argv) != 3:
+    sys.exit(__doc__)
 src, dst = sys.argv[1], sys.argv[2]
 spi = bytearray(open(src, "rb").read())
 # (base, slot bytes, width, height, slots) -- base guessed from the slots seen (0x1CCF00 stride 988)

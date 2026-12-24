@@ -131,7 +131,7 @@ Or run the individual scripts directly:
 pip install pillow numpy scipy
 # 3. a firmware file you are allowed to use, e.g. a Ferrite or Hiram release
 python tools/fwunpack.py hiram-tx.ffw                    # -> work/hiram-tx/mcu.bin, spi.img
-# 4. run it for 6 virtual seconds, press #, take a screenshot
+# 4. run it for 6 virtual seconds, press # (setup, page 1), take a screenshot
 python emu/run.py work/hiram-tx/mcu.bin --seconds 6 --then '0|keypad Press "HASH" 150' --then "1|shot"
 # 5. or play with it in the browser
 python emu/webui.py work/hiram-tx/mcu.bin                # then open http://127.0.0.1:8950

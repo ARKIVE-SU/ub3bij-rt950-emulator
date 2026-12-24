@@ -197,11 +197,14 @@ one step (`start-webui.bat` is the same). On Linux, use `./start.sh path/to/firm
 ## Two radios in one virtual ether
 
 ```bash
-python emu/link_radios.py --a work/hiram-tx/mcu.bin --b work/hiram-tx/mcu.bin \
-    --seconds 8 --slice 0.5 [--fast] [--uart-b "0.4|rx"] [--uart-a "0.6|tx"] \
-    --then-a '5.0|keypad Press "HASH" 150' --then-a '6.5|board Set "E3" false' \
-    --then-b '5.0|keypad Press "HASH" 150' [--assert-link] [--json link.json]
+python examples/hello-rt950/build.py
+python emu/link_radios.py --a work/hello-rt950/mcu.bin --b work/hello-rt950/mcu.bin \
+    --seconds 2 --slice 0.2 --uart-b "0.4|rx" --uart-a "0.6|tx" --assert-link
 ```
+
+Ends with `Peak RX level heard: -73.0 dBm`. Also: `--then-a 'S|CMD'` / `--then-b` (monitor commands at second S),
+`--spi-a` / `--spi-b`, `--fast`, `--json link.json`. Ferrite and Hiram transmit only with a calibration in the flash
+(`tools/make_calibration.py`) and, while no region is set, on 144-146 MHz: leave the wizard and type 145.500 first.
 
 Both sessions advance in **parallel** lockstep virtual-time slices. When either radio transmits (`bk0 RadioFull`), its frequency,
 level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other radio's air, receiver `bk0 Level` is recorded
