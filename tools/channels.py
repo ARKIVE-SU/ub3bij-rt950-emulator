@@ -5,11 +5,13 @@
     python tools/ble_backup.py --out my-radio.bin                    # the radio's settings, read over Bluetooth
     python tools/channels.py read my-radio.bin channels.csv          # its channels as a table
     python tools/channels.py write my-radio.bin channels.csv new.bin # the table back into a copy; my-radio.bin stays
-    python tools/channels.py load new.bin --tcp 9951                 # into the EMULATOR (emu/run.py --bt-port 9951)
+    python tools/channels.py send my-radio.bin new.bin --tcp 9951    # into the EMULATOR (emu/run.py --bt-port 9951)
 
 `write` makes the channel list equal to the table: a channel that is not in the table is empty in the new file.
 Everything else (settings, callsign, and what a CSV can't hold, such as the scrambler) stays as it was.
-Nothing here writes to a real radio: `load` only connects to this computer.
+`send` writes the parts (128 channels each) that differ and reads them back. It first checks that the radio still holds
+my-radio.bin's channels. If the link drops, run it again at once: until then up to 128 channels may be missing. `send new.bin my-radio.bin` undoes it. Nothing here writes to a real radio: `send` only connects
+to this computer.
 
 Our own code; the record's layout comes from bartasx/Radtel-RT-950-PRO-bluetooth-reverse-engineering (MIT), checked on
 stock firmware in the emulator.
@@ -17,6 +19,7 @@ stock firmware in the emulator.
 import argparse
 import asyncio
 import csv
+import json
 import os
 import sys
 from decimal import Decimal, InvalidOperation
@@ -26,6 +29,7 @@ import ble_backup
 
 SIZE = sum(s[2] for s in ble_backup.SEGMENTS)
 SLOTS = 960
+SECTOR = 4096
 HOLE = range(281, 285)                     # the vendor's program and ours skip 0x2300-0x237F
 EMPTY = b"\xff" * 32
 COLUMNS = ("Location Name Frequency Duplex Offset Tone rToneFreq cToneFreq DtcsCode DtcsPolarity RxDtcsCode CrossMode "
@@ -251,49 +255,127 @@ def write(args):
     print("%s: %d channels (%d new, %d changed, %d removed)" % (args.out, len(new), added, changed, removed))
 
 
-def load(args):
-    data = load_backup(args.backup)
+async def ask(session, addr):
+    """One 128-byte block of the channel memory, asked for again if the answer is late or garbled."""
+    head = bytes((ble_backup.READ, addr >> 8, addr & 255, 128))
+    for _ in range(3):
+        session.buf.clear()
+        await session.send(head)
+        try:
+            block = await session.take(132, 8)
+        except TimeoutError:
+            continue
+        if block[:4] == head:
+            return ble_backup.unmask(block[4:])
+    raise TimeoutError("no answer at 0x%04X" % addr)
+
+
+async def put(session, before, new, plan_path):
+    """Write the 4 KB sectors whose channels differ, whole, and read them back.
+
+    Stock erases a sector when its first block is written and writes the other blocks over what is there, so single
+    blocks can't be changed. What the sectors must hold is saved in `plan_path` before the first write: after a dropped
+    link the radio may have an erased sector, and the plan is then the only copy of what this program's files lack."""
+    for attempt in range(5):                    # after a dropped link the radio still waits for the rest of a block
+        try:
+            await session.open(8)
+            break
+        except (TimeoutError, asyncio.TimeoutError, RuntimeError):
+            if attempt == 4:
+                raise
+    try:
+        if os.path.exists(plan_path):
+            with open(plan_path, encoding="ascii") as f:
+                plan = {int(k, 16): bytes.fromhex(v) for k, v in json.load(f).items()}
+            print("going on with the unfinished writing of %s" % plan_path)
+        else:
+            plan = {}
+            for sector in range(0, SLOTS * 32, SECTOR):
+                blocks = [a for a in range(sector, min(sector + SECTOR, SLOTS * 32), 128) if a != 0x2300]
+                where = {a: a if a < 0x2300 else a - 0x80 for a in blocks}
+                if all(before[f:f + 128] == new[f:f + 128] for f in where.values()):
+                    continue
+                want = b""
+                for a in range(sector, sector + SECTOR, 128):
+                    now = await ask(session, a)
+                    if a in where:
+                        f = where[a]
+                        if now not in (before[f:f + 128], new[f:f + 128]):
+                            raise ValueError("the radio's channels are not those of the first file (at 0x%04X): "
+                                             "read it again and make the new file from that" % a)
+                        now = new[f:f + 128]
+                    want += now
+                plan[sector] = want
+            with open(plan_path, "x", encoding="ascii") as f:
+                json.dump({"%04X" % k: v.hex() for k, v in plan.items()}, f)
+        for n, (sector, want) in enumerate(plan.items(), 1):
+            blocks = [(a, want[a - sector:a - sector + 128]) for a in range(sector, sector + SECTOR, 128)]
+            for _ in range(3):
+                if [await ask(session, a) for a, _ in blocks] == [b for _, b in blocks]:
+                    break
+                for a, b in blocks:
+                    await session.ack(bytes((0x57, a >> 8, a & 255, 128)) + ble_backup.unmask(b), 8)
+            else:
+                if [await ask(session, a) for a, _ in blocks] != [b for _, b in blocks]:
+                    raise RuntimeError("the radio doesn't keep what was written at 0x%04X" % sector)
+            print("part %d of %d is written and checked" % (n, len(plan)))
+        os.remove(plan_path)
+        print("the radio holds the new channels. Switch it off and on: until then it may show the old one.")
+    finally:
+        try:
+            await session.send(b"E")
+            await asyncio.sleep(0.5)
+        except OSError:
+            pass
+
+
+def send(args):
+    before, new = load_backup(args.before), load_backup(args.new)
+    end = offset(SLOTS) + 32
+    if before[end:] != new[end:]:
+        sys.exit("the files differ outside the channels: make the new one with `write` from the first")
+    if before == new:
+        sys.exit("nothing to write: the files are the same")
 
     async def main():
         reader, writer = await asyncio.open_connection("127.0.0.1", args.tcp)
 
-        async def send(x):
+        async def out(x):
             writer.write(x)
             await writer.drain()
 
-        session = ble_backup.Session(send)
+        session = ble_backup.Session(out)
 
         async def pump():
             while x := await reader.read(4096):
                 session.feed(x)
 
-        task, at = asyncio.create_task(pump()), 0
-        await session.open(30)
-        for cmd, start, length in ble_backup.SEGMENTS:
-            for addr in range(start, start + length, 128):
-                await session.ack(bytes((0x57 if cmd == ble_backup.READ else 0x58, addr >> 8, addr & 255, 128))
-                                  + ble_backup.unmask(data[at:at + 128]), 40)
-                at += 128
-        await send(b"E")
-        await asyncio.sleep(1)
-        task.cancel()
-        writer.close()
-    asyncio.run(main())
-    print("loaded into the emulator")
+        task = asyncio.create_task(pump())
+        try:
+            await put(session, before, new, args.new + ".plan")
+        finally:
+            task.cancel()
+            writer.close()
+    try:
+        asyncio.run(main())
+    except (TimeoutError, asyncio.TimeoutError, RuntimeError, OSError) as e:
+        sys.exit("\nstopped: %s. Run the same command again: it goes on where it stopped." % e)
+    except ValueError as e:
+        sys.exit("nothing written: %s" % e)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="what", required=True)
-    for name, files in (("read", ("backup", "csv")), ("write", ("backup", "csv", "out")), ("load", ("backup",))):
+    for name, files in (("read", ("backup", "csv")), ("write", ("backup", "csv", "out")), ("send", ("before", "new"))):
         p = sub.add_parser(name)
         for f in files:
             p.add_argument(f)
-        if name == "load":
+        if name == "send":
             p.add_argument("--tcp", type=int, default=9951)
     args = ap.parse_args()
     try:
-        {"read": read, "write": write, "load": load}[args.what](args)
+        {"read": read, "write": write, "send": send}[args.what](args)
     except FileExistsError as e:
         sys.exit("%s is there already; give another name" % e.filename)
 

@@ -351,6 +351,57 @@ def main():
         raise AssertionError("channels.py took %r" % bad)
     print("OK  channels.py: CSV <-> stock channel records")
 
+    # Writing channels to a pretend radio that erases like stock (first block of a sector erases it, the rest only
+    # clears bits), with the link dropped at different blocks: the result is right and the neighbours stay
+    import asyncio
+    import contextlib
+    import io
+    import ble_backup  # noqa: E402
+
+    class PretendRadio:
+        def __init__(self, flash, cut):
+            self.flash, self.cut, self.buf, self.writes = flash, cut, bytearray(), 0
+
+        async def open(self, timeout):
+            pass
+
+        async def send(self, x):
+            if x[:1] == b"R":
+                at = x[1] << 8 | x[2]
+                self.buf[:] = x[:4] + ble_backup.unmask(self.flash[at:at + 128])
+
+        async def take(self, n, timeout):
+            return bytes(self.buf[:n])
+
+        async def ack(self, x, timeout):
+            self.writes += 1
+            if self.writes == self.cut:
+                raise OSError("link dropped")
+            at, data = x[1] << 8 | x[2], ble_backup.unmask(x[4:])
+            if at % 4096 == 0:
+                self.flash[at:at + 4096] = b"\xff" * 4096
+            self.flash[at:at + 128] = bytes(p & q for p, q in zip(self.flash[at:at + 128], data))
+
+    old_file = bytearray(b"\xff" * channels.SIZE)
+    for n in (1, 2, 200, 280, 285, 960):
+        old_file[channels.offset(n):channels.offset(n) + 32] = channels.to_record(table[n % 7], channels.EMPTY)
+    new_file = bytearray(old_file)
+    new_file[channels.offset(280):channels.offset(280) + 32] = channels.to_record(table[3], channels.EMPTY)
+    new_file[channels.offset(960):channels.offset(960) + 32] = channels.EMPTY
+    for cut in (0, 1, 2, 9, 33, 64):
+        flash = bytearray(old_file[:0x2300] + b"\x44" * 128 + old_file[0x2300:0x7B80] + b"\x77" * 0x400)
+        want = bytes(new_file[:0x2300] + b"\x44" * 128 + new_file[0x2300:0x7B80] + b"\x77" * 0x400)
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+            plan = os.path.join(td, "new.bin.plan")
+            for c in (cut, 0):
+                try:
+                    asyncio.run(channels.put(PretendRadio(flash, c), bytes(old_file), bytes(new_file), plan))
+                    break
+                except OSError:
+                    assert os.path.exists(plan)
+            assert bytes(flash) == want and not os.path.exists(plan), cut
+    print("OK  channels.py: writing survives a dropped link and leaves the neighbours alone")
+
     # 18. Visual LCD screenshot diff tool
     import screen_diff  # noqa: E402
     img1 = Image.new("RGB", (64, 64), (16, 24, 32))

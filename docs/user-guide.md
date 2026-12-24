@@ -92,12 +92,15 @@ and puts an edited table back into a copy:
 ```
 python tools/channels.py read my-radio.bin channels.csv
 python tools/channels.py write my-radio.bin channels.csv new.bin
-python tools/channels.py load new.bin --tcp 9951      # into the emulator started with --bt-port 9951
+python tools/channels.py send my-radio.bin new.bin --tcp 9951   # into the emulator started with --bt-port 9951
 ```
 
 The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
 doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,
-width, shift, CTCSS/DCS and AM as in the table. There is no command that writes to a real radio. Names in Cyrillic are
+width, shift, CTCSS/DCS and AM as in the table. `send` first checks that the radio still holds the channels
+of `my-radio.bin`. Stock erases its memory in parts of 128 channels, so `send` rewrites whole parts and saves a plan
+(`new.bin.plan`) first: if the link drops, run the same command again at once. Switch the radio off and on afterwards. There
+is no command that writes to a real radio. Names in Cyrillic are
 stored, but whether a real radio shows them has not been checked. Channels 281 to 284 are left alone, as the vendor's program does.
 
 It performs the RT-950 Pro handshake (`PROGRAMBT9000U`), reads the 16-byte band edges, verifies model `"RT-950      "`,
