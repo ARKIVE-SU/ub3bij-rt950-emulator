@@ -49,7 +49,7 @@ model that answers the way the hardware does.
 | **An AI coding agent**, or someone driving one | A closed loop without hardware: build → run headless → read the screen as a PNG, the UART log, the transmit audio as WAV → change → repeat. An **MCP server** (`emu/mcp_server.py`) gives an agent a live emulator as tools: boot, run, press keys, PTT, put signals on the air, read the screen as an image. See [For AI agents](docs/for-agents.md) for an honest account of what this does and does not give you. |
 | **A tester / CI** | `emu/regress.py` runs every firmware through a scripted scenario and compares the screen pixel for pixel. |
 | **A reverse engineer** | Trace every peripheral access, every SPI flash command, every BK4829 register write; map a firmware's resources (see [the stock SPI map](docs/ru/06-stock-spi-map.md)). |
-| **A radio amateur** | Try a firmware's menus before you flash it, show a firmware on a big screen, learn how the radio works inside. |
+| **A radio amateur** | Try a firmware's menus before you flash it. [Read your own radio by Bluetooth](docs/user-guide.md#your-own-radios-data-without-a-cable) (stock firmware, reading only), edit its channels as a table or a CHIRP CSV, and see the result in the emulator; show a firmware on a big screen, learn how the radio works inside. |
 
 It is **not** a replacement for a real radio: the RF chips are behavioural models (they report signal strength and
 squelch, they do not demodulate), and it is not cycle-accurate. See [Limitations](#limitations).
@@ -62,10 +62,10 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 |---|---|
 | **Hiram** (RAD950-Mode, TX build) | Setup wizard → main screen with three VFOs; keys and side keys; the **S-meter rises** for a carrier put "on the air"; **PTT transmits** (region US) and the transmit audio is captured; menus; key beeps recorded as WAV. |
 | **PocketFox 0.9.5** (FT8) | Boots at 240 MHz with 224 KB RAM; **decodes real FT8 recordings** (4 of the 5 stations in an ft8_lib test file; it misses the −16 dB one); clock set through its console. Shows "no SSB patch" as shipped (the patch is not ours to give); with a dummy patch bundle (`tools/make_dummy_ssbpatch.py`) it loads the patch into the emulated SI4732 and opens its FT8 screen on 10 m. |
-| **Ferrite 0.9.14, 0.9.18** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
+| **Ferrite 0.9.14, 0.9.17, 0.9.18** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks and reaches the setup wizard; key help screens. |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
-| **Stock V0.27** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
+| **Stock V0.27, V0.29** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
 | **RadMod V1.0 Alpha2** | Same as stock. |
 
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
@@ -106,6 +106,8 @@ rotary encoder knob (`[`/`]`), live UART4 console, Save PNG / Save SPI downloads
 **Windows, one click:** download `rt950-emulator-windows.zip` from [Releases](https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/releases/latest), unpack it and
 run `start.bat`. Python and Renode are inside; nothing is installed. The start page opens in the browser: press
 **show the example**, or drop a `.btf` / `.ffw` file there. No radio firmware is included except our own small demo.
+The link **the radio's channels as a table** on that page reads your radio by Bluetooth, edits its channels and shows them
+in the emulator. It never writes to a radio.
 
 **From the source:**
 

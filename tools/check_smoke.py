@@ -420,6 +420,23 @@ def main():
     assert image[0x2380:0x7C00] == full[0x2300:0x7B80] and image[0xA000:0xD300] == full[0x7C80:0xAF80]
     assert image[0x8000] == 0xFE and image[0x80D2:0x80D4] == binascii.crc_hqx(full[0x7B80:0x7BE0], 0).to_bytes(2, "little")
     print("OK  backup_flash.py: a backup in the emulator's flash")
+    # A radio's calibration replaces the made-up one, never another radio's
+    import make_calibration
+    import start
+    work = start.WORK
+    with tempfile.TemporaryDirectory() as t:
+        start.WORK, spi, cal = t, os.path.join(t, "spi.img"), bytes(range(1, 129)) * 64
+        os.mkdir(os.path.join(t, "radio-backups"))
+        with open(os.path.join(t, "radio-backups", "r.bin.cal"), "wb") as f:
+            f.write(cal)
+        for before, after in ((make_calibration.sector(), cal[:0x1000]), (b"\xff" * 0x1000, cal[:0x1000]), (b"\x07" * 0x1000, b"\x07" * 0x1000)):
+            with open(spi, "wb") as f:
+                f.write(b"\xff" * 0xF000 + before)
+            start.own_calibration(spi)
+            with open(spi, "rb") as f:
+                assert f.read()[0xF000:] == after
+    start.WORK = work
+    print("OK  start.py: the radio's own calibration")
     print("OK  channels.py: writing survives a dropped link and leaves the neighbours alone")
 
     # 18. Visual LCD screenshot diff tool

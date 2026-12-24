@@ -99,7 +99,9 @@ The same without a command line: the start page (`start.bat`) has a link to a ta
 by Bluetooth (the Windows archive has all it needs; copies are kept in `work/radio-backups/`) or open a backup, edit
 the channels or take a CSV, and save a new copy. **Show in the emulator** starts the last stock firmware you dropped on
 the start page with these channels and settings (`tools/backup_flash.py`; the image is for the emulator only). The backup does not hold which
-channel was open last, so another one may show first. A CSV from Excel with semicolons and decimal commas is fine too.
+channel was open last, so another one may show first.
+After such a reading the start page also gives stock and Ferrite your radio's own calibration, in place of the made-up one;
+a flash dump you dropped yourself is left alone. A CSV from Excel with semicolons and decimal commas is fine too.
 
 The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
 doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,

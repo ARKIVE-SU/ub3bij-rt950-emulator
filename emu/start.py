@@ -83,11 +83,33 @@ def add_firmware(name, data):
     return stem
 
 
+def own_calibration(spi):
+    """The calibration of the radio last read by Bluetooth goes into the image, unless it has another radio's already."""
+    import make_calibration                                  # tools/, on the path since channels_page
+    d = os.path.join(WORK, "radio-backups")
+    cals = []
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.endswith(".cal") and os.path.getsize(os.path.join(d, name)) == 0x2000:
+            with open(os.path.join(d, name), "rb") as f:
+                cals.append(f.read())
+    if not cals:
+        return
+    with open(spi, "r+b") as f:
+        f.seek(0xE000)
+        now = f.read(0x2000)
+        ours = [b"\xff" * 0x1000, make_calibration.sector()] + [c[0x1000:] for c in cals]
+        if len(now) == 0x2000 and now != cals[-1] and now[0x1000:] in ours:
+            f.seek(0xE000)
+            f.write(cals[-1])
+
+
 def prepare(d):
     """What a firmware expects in the radio's flash and does not bring along: our own stand-ins, never over existing data."""
     with open(os.path.join(d, "mcu.bin"), "rb") as f:
         image = f.read()
     spi = os.path.join(d, "spi.img")
+    if (b"Ferrite" in image or b"About Machine" in image) and os.path.exists(spi):
+        own_calibration(spi)
     if b"Ferrite" in image and os.path.exists(spi):      # and its relatives: the factory calibration
         with open(spi, "rb") as f:
             f.seek(0x00F000)
@@ -171,6 +193,7 @@ class Radio:
         with self.lock:
             self.stop()
             d = folder(fw)
+            prepare(d)
             self.port = free_port(8960)
             cmd = [sys.executable, os.path.join("emu", "webui.py"), os.path.join(d, "mcu.bin"), "--name", "start",
                    "--port", str(self.port), "--monitor", str(free_port(13500))]
