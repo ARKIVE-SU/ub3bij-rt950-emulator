@@ -61,6 +61,11 @@ def unhandled_accesses(log):
     return sorted(nowhere), sorted(unmodelled)
 
 
+def ptt_shot(path):
+    """Where the screenshot taken with PTT held goes: screen.png -> screen_ptt.png"""
+    return "%s_ptt%s" % os.path.splitext(path)
+
+
 def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0, name: str = "hw-lint",
          ptt: bool = False, ptt_seconds: float = 0.8, screenshot_out: str = "", boot: bool = False,
          elf: str = "") -> dict:
@@ -159,14 +164,16 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         ind = mon.do("board Indicators").strip().strip('"')
         add("OK", "indicators", ind)
 
-        if screenshot_out:
+        def shot(out):
             ppm = os.path.join(out_dir, "lint_lcd.ppm").replace("\\", "/")
             mon.do("lcd Screenshot @%s" % ppm)
-            ppm_fs = ppm.replace("/", os.sep)
-            if os.path.isfile(ppm_fs):
-                os.makedirs(os.path.dirname(os.path.abspath(screenshot_out)), exist_ok=True)
-                with open(screenshot_out, "wb") as f:
-                    f.write(ppm_to_png(open(ppm_fs, "rb").read()))
+            if os.path.isfile(ppm):
+                os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+                with open(ppm, "rb") as src, open(out, "wb") as f:
+                    f.write(ppm_to_png(src.read()))
+
+        if screenshot_out:
+            shot(screenshot_out)
 
         if ptt and px > 0:                      # with a dead screen PTT says nothing more
             def hold_ptt():
@@ -175,13 +182,22 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
                 return [c for c in ("bk0", "bk1") if _to_int(mon.do("%s Peek 0x30" % c)) & 0x0002]
 
             sending = hold_ptt()
-            if not sending:                    # perhaps a first-start wizard: Ferrite and its relatives leave it with a long #
+            how = ""
+            if not sending:
+                # Ferrite and its relatives begin with a wizard (# skips it, # again starts; a held BACK goes home from
+                # any page) and on 146.520 MHz, which they refuse to send on until a region is set; 145.500 is in the
+                # 2 m band everywhere.
                 mon.do('board Set "E3" true')
-                for _ in range(2):
-                    mon.do('emulation RunFor "0.5"')
-                    mon.do('keypad Press "HASH" 1000')
-                    mon.do('emulation RunFor "1.5"')
+                mon.do('emulation RunFor "1"')
+                for key in ("EXIT", "HASH", "HASH", "EXIT:1000", "1", "4", "5", "5", "0", "0"):
+                    key, _, ms = key.partition(":")
+                    mon.do('keypad Press "%s" %s' % (key, ms or 150))
+                    mon.do('emulation RunFor "%s"' % (1.5 if ms else 0.6))
+                mon.do('emulation RunFor "1.5"')
                 sending = hold_ptt()
+                how = " after skipping the setup and typing 145.500"
+            if screenshot_out:
+                shot(ptt_shot(screenshot_out))
             ind_ptt = mon.do("board Indicators").strip().strip('"')
             for chip in sending:
                 r37 = _to_int(mon.do("%s Peek 0x37" % chip))
@@ -191,10 +207,10 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
                 elif (r37 & 0x07) != 0x07:
                     add("WARN", "ptt_tx_ldo", "%s TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % (chip, r37))
                 else:
-                    add("OK", "ptt_tx", "%s %s (%s)" % (chip, tp, ind_ptt))
+                    add("OK", "ptt_tx", "%s %s%s (%s)" % (chip, tp, how, ind_ptt))
             if not sending:
-                add("NOTE", "ptt_tx", "did not transmit in %.1f s: some firmwares want their setup or region first, so "
-                    "transmitting was not checked (%s)" % (ptt_seconds, ind_ptt))
+                add("NOTE", "ptt_tx", "did not transmit in %.1f s, so transmitting was not checked; the second screenshot may "
+                    "show why (%s)" % (ptt_seconds, ind_ptt))
 
             mon.do('board Set "E3" true')
             waited = 0.0                       # a tail (roger beep, tail tone) may follow the release

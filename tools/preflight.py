@@ -139,7 +139,7 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
                    boot: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="rt950-preflight-") as tmp:
         meta = extract_firmware(raw_bytes, filename, tmp, spi_override=spi_override)
-        shot_b64 = ""
+        shot_b64 = ptt_b64 = ""
 
         if static_only:
             mcu = open(meta["mcu_path"], "rb").read()
@@ -174,8 +174,7 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
             checks = res["checks"]
             fails = res["fails"]
             warns = res["warns"]
-            if os.path.isfile(shot_path):
-                shot_b64 = base64.b64encode(open(shot_path, "rb").read()).decode("ascii")
+            shot_b64, ptt_b64 = png_b64(shot_path), png_b64(hw_lint.ptt_shot(shot_path))
 
     verdict = compute_verdict(fails, warns)
     return {
@@ -193,7 +192,15 @@ def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: b
         "warns": warns,
         "checks": checks,
         "screenshot_b64": shot_b64,
+        "screenshot_ptt_b64": ptt_b64,
     }
+
+
+def png_b64(path: str) -> str:
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode("ascii")
 
 
 def render_html(report: dict) -> str:
@@ -214,11 +221,12 @@ def render_html(report: dict) -> str:
     table_rows = "\n".join(rows)
 
     shot_html = ""
-    if report.get("screenshot_b64"):
-        shot_html = (
-            "<div class='shot'><img alt='LCD screenshot' src='data:image/png;base64,%s'></div>"
-            % report["screenshot_b64"]
-        )
+    for key, ru, en in (("screenshot_b64", "После запуска", "After the start"),
+                        ("screenshot_ptt_b64", "Пока нажата PTT", "With PTT held")):
+        if report.get(key):
+            shot_html += ("<div class='shot'><p class='n' data-ru='%s' data-en='%s'>%s</p>"
+                          "<img alt='%s' src='data:image/png;base64,%s'></div>" % (ru, en, ru, en, report[key]))
+    shot_html = "<div>%s</div>" % shot_html if shot_html else ""
 
     return """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -310,6 +318,7 @@ th,td{padding:7px 9px;border-bottom:1px solid #262c35;text-align:left;vertical-a
 .ok{background:#12261a;color:#3fb950;border:1px solid #2ea043}
 .warn{background:#2a210d;color:#e3b341;border:1px solid #d29922}
 .fail{background:#2d1415;color:#f85149;border:1px solid #f85149}
+.note1{background:#14233a;color:#79b8ff;border:1px solid #388bfd}
 .shot img{display:block;width:240px;height:320px;image-rendering:pixelated;border:3px solid #0b0d10;border-radius:8px;background:#000}
 .msg{margin-top:10px;color:#9aa3b2;font-size:13px}
 code{background:#21262d;padding:1px 4px;border-radius:4px;font-size:12px}
@@ -390,11 +399,11 @@ function render(j){const t=T[lang];
  document.getElementById('vMeta').textContent=j.filename+' · '+j.format.toUpperCase()+' · '+j.mcu_size+' B · FAIL: '+j.fails+' · WARN: '+j.warns+' · SHA-256: '+j.sha256.slice(0,16)+'…';
  const tb=document.getElementById('tbody');tb.innerHTML='';
  for(const c of j.checks){const tr=document.createElement('tr');
-  const cls=c.level==='OK'?'ok':(c.level==='WARN'?'warn':'fail');
+  const cls=c.level==='OK'?'ok':(c.level==='WARN'?'warn':(c.level==='NOTE'?'note1':'fail'));
   tr.innerHTML='<td><span class="badge '+cls+'">'+c.level+'</span></td><td><code>'+esc(c.check)+'</code></td><td>'+esc(c.detail)+'</td>';
   tb.appendChild(tr);}
  const sb=document.getElementById('shotBox');
- sb.innerHTML=j.screenshot_b64?'<img src="data:image/png;base64,'+j.screenshot_b64+'">':'';}
+ sb.innerHTML=[j.screenshot_b64,j.screenshot_ptt_b64].filter(Boolean).map(b=>'<img src="data:image/png;base64,'+b+'">').join('<br>');}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function dl(name,content,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:mime}));a.download=name;a.click();}
 function dlHtml(){if(last)dl(last.filename+'.preflight.html',last.report_html,'text/html;charset=utf-8');}

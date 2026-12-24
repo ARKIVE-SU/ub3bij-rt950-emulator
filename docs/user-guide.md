@@ -47,7 +47,8 @@ optionally a dump of the SPI flash, and press Run; the web panel then opens on p
 
 **check** beside a loaded firmware runs `tools/preflight.py` on it in the background, usually under a minute: does it start,
 keep the power on, draw on the screen, transmit on PTT and go back to receiving, and use only addresses the chip has. A
-firmware that never draws anything fails. "No problems found" is about the emulator, not a promise about your radio.
+firmware that never draws anything fails. If PTT does nothing, the check skips a setup wizard, types 145.500 and tries once
+more, which is what Ferrite and Hiram need; the report has a second screenshot with PTT held, so a refusal explains itself. "No problems found" is about the emulator, not a promise about your radio.
 
 ## Web panel
 
