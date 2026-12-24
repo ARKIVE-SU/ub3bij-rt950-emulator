@@ -1,6 +1,7 @@
 @echo off
 REM SPDX-License-Identifier: 0BSD
-REM RT-950 Pro emulator: double-click, then drop a firmware file into the page that opens.
+REM RT-950 Pro emulator: double-click, then drop a firmware file into the page that opens,
+REM or drop the file onto this one.
 setlocal
 cd /d "%~dp0"
 title RT-950 Pro emulator

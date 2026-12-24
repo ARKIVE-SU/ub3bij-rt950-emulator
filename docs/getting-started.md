@@ -3,7 +3,7 @@
 From nothing to a firmware running on the emulated RT-950 Pro, in about ten minutes. Most commands are also available
 through the single root CLI `python rt950.py --help` (`setup`, `check`, `webui`, `run`, `inspect`, `spi`, `diff`, `smoke`, `regress`).
 
-> Work in progress: tested on Windows 10/11 and confirmed running on Linux (Renode 1.17.1). Use `start-webui.bat`
+> Work in progress: tested on Windows 10/11 and confirmed running on Linux (Renode 1.17.1). Use `start.bat`
 > (Windows) or `./start-webui.sh` (Linux/macOS) for one-step launch.
 
 ## 0. Windows without installing anything

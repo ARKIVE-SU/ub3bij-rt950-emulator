@@ -191,8 +191,8 @@ python tools/hw_lint.py work/hello-rt950/mcu.bin --seconds 0.5
 python emu/scenario.py tests/scenarios/hello_starter.json --image work/hello-rt950/mcu.bin
 ```
 
-On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start-webui.bat` to unpack and open the Web UI in
-one step. On Linux/macOS, use `./start-webui.sh path/to/firmware.btf`.
+On Windows, drag and drop a `.btf`, `.ffw`, or `mcu.bin` file onto `start.bat` to unpack and start it in
+one step (`start-webui.bat` is the same). On Linux/macOS, use `./start-webui.sh path/to/firmware.btf`.
 
 ## Two radios in one virtual ether
 

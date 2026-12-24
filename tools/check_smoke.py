@@ -433,6 +433,8 @@ def main():
     work = start.WORK
     with tempfile.TemporaryDirectory() as t:
         start.WORK, spi, cal = t, os.path.join(t, "spi.img"), bytes(range(1, 129)) * 64
+        os.makedirs(os.path.join(t, "fw1"))
+        assert start.given_firmware(os.path.join(t, "fw1", "mcu.bin")) == "fw1"      # unpacked before: as it is
         os.mkdir(os.path.join(t, "radio-backups"))
         with open(os.path.join(t, "radio-backups", "r.bin.cal"), "wb") as f:
             f.write(cal)

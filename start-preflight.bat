@@ -12,15 +12,16 @@ if exist "python\python.exe" (
     set "PYTHONNOUSERSITE=1"
 )
 
-if not "%~1"=="" (
-    set "REP=%~dpn1.preflight.html"
-    echo Checking "%~1" ...
-    "%PY%" tools\preflight.py "%~1" --ptt --html "%REP%"
-    if exist "%REP%" start "" "%REP%"
-    pause
-    goto :eof
-)
+if "%~1"=="" goto serve
+rem No ( ) block here: %REP% inside one would be read before it is set
+set "REP=%~dpn1.preflight.html"
+echo Checking "%~1" ...
+"%PY%" tools\preflight.py "%~1" --ptt --html "%REP%"
+if exist "%REP%" start "" "%REP%"
+pause
+goto :eof
 
+:serve
 echo Starting RT-950 Pro Pre-Flight Checker on http://127.0.0.1:8951
 start "" /b cmd /c "timeout /t 2 >nul && start http://127.0.0.1:8951"
 "%PY%" tools\preflight.py --serve --port 8951

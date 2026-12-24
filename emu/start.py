@@ -180,6 +180,15 @@ def firmwares():
     return sorted(ds, key=lambda d: -os.path.getmtime(os.path.join(WORK, d, "mcu.bin")))
 
 
+def given_firmware(path):
+    """A firmware file named on the command line (dropped on start.bat) -> its folder in work/."""
+    d = os.path.dirname(os.path.abspath(path))
+    if os.path.basename(path) == "mcu.bin" and os.path.normcase(os.path.dirname(d)) == os.path.normcase(os.path.abspath(WORK)):
+        return os.path.basename(d)                           # unpacked here before
+    with open(path, "rb") as f:
+        return add_firmware(path, f.read())
+
+
 class Radio:
     """The running web panel (emu/webui.py), one at a time."""
 
@@ -301,7 +310,7 @@ chan:"The radio's channels as a table",up:"Unpacking…",st:"Starting the radio,
 const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
 document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
 const msg=(s,e)=>{const m=document.getElementById("msg");m.textContent=s;m.className=e?"err":""};
-let cur="";
+let cur="";if(location.hash=="#starting"){history.replaceState(0,"","/");msg(t.st);setTimeout(()=>wait())}
 async function post(u,b){const r=await fetch(u,{method:"POST",headers:{"X-RT950":"1"},body:b});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 async function run(fw){cur=fw;msg(t.st);await post("/run?fw="+encodeURIComponent(fw));wait()}
 async function wait(){const s=await(await fetch("/status")).json();
@@ -329,6 +338,7 @@ fetch("/list").then(r=>r.json()).then(j=>{const l=j.fw;document.getElementById("
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("firmware", nargs="?", default="", help="a .BTF, .FFW or mcu.bin to start at once")
     ap.add_argument("--port", type=int, default=8950)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
@@ -412,9 +422,16 @@ def main():
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     url = "http://127.0.0.1:%d/" % port
+    page = url
+    if a.firmware:
+        try:
+            radio.start(given_firmware(a.firmware))
+            page = url + "#starting"
+        except (OSError, RuntimeError, ValueError) as e:
+            print("%s: %s" % (a.firmware, e), flush=True)
     print("RT-950 Pro emulator: %s   (close this window to stop)" % url, flush=True)
     if not a.no_browser:
-        threading.Timer(0.5, webbrowser.open, (url,)).start()
+        threading.Timer(0.5, webbrowser.open, (page,)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
