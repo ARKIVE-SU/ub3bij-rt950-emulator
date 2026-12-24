@@ -3,7 +3,10 @@
 import base64
 import json
 import os
+import re
+import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import channels
@@ -15,6 +18,42 @@ def as_shown(row):
         return channels.to_row(int(row["Location"]), channels.to_record(row, channels.EMPTY)) or row
     except (ValueError, TypeError, ArithmeticError):
         return row
+
+
+class Reader:
+    """tools/ble_backup.py in the background: the radio's settings over Bluetooth, read only, kept in work/radio-backups/."""
+
+    def __init__(self, root):
+        self.root, self.proc, self.log, self.out = root, None, "", ""
+
+    def start(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        d = os.path.join(self.root, "work", "radio-backups")
+        os.makedirs(d, exist_ok=True)
+        self.out = os.path.join(d, time.strftime("radio-%Y-%m-%d-%H%M%S.bin"))
+        self.log = os.path.join(d, "last-reading.txt")
+        cmd = [sys.executable, "-u", os.path.join("tools", "ble_backup.py"), "--out", self.out]
+        if os.environ.get("RT950_BT_TCP"):                      # for tests: the emulator's --bt-port instead of a radio
+            cmd += ["--tcp", os.environ["RT950_BT_TCP"]]
+        with open(self.log, "wb") as f:
+            self.proc = subprocess.Popen(cmd, cwd=self.root, env=dict(os.environ, PYTHONUTF8="1"),
+                                         stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
+
+    def status(self):
+        if self.proc is None:
+            return {"state": "none"}
+        with open(self.log, encoding="utf-8", errors="replace") as f:
+            lines = [x.strip() for x in re.split(r"[\r\n]+", f.read()) if x.strip()]
+        last = lines[-1] if lines else ""
+        if self.proc.poll() is None:
+            return {"state": "running", "text": last}
+        if self.proc.returncode:
+            return {"state": "failed", "text": "\n".join(lines[-2:])}      # why the last connection failed, and the end
+        with open(self.out, "rb") as f:
+            data = f.read()
+        return {"state": "done", "name": os.path.basename(self.out), "file": base64.b64encode(data).decode(),
+                "rows": channels.rows_of(data)}
 
 
 def handle(path, data):
@@ -44,24 +83,30 @@ h1{font-size:24px;margin:0 0 4px}p{color:#9aa;margin:6px 0}a{color:#6cc4d8}
 button,label.b{display:inline-block;font:inherit;color:#fff;background:#187f93;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;margin:12px 8px 8px 0}
 .g{background:#2f343b!important}button:disabled{opacity:.45;cursor:default}label.b input{position:absolute;opacity:0;width:1px}
 button:focus-visible,label.b:focus-within,input:focus,select:focus{outline:2px solid #6cc4d8}
-.w{overflow-x:auto}table{border-collapse:collapse;width:100%}th{text-align:left;color:#9aa;font-weight:500;padding:6px 4px;white-space:nowrap}
+[hidden]{display:none!important}.w{overflow-x:auto}table{border-collapse:collapse;width:100%}th{text-align:left;color:#9aa;font-weight:500;padding:6px 4px;white-space:nowrap}
 td{padding:2px 4px;border-top:1px solid #2b2f35}td input,td select{font:inherit;color:#eee;background:#24282e;border:1px solid #3a4048;border-radius:6px;padding:4px 6px;box-sizing:border-box}
 td input[type=checkbox]{width:18px;height:18px}.x{background:none;color:#c88;margin:0;padding:4px 8px}#msg{white-space:pre-wrap;min-height:1.5em}.err{color:#f0a090}
 </style></head><body><p><a href="/" data-t="back"></a></p><h1 data-t="h"></h1><p data-t="sub"></p>
-<label class="b"><span data-t="open"></span><input id="bin" type="file" accept=".bin"></label>
+<button id="ble" data-t="ble"></button><label class="b g"><span data-t="open"></span><input id="bin" type="file" accept=".bin"></label>
 <label class="b g"><span data-t="cin"></span><input id="cin" type="file" accept=".csv,.txt"></label>
 <button class="g" id="cout" data-t="cout"></button><button id="save" data-t="save"></button>
 <div id="msg" role="status"></div><div class="w"><table hidden><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div>
 <button class="g" id="add" data-t="add" hidden></button>
 <script>
-const T={ru:{back:"← к эмулятору",h:"Каналы рации таблицей",sub:"Откройте копию рации (файл .bin от tools/ble_backup.py, заводская прошивка), поправьте каналы и сохраните новую копию. Исходный файл не меняется, в рацию ничего не пишется, всё остаётся на этом компьютере.",
+const T={ru:{back:"← к эмулятору",h:"Каналы рации таблицей",sub:"Снимите или откройте копию рации (заводская прошивка), поправьте каналы и сохраните новую копию. Исходный файл не меняется, в рацию ничего не пишется, всё остаётся на этом компьютере.",
+ble:"Снять копию по Bluetooth",how:"Включите Bluetooth в меню рации, закройте программу на телефоне и положите рацию рядом с компьютером. На время чтения рация покажет «Program…», не выключайте её. Обычно это несколько минут.",
+look:"Ищу рацию…",r1:"Читаю рацию: ",r2:"Проверяю вторым чтением: ",again:"Связь оборвалась, подключаюсь снова…",kept:n=>"Копия снята и лежит в папке work/radio-backups: "+n+". В ней ваш позывной и каналы, не выкладывайте её.",
+none:"Рация не найдена. Включён ли в ней Bluetooth, и есть ли Bluetooth у компьютера?",nob:"Нет библиотеки Bluetooth. В архиве для Windows она есть; иначе: pip install bleak",fail:"Не получилось прочитать рацию: ",
 open:"Открыть копию рации",cin:"Взять таблицу CSV",cout:"Сохранить CSV",save:"Сохранить новую копию",add:"Добавить канал",
 cols:["№","Имя","Частота, МГц","Сдвиг","на, МГц","Тон","значение","Режим","Мощность","Скан",""],
 dup:{"":"нет","+":"+","-":"−",split:"передача на","off":"приём"},tone:{"":"нет",Tone:"CTCSS пер.",TSQL:"CTCSS оба",DTCS:"DCS",Cross:"разные"},
 mode:{FM:"FM",NFM:"FM узкая",AM:"AM"},pow:{High:"большая",Medium:"средняя",Low:"малая"},del:"Удалить канал",
 got:n=>"Каналов: "+n,csv:n=>"Каналов в таблице: "+n+". Прежний список заменён.",done:c=>`Готово. Каналов: ${c.total}, новых ${c.added}, изменено ${c.changed}, удалено ${c.removed}.`,
 name:"Имена не латиницей на живой рации не проверялись."},
-en:{back:"← to the emulator",h:"The radio's channels as a table",sub:"Open a backup of the radio (.bin from tools/ble_backup.py, stock firmware), edit the channels and save a new copy. The first file stays as it is, nothing is written to a radio, and everything stays on this computer.",
+en:{back:"← to the emulator",h:"The radio's channels as a table",sub:"Make or open a backup of the radio (stock firmware), edit the channels and save a new copy. The first file stays as it is, nothing is written to a radio, and everything stays on this computer.",
+ble:"Read my radio by Bluetooth",how:"Turn Bluetooth on in the radio's menu, close the phone app and put the radio next to the computer. The radio shows “Program…” meanwhile; don't switch it off. It usually takes some minutes.",
+look:"Looking for the radio…",r1:"Reading: ",r2:"Checking with a second reading: ",again:"The link dropped, connecting again…",kept:n=>"The backup is in the folder work/radio-backups: "+n+". It holds your callsign and channels: keep it private.",
+none:"No radio found. Is Bluetooth on in its menu, and does this computer have Bluetooth?",nob:"The Bluetooth library is missing. The Windows archive has it; otherwise: pip install bleak",fail:"Could not read the radio: ",
 open:"Open a backup",cin:"Take a CSV",cout:"Save CSV",save:"Save a new copy",add:"Add a channel",
 cols:["No.","Name","Frequency, MHz","Shift","by, MHz","Tone","value","Mode","Power","Scan",""],
 dup:{"":"none","+":"+","-":"−",split:"transmit on","off":"receive only"},tone:{"":"none",Tone:"CTCSS sent",TSQL:"CTCSS both",DTCS:"DCS",Cross:"different"},
@@ -93,6 +138,11 @@ function draw(){const B=$("rows");B.textContent="";
   const x=document.createElement("button");x.className="x";x.textContent="✕";x.title=t.del;x.setAttribute("aria-label",t.del+" "+r.Location);x.onclick=()=>{rows.splice(n,1);draw()};cell(x);B.append(tr)});
  document.querySelector("table").hidden=!rows.length;$("add").hidden=!backup&&!rows.length;$("save").disabled=!backup||!rows.length;$("cout").disabled=!rows.length}
 $("bin").onchange=safe(async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const j=await post("/channels/open",f);backup=await b64(f);name=f.name.replace(/\.bin$/i,"");rows=j.rows;draw();msg(t.got(rows.length))});
+async function watch(){const s=await(await fetch("/channels/ble",{headers:{"X-RT950":"1"}})).json(),b=$("ble");b.disabled=s.state==="running";
+ if(s.state==="running"){const m=/(reading|checking): *(\d+)%/.exec(s.text);msg(t.how+"\n"+(m?(m[1]==="reading"?t.r1:t.r2)+m[2]+" %":/^connection/.test(s.text)&&!/no radio found/.test(s.text)?t.again:t.look));setTimeout(safe(watch),700)}
+ else if(s.state==="failed")msg(/needs the bleak/.test(s.text)?t.nob:/no radio found|not available|not turned on/i.test(s.text)?t.none:t.fail+s.text,1);
+ else if(s.state==="done"){backup=s.file;name=s.name.replace(/\.bin$/,"");rows=s.rows;draw();msg(t.kept(s.name)+"\n"+t.got(rows.length))}}
+$("ble").onclick=safe(async()=>{await post("/channels/ble-start");await watch()});
 $("cin").onchange=safe(async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;rows=(await post("/channels/csv-in",f)).rows;draw();msg(t.csv(rows.length))});
 $("cout").onclick=safe(async()=>down((await post("/channels/csv-out",JSON.stringify({rows}))).file,name+"-channels.csv"));
 $("save").onclick=safe(async()=>{const j=await post("/channels/save",JSON.stringify({rows,backup}));down(j.file,name+"-new.bin");

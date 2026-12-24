@@ -113,11 +113,13 @@ def stage_clean_tree(src_root: str, stage: str) -> int:
 
 
 PY_FILES = re.compile(r"(python\.exe|python3\d*\.dll|vcruntime\d+(_1)?\.dll|LICENSE\.txt)$", re.I)
+# Pillow, and bleak with what it needs on Windows (Bluetooth, for tools/ble_backup.py)
+PY_PACKAGES = re.compile(r"(PIL|pillow-.*|bleak|bleak-.*|winrt|winrt_.*|async_timeout|async_timeout-.*|typing_extensions-.*)$", re.I)
 PY_SKIP = {"__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo", "lib2to3", "ensurepip", "distutils"}
 
 
 def python_files(python_dir: str):
-    """(path, path in the archive) of a Windows CPython reduced to what the emulator needs: standard library, Pillow."""
+    """(path, path in the archive) of a Windows CPython reduced to what the emulator needs: standard library, Pillow, bleak."""
     for fn in sorted(os.listdir(python_dir)):
         if PY_FILES.match(fn):
             yield os.path.join(python_dir, fn), fn
@@ -125,11 +127,13 @@ def python_files(python_dir: str):
         for dp, dns, fns in os.walk(os.path.join(python_dir, top)):
             rel = os.path.relpath(dp, python_dir).replace("\\", "/")
             if rel == "Lib/site-packages":
-                dns[:] = [d for d in dns if d == "PIL" or re.match(r"pillow-.*\.dist-info$", d, re.I)]
+                dns[:] = [d for d in dns if PY_PACKAGES.match(d)]
+                if "typing_extensions.py" in fns:
+                    yield os.path.join(dp, "typing_extensions.py"), rel + "/typing_extensions.py"
                 continue
             dns[:] = [d for d in dns if d not in PY_SKIP]
             for fn in sorted(fns):
-                if not re.search(r"\.pyc$|^_test|^(_tkinter|tcl|tk)|^direct_url\.json$", fn, re.I):
+                if not re.search(r"\.pyc$|^_test|^(_tkinter|tcl|tk)|^direct_url\.json$|\.pyi$", fn, re.I):
                     yield os.path.join(dp, fn), rel + "/" + fn
 
 

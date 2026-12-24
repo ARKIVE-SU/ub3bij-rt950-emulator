@@ -235,6 +235,7 @@ def main():
     a = ap.parse_args()
     port = free_port(a.port)
     radio = Radio()
+    reader = channels_page.Reader(ROOT)
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *x):
@@ -255,6 +256,8 @@ def main():
                 self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             elif p == "/channels":
                 self._send(200, channels_page.PAGE.encode(), "text/html; charset=utf-8")
+            elif p == "/channels/ble" and self.headers.get("X-RT950") == "1":    # the radio's data: only for our own page
+                self._send(200, reader.status())
             elif p == "/list":
                 self._send(200, {"fw": firmwares(), "demo": os.path.exists(DEMO)})
             elif p == "/status":
@@ -281,6 +284,9 @@ def main():
                 elif u.path == "/demo":
                     with open(DEMO, "rb") as f:
                         self._send(200, {"fw": add_firmware("hello-rt950.btf", f.read())})
+                elif u.path == "/channels/ble-start":
+                    reader.start()
+                    self._send(200, {})
                 elif u.path.startswith("/channels/"):
                     self._send(200, channels_page.handle(u.path, data))
                 elif u.path == "/run":

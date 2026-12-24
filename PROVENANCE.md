@@ -62,7 +62,9 @@ Ferrite documents are used.
 
 The Windows archive in Releases (not this repository) also carries unmodified copies of
 [Renode 1.17.1](https://github.com/renode/renode) (MIT; its components' licenses are in its `licenses` folder),
-[Python](https://www.python.org) (PSF License, `python/LICENSE.txt`) and [Pillow](https://python-pillow.org) (MIT-CMU).
+[Python](https://www.python.org) (PSF License, `python/LICENSE.txt`), [Pillow](https://python-pillow.org) (MIT-CMU),
+[bleak](https://github.com/hbldh/bleak) (MIT), [PyWinRT](https://github.com/pywinrt/pywinrt) (MIT, `LICENSES/pywinrt-MIT.txt`),
+async-timeout (Apache-2.0) and typing_extensions (PSF-2.0).
 
 ## Not included
 

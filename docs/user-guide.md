@@ -73,7 +73,7 @@ python tools/cps_probe.py --port 9950 --monitor 1350 --read 0xF200 --write-file 
 
 ### Your own radio's data, without a cable
 
-`tools/ble_backup.py` reads a radio on stock firmware over Bluetooth (needs `pip install bleak`, and Bluetooth ON in
+`tools/ble_backup.py` reads a radio on stock firmware over Bluetooth (needs `pip install bleak`, already in the Windows archive, and Bluetooth ON in
 the radio's menu). It has no write command. It saves the settings and channels, and beside them (`.cal`) the 8 KB of band
 permission and calibration. Tried on a real RT-950 Pro with stock V0.29, and on V0.27 and V0.29 in the emulator
 (`--bt-port`). Put the radio right next to the PC; a dropped link is picked up where it stopped. Keep the files
@@ -95,8 +95,9 @@ python tools/channels.py write my-radio.bin channels.csv new.bin
 python tools/channels.py send my-radio.bin new.bin --tcp 9951   # into the emulator started with --bt-port 9951
 ```
 
-The same without a command line: the start page (`start.bat`) has a link to a table where you open the backup, edit the
-channels or take a CSV, and save a new copy. A CSV from Excel with semicolons and decimal commas is fine too.
+The same without a command line: the start page (`start.bat`) has a link to a table where you read your radio
+by Bluetooth (the Windows archive has all it needs; copies are kept in `work/radio-backups/`) or open a backup, edit
+the channels or take a CSV, and save a new copy. A CSV from Excel with semicolons and decimal commas is fine too.
 
 The new list replaces the old one: a channel that is not in the table is empty in `new.bin`. Settings and fields that a CSV
 doesn't have stay. A wrong row stops it before anything is written. Stock V0.29 in the emulator showed the names, power,
