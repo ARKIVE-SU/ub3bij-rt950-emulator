@@ -153,6 +153,15 @@ def fast_paths(image):
     ms = list(re.finditer(rb".\x4b\x4f\xf6\x01\x72\xc3\xf8\x14\x24\x00\x02\x01\x22\xc3\xf8\x10\x04\xc3\xf8\x10\x24\x70\x47", data, re.S))
     if len(ms) == 1:                                  # ldr r3, =port; str r0, [r3]; bx lr
         divert(APP_BASE + ms[0].start(), 0x08F00980, (0x60184B01, 0xBF004770, 0x5FFF0204), "hello-rt950 LCD byte")
+    # CEC Dock: r1 pixels of one colour (r4 = high byte, r0 = low byte, both << 8), each strobe followed by a counted wait
+    ms = list(re.finditer(rb"\x11\xb9\xf0\xbc.{4}\xdc\x60\xda\x68\x2a\x68\x01\x3a\xfd\xd1\x1e\x61", data, re.S))
+    if len(ms) == 1:          # r0 = r4 & 0xFF00 | r0 >> 8; to the port with r1; pop {r4-r7}; on to what follows the loop
+        at = APP_BASE + ms[0].start()
+        divert(at, 0x08F009A0, (0xF4040A00, 0x4320447F, 0x60584B02, 0xBCF06019, 0xF004F8DF, 0x5FFF020C, at + 4 | 1), "CEC Dock LCD fill")
+    # delay(ms) that spins on the SysTick counter (it has made sure SysTick runs): sleep between the ticks instead
+    ms = list(re.finditer(rb"\x0b\x68\x1b\x1a\x93\x42\xfb\xd3\x08\xbd", data))
+    if len(ms) == 1:          # again: r3 = [r1] - r0; if r3 >= r2 return; wfi; b again
+        divert(APP_BASE + ms[0].start(), 0x08F009C0, (0x1A1B680B, 0xD2014293, 0xE7F9BF30, 0xBF00BD08), "delay in milliseconds")
     # NicAI950: the same function as an unoptimised build makes it, with two calls that only wait
     ms = list(re.finditer(rb"\x80\xb5\x82\xb0\x8d\xf8\x07\x00\x41\xf2\x0c\x41\xc4\xf2\x01\x01\x08\x68\x20\xf4\x7f\x40\x9d\xf8\x07\x20"
                           rb"\x40\xea\x02\x20\x08\x60\x41\xf2\x14\x41\xc4\xf2\x01\x01\x01\x20\x00\x90\x08\x60.{4}\x00\x98\x41\xf2\x10\x41"
