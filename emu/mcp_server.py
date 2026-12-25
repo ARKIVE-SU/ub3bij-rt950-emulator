@@ -546,12 +546,13 @@ def send_dtmf(digits: str, chip: str = "bk0") -> str:
 
 @mcp.tool()
 def send_fsk(hex_bytes: str, chip: str = "bk0") -> str:
-    """Queue big-endian 16-bit words into the BK4829 FSK RX FIFO (REG_5F), set sync/CRC in REG_0B, and raise RX IRQs."""
+    """Queue big-endian 16-bit words into the BK4829 FSK RX FIFO (REG_5F), set sync/CRC in REG_0B, and raise RX IRQs.
+    Only a firmware that has the FSK receiver on (REG_58 bit 0, REG_59 bit 12) hears them; at most REG_5D bytes."""
     if chip not in ("bk0", "bk1"):
         raise ValueError("chip must be bk0 or bk1")
     m = S.need()
-    m.do('%s SendFsk "%s"' % (chip, hex_bytes.replace('"', "")))
-    return "%s REG_0B=%s REG_02=%s" % (chip, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
+    said = m.do('%s SendFsk "%s"' % (chip, hex_bytes.replace('"', ""))).strip().strip('"')
+    return "%s; %s REG_0B=%s REG_02=%s" % (said, chip, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
 
 
 @mcp.tool()

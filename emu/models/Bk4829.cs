@@ -202,7 +202,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     }
                     else if(reg == 0x59)
                     {
-                        if((word & 0x8000) != 0) { fskTxFifo.Clear(); }
+                        if((word & 0x8000) != 0) { fskTxFifo.Clear(); fskTxOn = false; }
                         if((word & 0x4000) != 0) { fskRxFifo.Clear(); fskSyncPos = false; fskCrcOk = false; }
                         if((word & 0x0800) != 0 && fskTxFifo.Count > 0) { Raise(15); }
                     }
@@ -212,6 +212,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if((regs[0x59] & 0x0800) != 0) { Raise(14); Raise(15); }
                     }
                 }
+                if((reg == 0x58 || reg == 0x59 || reg == 0x5F) && (regs[0x58] & 1) != 0 && (regs[0x59] & 0x0800) != 0 && fskTxFifo.Count > 0) { fskTxOn = true; }
                 Writes++; wasWritten[reg] = true;
                 phase = Phase.Done;
                 if(Trace) { this.Log(LogLevel.Info, "BK write 0x{0:X2} = 0x{1:X4}", reg, word & 0xFFFF); }
@@ -306,7 +307,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private byte lastDtmfCode;
         private readonly System.Collections.Generic.Queue<ushort> fskRxFifo = new System.Collections.Generic.Queue<ushort>();
         private readonly System.Collections.Generic.List<ushort> fskTxFifo = new System.Collections.Generic.List<ushort>();
-        private bool fskSyncPos, fskCrcOk;
+        private bool fskSyncPos, fskCrcOk, fskTxOn;
 
         // ---- DTMF & FSK injection / inspection ----
         public void SendDtmf(string digits)
@@ -344,21 +345,30 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             regs[0x02] &= unchecked((ushort)~(1 << 11));
         }
 
-        public void SendFsk(string hex)
+        // The modem hears a packet only when the firmware has switched it on (REG_58<0>) and to receive (REG_59<12>), and
+        // it stops after the length in REG_5D: <15:8> and <7:5> above it, plus one byte.
+        public bool FskReceives => (regs[0x58] & 1) != 0 && (regs[0x59] & 0x1000) != 0;
+        public int FskLength => (((regs[0x5D] >> 5) & 7) << 8 | (regs[0x5D] >> 8)) + 1;
+
+        public string SendFsk(string hex)
         {
-            if(string.IsNullOrEmpty(hex)) { return; }
+            if(string.IsNullOrEmpty(hex)) { return "nothing to send"; }
             var clean = new System.Text.StringBuilder(hex.Length);
             foreach(var ch in hex)
             {
                 if(ch == ' ' || ch == '\t' || ch == ':' || ch == '-') { continue; }
                 clean.Append(ch);
             }
-            if(clean.Length < 2) { return; }
+            if(clean.Length < 2) { return "nothing to send"; }
             if(!System.Text.RegularExpressions.Regex.IsMatch(clean.ToString(), "^[0-9A-Fa-f]+$"))
             {
                 throw new Antmicro.Renode.Exceptions.RecoverableException("not hex: " + hex);
             }
-            var byteCount = (clean.Length + 1) / 2;
+            if(!FskReceives)
+            {
+                return string.Format("not heard: the firmware has the FSK receiver off (REG_58=0x{0:X4}, REG_59=0x{1:X4})", regs[0x58], regs[0x59]);
+            }
+            var byteCount = Math.Min((clean.Length + 1) / 2, FskLength);
             var bytes = new byte[byteCount + (byteCount & 1)];
             for(var i = 0; i < byteCount; i++)
             {
@@ -375,11 +385,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             Raise(1);
             Raise(12);
             Raise(13);
+            return string.Format("received {0} bytes", byteCount);
         }
 
         public string FskTxHex()
         {
-            if(fskTxFifo.Count == 0) { return ""; }
+            if(fskTxFifo.Count == 0 || !fskTxOn) { return ""; }      // loaded, but the modem was never switched on
             var sb = new System.Text.StringBuilder(fskTxFifo.Count * 4);
             foreach(var w in fskTxFifo) { sb.AppendFormat("{0:X2}{1:X2}", w & 0xFF, w >> 8); }
             return sb.ToString();

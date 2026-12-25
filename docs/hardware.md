@@ -100,6 +100,7 @@ The emulator shows these as the radio does, and `tools/preflight.py` names them:
 | REG_68 | CTCSS scan result | the carrier's tone |
 | REG_32 bit 0, REG_0D/0E | Frequency scan on / strongest carrier found (10 Hz) | from the air |
 | REG_40 bit 12, REG_50 bit 15 | Deviation on, transmit audio muted | `bk0 TxPower` says NO-DEVIATION or MUTED |
+| REG_58 bit 0, REG_59 bits 11, 12, REG_5D | FSK modem on, to transmit, to receive; packet length | a packet is sent or heard only so |
 | REG_00 write bit 15 | Soft reset | power-on values (BK4819 V3 register list) |
 | others | — | plain storage |
 

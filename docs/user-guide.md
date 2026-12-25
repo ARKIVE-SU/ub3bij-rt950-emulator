@@ -214,7 +214,8 @@ level (`--dbm`, default −73 dBm), and TX CTCSS tone are placed into the other 
 New non-empty DAC recordings (`play_<n>.wav`) are automatically streamed to the receiver's `adc1` input unless
 `--no-audio` is passed. Words written to either BK4829's FSK TX FIFO (`REG_5F`) during TX are also automatically
 popped via `PopFskTxHex` and delivered to a tuned receiver via `SendFsk` unless `--no-fsk` is passed (`fsk_forwarded`
-in `--json`).
+in `--json`). As on the radio, a packet leaves only with the modem on to transmit (REG_58 bit 0, REG_59 bit 11), and is heard
+only by a firmware that has it on to receive (REG_58 bit 0, REG_59 bit 12), up to the length in REG_5D; each line says which.
 
 PC keyboard: `0`–`9` `*` `#`; Enter = MENU; Esc / Backspace = EXIT; arrows = UP / DOWN / LEFT / RIGHT;
 `[` / `]` = rotary encoder CCW / CW; `V` = V/M;

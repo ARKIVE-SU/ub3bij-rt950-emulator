@@ -372,6 +372,9 @@ static void bk4829_rx_146520(void) {
     bk4829_write0(0x70u, 0x0000u);  // TONE1 off
     bk4829_write0(0x36u, 0x003Fu);  // PA bias 0
     bk4829_write0(0x30u, 0xBFF1u);  // RX enable
+    bk4829_write0(0x5Du, 0x0300u);  // data packets of 4 bytes
+    bk4829_write0(0x58u, 0x0001u);  // modem on, plain FSK
+    bk4829_write0(0x59u, 0x1000u);  // listen for a packet
 }
 
 static void bk4829_tx_146520(void) {
@@ -419,6 +422,10 @@ static void handle_cmd(const char *cmd) {
         uart4_puts("MODE: TX 146.520\r\n");
     } else if (str_eq(cmd, "fsktx")) {
         bk4829_tx_146520();
+        bk4829_write0(0x70u, 0x00E0u);  // the modem's tone generator and its gain
+        bk4829_write0(0x72u, 0x3065u);  // 1200 baud (Hz x 10.32444)
+        bk4829_write0(0x5Du, 0x0300u);  // 4 bytes
+        bk4829_write0(0x58u, 0x0001u);  // modem on, plain FSK
         bk4829_write0(0x59u, 0x8800u);  // clear FSK TX FIFO + TX enable
         bk4829_write0(0x59u, 0x0800u);
         bk4829_write0(0x5Fu, 0xCAFEu);

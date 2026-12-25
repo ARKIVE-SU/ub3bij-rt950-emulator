@@ -189,7 +189,7 @@ def main():
                             else:
                                 dst_chip, lvl = None, -128.0
                             if dst_chip:
-                                dst_mon.do('%s SendFsk "%s"' % (dst_chip, hex_pkt))
+                                said = dst_mon.do('%s SendFsk "%s"' % (dst_chip, hex_pkt)).strip().strip('"')
                                 fsk_forwarded.append({
                                     "t": round(vtime, 3),
                                     "src": src_lbl,
@@ -198,9 +198,10 @@ def main():
                                     "dst_chip": dst_chip,
                                     "hex": hex_pkt,
                                     "rx_dbm": lvl,
+                                    "result": said,
                                 })
-                                print("[t=%.2fs] %s FSK -> %s (%s): %s (rx=%.1f dBm)" % (
-                                    vtime, src_lbl, dst_lbl, dst_chip, hex_pkt, lvl))
+                                print("[t=%.2fs] %s FSK -> %s (%s): %s (rx=%.1f dBm), %s" % (
+                                    vtime, src_lbl, dst_lbl, dst_chip, hex_pkt, lvl, said))
 
                     if cur != prev and prev[0] and not cur[0]:
                         dst_mon.do("bk0 Remove %d" % prev[1])
