@@ -83,6 +83,10 @@ The emulator shows these as the radio does, and `tools/preflight.py` names them:
 - **Watchdog:** Ferrite and Hiram run it at 6.5 s. A firmware that hangs is restarted; CRM_CTRLSTS bit 29 tells it why.
   `wdt Status` shows it, `wdt Bites false` only reports.
 
+- **Clock enables and resets** (CRM 0x0C to 0x1C): a timer, ADC, DAC or DMA whose clock the firmware switches off takes no writes
+  and reads 0; a block reset restores its registers. A clock that was never switched on is not held against the firmware:
+  on the radio the bootloader may have done it. `crm Gated` tells.
+
 ## BK4829 registers the models answer
 
 | Register | Meaning | Model |

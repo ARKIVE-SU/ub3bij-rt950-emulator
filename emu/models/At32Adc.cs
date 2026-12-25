@@ -60,7 +60,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         public void Reset()
         {
             // The board stays as it is when the MCU restarts: channel voltages, battery, temperature.
-            regs.Clear();
+            regs.Clear(); step = 0;
             toneHz1 = 0; toneHz2 = 0; toneAmp = 0; phase1 = 0; phase2 = 0;
             batTick = 0;
             UpdateClock();
@@ -69,7 +69,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private void UpdateClock()
         {
             var c2 = Get(0x08);
-            bool need = batteryAuto || ((c2 & 1) != 0 && (c2 & (1u << 8)) != 0 && (c2 & (1u << 20)) != 0 && ((c2 >> 17) & 7) == 5);
+            bool need = batteryAuto || (clocked && (c2 & 1) != 0 && (c2 & (1u << 8)) != 0 && (c2 & (1u << 20)) != 0 && ((c2 >> 17) & 7) == 5);
             if(need == tickEnabled) { return; }
             tickEnabled = need;
             if(need) { machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_adc")); }
@@ -279,9 +279,12 @@ namespace Antmicro.Renode.Peripherals.Analog
                 }
             }
             var c2 = Get(0x08);
-            if((c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0 || ((c2 >> 17) & 7) != 5) { return; }
+            if(!clocked || (c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0 || ((c2 >> 17) & 7) != 5) { return; }
             var b = (ulong)Tmr4Base;
             if((machine.SystemBus.ReadDoubleWord(b) & 1) == 0) { return; }
+            // The trigger is TMR4's channel 4 event: the channel must be on (CCTRL C4EN) and its output must toggle (CM2 C4OCTRL).
+            uint c4 = (machine.SystemBus.ReadDoubleWord(b + 0x1C) >> 12) & 7;
+            if((machine.SystemBus.ReadDoubleWord(b + 0x20) & (1u << 12)) == 0 || c4 == 0 || c4 == 4 || c4 == 5) { return; }
             var div = machine.SystemBus.ReadDoubleWord(b + 0x28) & 0xFFFF;
             var pr = machine.SystemBus.ReadDoubleWord(b + 0x2C) & 0xFFFF;
             adcRate = TimerClockHz / ((div + 1.0) * (pr + 1.0));
@@ -302,15 +305,27 @@ namespace Antmicro.Renode.Peripherals.Analog
         private bool streamLoop;
         private string streamName;
 
+        /// <summary>The block has its clock (At32Crm.cs). Without one it takes no writes and reads 0.</summary>
+        public bool Clocked
+        {
+            get { return clocked; }
+            set { if(value == clocked) { return; } clocked = value; UpdateClock(); }
+        }
+        /// <summary>Writes lost because the clock was off.</summary>
+        public int LostWrites { get; private set; }
+        private bool clocked = true;
+
         public uint ReadDoubleWord(long offset)
         {
-            if(offset == 0x4C) { Set(0x00, Get(0x00) & ~(1u << 1)); return Conv((int)(Get(0x34) & 0x1F)); }   // ODT: clears OCCE
+            if(!clocked) { return 0; }
+            if(offset == 0x4C) { Set(0x00, Get(0x00) & ~(1u << 1)); return Conv(Next()); }   // ODT: clears OCCE
             if(offset >= 0x3C && offset <= 0x48) { return Conv((int)((Get(0x38) >> 15) & 0x1F)); }                     // PDT1..4
             return Get(offset);
         }
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(!clocked) { LostWrites++; return; }
             switch(offset)
             {
             case 0x00: Set(0x00, Get(0x00) & value); break;                            // STS: write 0 to clear
@@ -327,6 +342,17 @@ namespace Antmicro.Renode.Peripherals.Analog
             default: Set(offset, value); break;
             }
         }
+
+        // The channel of this conversion: the first of the ordinary sequence, or with SQEN (CTRL1 bit 8) each of its
+        // OCLEN + 1 (OSQ1 <23:20>) in turn: OSQ3 0x34 holds 1-6, OSQ2 0x30 holds 7-12, OSQ1 0x2C holds 13-16.
+        private int Next()
+        {
+            if((Get(0x04) & (1u << 8)) == 0) { step = 0; return (int)(Get(0x34) & 0x1F); }
+            int k = step;
+            step = k >= (int)((Get(0x2C) >> 20) & 0xF) ? 0 : k + 1;
+            return (int)((Get(0x34 - 4 * (k / 6)) >> (5 * (k % 6))) & 0x1F);
+        }
+        private int step;
 
         private uint Get(long o) { uint v; regs.TryGetValue(o, out v); return v; }
         private void Set(long o, uint v) { regs[o] = v; }

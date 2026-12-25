@@ -389,6 +389,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 ```bash
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
 python tools/check_radio_chip.py      # the BK4829's settings change sound, frequency, CTCSS, DTMF, packets
+python tools/check_mcu_blocks.py      # clock enables, block resets, timer outputs, ADC sequences
 python tools/check_bad_input.py       # wrong names and paths give a message, the emulator keeps running
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
@@ -459,7 +460,7 @@ Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and 
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `AudioStatus` (vol, mute, SSB BFO/BW) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `StationAudio freq rssi snr "PS" "RT" "file.wav"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `BatteryAuto true/false` · `BatteryBaseMv mv` · `BatterySagMv mv` · `BatteryDrainMvPerSec r` · `BatteryCharge true/false` · `ChargeRateMvPerSec r` · `BatteryMaxMv mv` · `BatteryStatus` · `TempC deg` · `TempStatus` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
-| `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `HextHz` |
+| `crm` (clocks) | `Clocks` (sclk / ahb / apb1 / apb2 now) · `Gated` (blocks switched off, writes lost without a clock, block resets) · `HextHz` |
 | `dma1`, `dma2` | `Status` · `Transfers` |
 | `timer3`, `timer8` | `Lazy` · `Frequency` |
 | `flashCtrl` | `Erases` |

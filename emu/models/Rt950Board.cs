@@ -123,9 +123,25 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             uint ctrl1 = machine.SystemBus.ReadDoubleWord(timerBase);
             uint pr = machine.SystemBus.ReadDoubleWord(timerBase + 0x2C) & 0xFFFF;
             uint cc = machine.SystemBus.ReadDoubleWord(timerBase + ccOffset) & 0xFFFF;
-            if((ctrl1 & 1) != 0 && pr > 0 && cc > 0)
+            // The pin follows the timer when the channel is an enabled output (CCTRL), and on TMR1/TMR8 when the main
+            // output is on as well (BRK OEN); CMx OCTRL says how: PWM A 6, PWM B 7, forced low 4, forced high 5.
+            int ch = (int)(ccOffset - 0x34) / 4;
+            uint cce = machine.SystemBus.ReadDoubleWord(timerBase + 0x20) >> (4 * ch);
+            uint cm = machine.SystemBus.ReadDoubleWord(timerBase + (ch < 2 ? 0x18UL : 0x1CUL)) >> (8 * (ch & 1));
+            bool main = timerBase != 0x40013400UL || (machine.SystemBus.ReadDoubleWord(timerBase + 0x44) & 0x8000) != 0;
+            if((ctrl1 & 1) != 0 && pr > 0 && (cce & 1) != 0 && (cm & 3) == 0)
             {
-                return Math.Min(100, (int)Math.Round(100.0 * cc / (pr + 1.0)));
+                if(!main) { return 0; }
+                double on = Math.Min(1.0, cc / (pr + 1.0));
+                switch((cm >> 4) & 7)
+                {
+                case 6: break;
+                case 7: on = 1.0 - on; break;
+                case 5: on = 1.0; break;
+                default: on = 0.0; break;
+                }
+                if((cce & 2) != 0) { on = 1.0 - on; }                      // CxP: active low
+                return (int)Math.Round(100.0 * on);
             }
             return ReadPin(gpioPort, gpioPin) > 0 ? 100 : 0;
         }

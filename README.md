@@ -160,11 +160,13 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
   its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
   run at 0.6 to 2.8 of real time. With keys pressed all the time the nine firmwares measured run at 1.6 to 3.4. A firmware
   that draws through a routine the emulator does not recognise is slower while it draws. Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
-- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 251
-  (92%) do something in the emulator: they change a level, an event, the sound or the picture, or what the emulator
+- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 237
+  (87%) do something in the emulator: they change a level, an event, the sound or the picture, or what the emulator
   calculates from them (panel voltages, the voice on the air). The rest are kept without effect: nine BK4829 registers
-  nobody has described publicly, seven of its fine adjustments, the gamma and fine timing of the display, and one CRC setting.
-  `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for your firmware; `--deep` presses every key first.
+  nobody has described publicly, seven of its fine adjustments, the gamma and fine timing of the display, and 15 processor
+  registers such as ADC sampling times. `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for your firmware;
+  `--deep` presses every key first. (0.2.13 and 0.2.14 said 79% and 92%: that count took every known processor
+  register as working. Counted as now, they were 69% and 82%.)
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in,
   passed through the filters and gains the firmware has set.

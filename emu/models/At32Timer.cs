@@ -47,8 +47,19 @@ namespace Antmicro.Renode.Peripherals.Timers
             Update();
         }
 
+        /// <summary>The block has its clock (At32Crm.cs). Without one it takes no writes and reads 0.</summary>
+        public bool Clocked
+        {
+            get { return clocked; }
+            set { if(value == clocked) { return; } Fold(); clocked = value; Program(); }
+        }
+        /// <summary>Writes lost because the clock was off.</summary>
+        public int LostWrites { get; private set; }
+        private bool clocked = true;
+
         public uint ReadDoubleWord(long offset)
         {
+            if(!clocked) { return 0; }
             switch(offset)
             {
             case 0x00: return ctrl1;
@@ -72,6 +83,7 @@ namespace Antmicro.Renode.Peripherals.Timers
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(!clocked) { LostWrites++; return; }
             // Fold moves cnt, so it must be followed by Program (which re-arms the event), or there must be no event (lazy).
             if(lazy || Counting(offset)) { Fold(); }
             switch(offset)
@@ -161,7 +173,7 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             machine.ClockSource.TryRemoveClockEntry(OnEvent);
             scheduledDelta = 0;
-            running = (ctrl1 & 1) != 0;
+            running = clocked && (ctrl1 & 1) != 0;
             baseTime = Now();
             bool dmaOvf = DmaOnOverflow();
             uint irqMask = iden & 0x5F;

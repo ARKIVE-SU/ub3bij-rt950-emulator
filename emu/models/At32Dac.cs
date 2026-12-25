@@ -37,7 +37,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         public uint Dor2 => dor[1];
         public long Samples { get; private set; }
 
-        public void Reset() { ctrl = 0; dor[0] = dor[1] = 0; triIdleMs = 0; UpdateClock(); }
+        public void Reset() { if(writer != null && auto) { Close(); } ctrl = 0; dor[0] = dor[1] = 0; triIdleMs = 0; UpdateClock(); }
 
         private void UpdateClock()
         {
@@ -55,8 +55,19 @@ namespace Antmicro.Renode.Peripherals.Analog
             else { machine.ClockSource.TryRemoveClockEntry(Tick); }
         }
 
+        /// <summary>The block has its clock (At32Crm.cs). Without one it takes no writes and reads 0.</summary>
+        public bool Clocked
+        {
+            get { return clocked; }
+            set { if(value == clocked) { return; } clocked = value;  }
+        }
+        /// <summary>Writes lost because the clock was off.</summary>
+        public int LostWrites { get; private set; }
+        private bool clocked = true;
+
         public uint ReadDoubleWord(long offset)
         {
+            if(!clocked) { return 0; }
             switch(offset)
             {
             case 0x00: return ctrl;
@@ -68,6 +79,7 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(!clocked) { LostWrites++; return; }
             switch(offset)
             {
             case 0x00:

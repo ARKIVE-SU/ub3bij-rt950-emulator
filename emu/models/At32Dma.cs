@@ -39,8 +39,19 @@ namespace Antmicro.Renode.Peripherals.DMA
             for(int i = 0; i < n; i++) { Connections[i].Unset(); }
         }
 
+        /// <summary>The block has its clock (At32Crm.cs). Without one it takes no writes and reads 0.</summary>
+        public bool Clocked
+        {
+            get { return clocked; }
+            set { if(value == clocked) { return; } clocked = value;  }
+        }
+        /// <summary>Writes lost because the clock was off.</summary>
+        public int LostWrites { get; private set; }
+        private bool clocked = true;
+
         public uint ReadDoubleWord(long offset)
         {
+            if(!clocked) { return 0; }
             if(offset == 0x00) { return sts; }
             int i; long r;
             if(!Reg(offset, out i, out r)) { return 0; }
@@ -56,6 +67,7 @@ namespace Antmicro.Renode.Peripherals.DMA
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(!clocked) { LostWrites++; return; }
             if(offset == 0x04)
             {
                 for(int k = 0; k < n; k++) { if((value & (1u << (4 * k))) != 0) { value |= 0xFu << (4 * k); } }   // GL clears all four
@@ -87,7 +99,7 @@ namespace Antmicro.Renode.Peripherals.DMA
         public void OnGPIO(int number, bool value)
         {
             int i = number - 1;
-            if(!value || i < 0 || i >= n) { return; }
+            if(!clocked || !value || i < 0 || i >= n) { return; }
             var c = ch[i];
             if((c.Ctrl & 1) == 0 || (c.Ctrl & (1u << 14)) != 0 || c.Left == 0) { return; }
             Item(i);

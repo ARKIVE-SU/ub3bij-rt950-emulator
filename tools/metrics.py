@@ -97,6 +97,23 @@ def plain_memory():
             if a[0] in "4E"}
 
 
+# Processor registers the models take and give back, but do nothing with. Read from the models by hand: when a model
+# learns one, take it out of here.
+KEPT = {
+    "adc": (0x0C, 0x10),                             # sampling times: a conversion takes no time
+    "afio": (0x24, 0x2C),                            # pin routing of blocks the emulator wires directly
+    "crm": (0x08, 0x28),                             # clock interrupts, Ethernet reset
+    "timer": (0x08, 0x30, 0x48),                     # slave mode, repetition counter, DMA burst
+    "timer3": (0x18, 0x1C, 0x20), "timer6": (0x18, 0x1C, 0x20), "timer7": (0x18, 0x1C, 0x20),   # outputs that lead nowhere
+    "flashCtrl": (0x00, 0xCC),                       # wait states
+    "spi": (0x1C,), "usart": (0x14,),                # I2S; DMA and flow control
+}
+
+
+def only_kept(part, offset):
+    return offset in KEPT.get(part.rstrip("0123456789"), ()) + KEPT.get(part, ())
+
+
 KEYS = "MENU UP DOWN LEFT RIGHT SLOT EXIT VM 1 2 3 4 5 6 7 8 9 STAR 0 HASH".split()
 
 
@@ -161,7 +178,7 @@ def coverage(image, name="metrics", deep=False):
     os.remove(log)                                              # up to 200 MB
     show = lambda regs: sorted("%s+%02X" % r if r[1] or not r[0].startswith("0x") else r[0] for r in regs)  # noqa: E731
     touched |= missing
-    stored = {r for r in touched - missing if r[0] in memory}
+    stored = {r for r in touched - missing if r[0] in memory or only_kept(*r)}
     res["MCU"] = {"works": show(touched - missing - stored), "stored": show(stored), "missing": show(missing)}
     return res
 

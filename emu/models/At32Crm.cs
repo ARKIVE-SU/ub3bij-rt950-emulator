@@ -50,6 +50,56 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             regs[0x24] = 0x0C000000 | NextReset;
             NextReset = 0;
             applied = -1;
+            foreach(var n in off) { Set(n, "Clocked", true); }
+            off.Clear();
+        }
+
+        // Block enables (AHBEN 0x14, APB2EN 0x18, APB1EN 0x1C) and resets (APB2RST 0x0C, APB1RST 0x10).
+        // A block whose enable was never written counts as clocked: on the radio the bootloader, which the emulator
+        // skips, may have switched it on. Only a firmware that switches a clock off itself loses the block.
+        private static readonly Dictionary<long, string[]> Blocks = new Dictionary<long, string[]>
+        {
+            { 0x14, new[] { "0 dma1", "1 dma2" } },
+            { 0x18, new[] { "9 adc1", "10 adc2", "12 spi1", "13 timer8", "14 usart1", "15 adc3" } },
+            { 0x1C, new[] { "0 timer2", "1 timer3", "2 timer4", "4 timer6", "5 timer7", "14 spi2", "17 usart2", "18 usart3", "19 usart4", "20 usart5", "29 dac" } },
+        };
+
+        private void Gate(long offset, uint was, uint now)
+        {
+            bool reset = offset < 0x14;
+            foreach(var b in Blocks[offset == 0x0C ? 0x18 : offset == 0x10 ? 0x1C : offset])
+            {
+                var p = b.Split(' ');
+                uint bit = 1u << int.Parse(p[0]);
+                if(((was ^ now) & bit) == 0) { continue; }
+                if(reset)
+                {
+                    IPeripheral block;
+                    if((now & bit) != 0 && machine.TryGetByName("sysbus." + p[1], out block)) { block.Reset(); Resets++; }
+                }
+                else if(p[1][0] != 's' && p[1][0] != 'u')                  // Renode's own SPI and UART cannot be switched off
+                {
+                    Set(p[1], "Clocked", (now & bit) != 0);
+                    if((now & bit) != 0) { off.Remove(p[1]); } else { off.Add(p[1]); }
+                }
+            }
+        }
+        private readonly HashSet<string> off = new HashSet<string>();
+        public int Resets { get; private set; }
+
+        /// <summary>Blocks the firmware has switched off, and writes lost because a block had no clock.</summary>
+        public string Gated()
+        {
+            var lost = "";
+            foreach(var n in new[] { "dma1", "dma2", "adc1", "adc2", "adc3", "timer2", "timer3", "timer4", "timer6", "timer7", "timer8", "dac" })
+            {
+                IPeripheral p;
+                if(!machine.TryGetByName("sysbus." + n, out p)) { continue; }
+                var pi = p.GetType().GetProperty("LostWrites");
+                var k = pi == null ? 0 : (int)pi.GetValue(p);
+                if(k > 0) { lost += string.Format(" {0}:{1}", n, k); }
+            }
+            return string.Format("off: {0}; lost writes:{1}; block resets {2}", off.Count == 0 ? "none" : string.Join(" ", off), lost == "" ? " none" : lost, Resets);
         }
 
         public uint ReadDoubleWord(long offset)
@@ -75,7 +125,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 value = (value & 0x00FFFFFF) | ((value & (1u << 24)) != 0 ? 0 : Get(0x24) & 0xFF000000);
             }
+            var was = Get(offset);
             regs[offset] = value;
+            if(offset == 0x0C || offset == 0x10 || (offset >= 0x14 && offset <= 0x1C)) { Gate(offset, was, value); return; }
             if(offset == 0x00 || offset == 0x04 || offset == 0x30 || offset == 0x54) { Apply(); }
         }
 
