@@ -373,6 +373,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 
 ```bash
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
+python tools/check_bad_input.py       # wrong names and paths give a message, the emulator keeps running
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
 python tools/hw_lint.py work/ferrite-0.9.14/mcu.bin --spi work/ferrite-0.9.14/spi-cal.img --ptt

@@ -31,6 +31,7 @@ CASES = {
     "hiram":     ("hiram-tx", 6, ['0|keypad Press "HASH" 150', "1|"]),
     "rad950":    ("rad950-ferrite-0.9.8-1e26f14-tx-FROM-SOURCE-unsigned", 5, []),
     "nicai950":  ("nicai950", 5, []),
+    "cec-dock":  ("cec-dock-beta0.6.0", 5, []),
     "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
     "pocketfox-ssb": ("pocketfox-ssb", 5, []),   # with a dummy SSB patch: FT8 screen instead of "no SSB patch"
     # stock with the full flash dump of a real 4 MB radio (yours: work/stock-dump/spi.img): real fonts, voice prompts, PTT
