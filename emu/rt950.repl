@@ -79,8 +79,8 @@ gpioPortF: GPIOPort.At32GpioPort @ sysbus <0x40011C00, +0x400>
 
 gpioPortG: GPIOPort.At32GpioPort @ sysbus <0x40012000, +0x400>
 
-// IOMUX (Renode's F1 AFIO): routes each port's pins to EXINT lines
-afio: GPIOPort.STM32F1AFIO @ sysbus 0x40010000
+// IOMUX (Renode's F1 AFIO plus the AT32 remap registers, At32Wdt.cs): routes each port's pins to EXINT lines
+afio: Miscellaneous.At32Iomux @ sysbus 0x40010000
     gpioPorts: [gpioPortA, gpioPortB, gpioPortC, gpioPortD, gpioPortE, gpioPortF, gpioPortG]
     [0-15] -> exti@[0-15]
 
@@ -222,9 +222,8 @@ adc3: Analog.At32Adc @ sysbus <0x40013C00, +0x400>
 // DWT cycle counter: firmwares busy-wait on CYCCNT (0xE0001004); our Dwt.cs
 dwt: Miscellaneous.Dwt @ sysbus <0xE0001000, +0x1000>
 
-// watchdog (WDT 0x40003000): accepts kicks, never bites
-wdt: Memory.MappedMemory @ sysbus 0x40003000
-    size: 0x400
+// watchdog: a firmware that starts it and stops feeding it is restarted (At32Wdt.cs)
+wdt: Miscellaneous.At32Wdt @ sysbus <0x40003000, +0x400>
 
 // factory information block (flash size, 96-bit UID, user system data) and DEBUG IDCODE; run.py writes the values
 sysInfo: Memory.MappedMemory @ sysbus 0x1FFFF000
@@ -250,6 +249,10 @@ spiFlash: SPI.W25qFlash @ spi2
 
 gpioPortB:
     12 -> spiFlash@0
+
+// block reads for the firmware fast paths (run.py); outside the chip's own addresses
+flashPort: SPI.Rt950FlashPort @ sysbus <0x5FFF0300, +0x10>
+    flash: spiFlash
 
 // ---- display: ST7789V, 8080 8-bit; data PD8-PD15, WR PD0, CS PD1, D/C PD3 (Ferrite board.rs; JKI757 display.md) ----
 lcd: Miscellaneous.Rt950Lcd @ sysbus <0x5FFF0200, +0x20>

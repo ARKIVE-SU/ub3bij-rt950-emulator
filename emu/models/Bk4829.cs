@@ -131,6 +131,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
         public string Stats() { return string.Format("reads {0}, writes {1}", Reads, Writes); }
+        /// <summary>Registers the firmware has read and written so far, for tools/metrics.py coverage.</summary>
+        public string Used()
+        {
+            var r = ""; var w = "";
+            for(int i = 0; i < 128; i++) { if(wasRead[i]) { r += i.ToString("X2") + " "; } if(wasWritten[i]) { w += i.ToString("X2") + " "; } }
+            return "read: " + r + "| written: " + w;
+        }
+        private readonly bool[] wasRead = new bool[128], wasWritten = new bool[128];
 
         // ---- the 3-wire bus, as a small state machine ----
         // Address phase: 8 bits in on SCK rising edges (bit 7 = read). Write: 16 more bits in, stored after the last.
@@ -168,7 +176,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     phase = Phase.ReadOut;
                     readValue = ReadReg(reg);
-                    Reads++;
+                    Reads++; wasRead[reg] = true;
                     if(Trace) { this.Log(LogLevel.Info, "BK read  0x{0:X2} = 0x{1:X4}", reg, readValue); }
                 }
                 else { phase = Phase.WriteData; word = 0; }
@@ -204,7 +212,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if((regs[0x59] & 0x0800) != 0) { Raise(14); Raise(15); }
                     }
                 }
-                Writes++;
+                Writes++; wasWritten[reg] = true;
                 phase = Phase.Done;
                 if(Trace) { this.Log(LogLevel.Info, "BK write 0x{0:X2} = 0x{1:X4}", reg, word & 0xFFFF); }
             }
@@ -346,6 +354,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 clean.Append(ch);
             }
             if(clean.Length < 2) { return; }
+            if(!System.Text.RegularExpressions.Regex.IsMatch(clean.ToString(), "^[0-9A-Fa-f]+$"))
+            {
+                throw new Antmicro.Renode.Exceptions.RecoverableException("not hex: " + hex);
+            }
             var byteCount = (clean.Length + 1) / 2;
             var bytes = new byte[byteCount + (byteCount & 1)];
             for(var i = 0; i < byteCount; i++)
@@ -488,8 +500,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var mi = per.GetType().GetMethod("Stream", new[] { typeof(string), typeof(bool) });
             if(mi != null)
             {
-                mi.Invoke(per, new object[] { path, false });
-                activeAirWav = path;
+                activeAirWav = path;                 // also when it fails: not tried again and again
+                try { mi.Invoke(per, new object[] { path, false }); }
+                catch(Exception e) { this.Log(LogLevel.Error, "no air audio: {0}", (e.InnerException ?? e).Message); return; }
                 if(Trace) { this.Log(LogLevel.Info, "BK air audio -> adc1: {0}", path); }
             }
         }
@@ -580,7 +593,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             string tier;
             if(dac2 > 0) { tier = dac2 < 1500 ? "LOW" : (dac2 < 2700 ? "MID" : "HIGH"); }
             else { tier = bias < 90 ? "LOW" : (bias < 170 ? "MID" : "HIGH"); }
-            return string.Format("TX {0} bias={1} g1={2} g2={3} dac2={4}", tier, bias, g1, g2, dac2);
+            var voice = (regs[0x40] & 0x1000) == 0 ? " NO-DEVIATION" : (regs[0x50] & 0x8000) != 0 ? " MUTED" : "";
+            return string.Format("TX {0} bias={1} g1={2} g2={3} dac2={4}{5}", tier, bias, g1, g2, dac2, voice);
         }
 
         public string RadioPower()
@@ -662,7 +676,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void SignalDcs(long hz, double dbm, string dcs)
         {
             uint w; bool neg;
-            if(!ParseDcs(dcs, out w, out neg)) { throw new ArgumentException("bad DCS code: " + dcs); }
+            if(!ParseDcs(dcs, out w, out neg)) { throw new Antmicro.Renode.Exceptions.RecoverableException("bad DCS code: " + dcs); }
             lock(air) { air[hz] = new Carrier { Dbm = dbm, Tone = 0, Wav = null, DcsWord = w, DcsNeg = neg }; }
             Update();
         }
@@ -689,6 +703,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(s.StartsWith("D") && s.Length > 1) { s = s.Substring(1); }
             if(s.EndsWith("I") || s.EndsWith("R")) { neg = true; s = s.Substring(0, s.Length - 1); }
             else if(s.EndsWith("N")) { neg = false; s = s.Substring(0, s.Length - 1); }
+            if(!System.Text.RegularExpressions.Regex.IsMatch(s, "^(0X[0-9A-F]{1,8}|[0-7]{1,3})$")) { return false; }
             if(s.StartsWith("0X"))
             {
                 word = Convert.ToUInt32(s.Substring(2), 16) & 0x7FFFFFu;

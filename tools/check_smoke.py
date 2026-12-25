@@ -613,6 +613,33 @@ def main():
                 assert not lost, "%s/%s uses undefined names: %s" % (sub, name, sorted(lost))
     print("OK  no program uses a name that is defined nowhere")
 
+    # Measuring tool, several monitor commands in one line, the main-loop finder
+    import metrics
+    import run
+    import webui
+    knows = metrics.acted_on()
+    assert {"00", "30", "38", "67"} <= knows["BK4829"] and "10" not in knows["BK4829"], sorted(knows["BK4829"])
+    assert {"11", "21", "29", "2C", "3A"} <= knows["display"] and "E0" not in knows["display"]
+    assert "wdt" not in metrics.plain_memory()
+
+    class Line(webui.Monitor):
+        def __init__(self, answer):
+            self.answer = answer
+
+        def do(self, line):
+            self.line = line
+            return self.answer
+
+    m = Line("1\n~~\n\n~~\n\"RX\"\n")
+    assert m.do_many(["a", "b", "c"]) == ["1", "", "RX"] and m.line.count(";") == 4
+    try:
+        Line("1\n~~\nNo such command").do_many(["a", "b", "c"])
+        raise SystemExit("do_many hid a failed command")
+    except RuntimeError:
+        pass
+    assert run.main_loop(b"\x00\xbf" * 400) is None
+    print("OK  metrics.py, Monitor.do_many and the main-loop finder")
+
     print("ALL SMOKE CHECKS PASSED")
 
 

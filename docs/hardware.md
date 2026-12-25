@@ -73,6 +73,16 @@ The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM reg
 (PLL source and multiplier, AHB/APB dividers). Stock, Ferrite, Hiram and nicAI950 run at **120 MHz**; PocketFox at
 **240 MHz** (HEXT 8 MHz / 2 × 60).
 
+## What a firmware must do that is easy to forget
+
+The emulator shows these as the radio does, and `tools/preflight.py` names them:
+
+- **Display:** wake it (0x11), switch it on (0x29) and send 0x21. Every working firmware sends 0x21; without it this panel is
+  expected to show negative colours. After its reset the panel takes 18-bit pixels until 0x3A says 16-bit (0x55).
+- **Knob:** PB4 belongs to JTAG after a reset. Free it with SWJTAG = 010 in IOMUX_REMAP (0x40010004) or REMAP7.
+- **Watchdog:** Ferrite and Hiram run it at 6.5 s. A firmware that hangs is restarted; CRM_CTRLSTS bit 29 tells it why.
+  `wdt Status` shows it, `wdt Bites false` only reports.
+
 ## BK4829 registers the models answer
 
 | Register | Meaning | Model |
@@ -89,6 +99,7 @@ The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM reg
 | REG_07 / REG_51 | CTCSS tone (`CTC1` = Hz × 20.64888, mode `<15:13>` = 0) & mode (`REG_51<12>`) | `CTC1` kept separate from `CTC2` (`0x21CD`) writes; compared with carrier tone when `REG_51<12>` = 1 |
 | REG_68 | CTCSS scan result | the carrier's tone |
 | REG_32 bit 0, REG_0D/0E | Frequency scan on / strongest carrier found (10 Hz) | from the air |
+| REG_40 bit 12, REG_50 bit 15 | Deviation on, transmit audio muted | `bk0 TxPower` says NO-DEVIATION or MUTED |
 | REG_00 write bit 15 | Soft reset | power-on values (BK4819 V3 register list) |
 | others | — | plain storage |
 

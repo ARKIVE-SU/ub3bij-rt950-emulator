@@ -30,6 +30,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         public long Size => 0x400;
+        /// <summary>CTRLSTS flag that says why the chip is about to restart (At32Wdt.cs sets bit 29).</summary>
+        public static uint NextReset;
         public long HextHz { get; set; } = 8000000;
         public double MipsScale
         {
@@ -45,7 +47,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             regs.Clear();
             regs[0x00] = 0x00000083;
-            regs[0x24] = 0x0C000000;
+            regs[0x24] = 0x0C000000 | NextReset;
+            NextReset = 0;
             applied = -1;
         }
 
@@ -68,6 +71,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(offset == 0x24)                             // the reset flags are read-only; bit 24 clears them
+            {
+                value = (value & 0x00FFFFFF) | ((value & (1u << 24)) != 0 ? 0 : Get(0x24) & 0xFF000000);
+            }
             regs[offset] = value;
             if(offset == 0x00 || offset == 0x04 || offset == 0x30 || offset == 0x54) { Apply(); }
         }

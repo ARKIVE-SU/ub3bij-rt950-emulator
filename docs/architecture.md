@@ -38,6 +38,7 @@ it models, where the facts came from, and its monitor commands.
 
 | Model | Why we wrote it |
 |---|---|
+| `At32Wdt.cs` | Watchdog that restarts a firmware which stops feeding it; pin remap registers (JTAG off or on) |
 | `At32Crm.cs` | Clock tree from the registers; pushes frequencies to SysTick, timers, ADC/DAC pacing and the CPU's MIPS |
 | `At32Timer.cs` | TMR3/TMR8. Renode's STM32_Timer lost counter writes made while stopped and set the update flag despite OVFS; Ferrite's time driver depends on both. Has a lazy mode: a timer with no interrupt enabled (the 31.7 kHz backlight PWM) is computed from virtual time instead of ticking |
 | `At32GpioPort.cs` | Renode's F1 GPIO port with fixes: bit-banged inputs (SDA reads) reach the CPU; alternate-function input pins read back |

@@ -147,6 +147,18 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
             else:
                 add("FAIL", "display_activity", "nothing drawn on the screen in %.1f s" % (seconds + 5))
 
+        panel = mon.do("lcd Panel").strip()
+        if px > 0:
+            if "asleep" in panel or " off" in panel:
+                add("FAIL", "display_on", "the panel was never woken (command 0x11) or switched on (0x29): the radio's screen stays black")
+            elif "negative" in panel:
+                add("WARN", "display_on", "no inversion command (0x21): this radio's panel shows negative colours without it")
+            else:
+                add("OK", "display_on", "awake, on, true colours")
+        pb4 = (_to_int(mon.do("sysbus ReadDoubleWord 0x40010C00")) >> 16) & 0xF
+        if pb4 != 4 and "True" not in mon.do("afio JtagFreed"):
+            add("WARN", "knob_pins", "PB4 (the knob) is set up but still belongs to JTAG: free it with SWJTAG in IOMUX_REMAP or REMAP7")
+
         for chip in ("bk0", "bk1"):
             r30 = _to_int(mon.do("%s Peek 0x30" % chip))
             r36 = _to_int(mon.do("%s Peek 0x36" % chip))

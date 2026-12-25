@@ -46,6 +46,9 @@ mcp = FastMCP("rt950-emulator", instructions=(
     "transmit on/off and frequency): it verifies firmware logic, not RF performance."))
 
 
+run.long_session()
+
+
 class Session:
     def __init__(self):
         self.proc = None

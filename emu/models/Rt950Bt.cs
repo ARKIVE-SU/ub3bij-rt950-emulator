@@ -51,7 +51,11 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             if(string.IsNullOrWhiteSpace(hex)) { return; }
             var clean = hex.Replace(" ", "").Replace(":", "").Replace("-", "");
-            if((clean.Length & 1) != 0) { throw new ArgumentException("hex length must be even: " + hex); }
+            if((clean.Length & 1) != 0) { throw new Antmicro.Renode.Exceptions.RecoverableException("hex length must be even: " + hex); }
+            foreach(var c in clean)
+            {
+                if(!Uri.IsHexDigit(c)) { throw new Antmicro.Renode.Exceptions.RecoverableException("not hex: " + hex); }
+            }
             var buf = new byte[clean.Length / 2];
             for(int i = 0; i < buf.Length; i++)
             {

@@ -115,7 +115,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         public void Stream(string path) { Stream(path, false); }
         public void Stream(string path, bool loop)
         {
-            using(var br = new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
+            using(var br = new System.IO.BinaryReader(Antmicro.Renode.Peripherals.Miscellaneous.HostFile.Open(path)))
             {
                 br.ReadBytes(12);
                 int ch = 1, bits = 16; srcRate = 48000; short[] data = null;
@@ -125,14 +125,16 @@ namespace Antmicro.Renode.Peripherals.Analog
                     if(id == "fmt ") { br.ReadInt16(); ch = br.ReadInt16(); srcRate = br.ReadInt32(); br.ReadBytes(6); bits = br.ReadInt16(); br.ReadBytes(len - 16); }
                     else if(id == "data")
                     {
-                        if(bits != 16) { throw new ArgumentException("16-bit PCM WAV only"); }
-                        int n = len / 2 / ch; data = new short[n];
+                        if(bits != 16) { throw new Antmicro.Renode.Exceptions.RecoverableException("16-bit PCM WAV only"); }
+                        long left = br.BaseStream.Length - br.BaseStream.Position;           // a cut file, or a length left open
+                        if(len < 0 || len > left) { len = (int)left; }
+                        int n = len / 2 / Math.Max(1, ch); data = new short[n];
                         for(int i = 0; i < n; i++) { data[i] = br.ReadInt16(); for(int k = 1; k < ch; k++) { br.ReadInt16(); } }
                         break;
                     }
                     else { br.ReadBytes(len + (len & 1)); }
                 }
-                if(data == null) { throw new ArgumentException("no data chunk"); }
+                if(data == null) { throw new Antmicro.Renode.Exceptions.RecoverableException("no data chunk"); }
                 pcm = data; pos = 0; streamLoop = loop; streamName = path; filt = null; filtFor = 0;
                 toneHz1 = 0; toneHz2 = 0;
             }

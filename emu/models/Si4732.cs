@@ -52,6 +52,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // (Its RST# line falls when the MCU's pins float; that is what resets it.)
         public void Reset() { }
 
+        /// <summary>Commands and properties the firmware has used so far, for tools/metrics.py coverage.</summary>
+        public string Used() { return "commands: " + string.Join(" ", usedCommands) + " | properties: " + string.Join(" ", usedProps); }
+        private readonly SortedSet<string> usedCommands = new SortedSet<string>(), usedProps = new SortedSet<string>();
+
         private void ClearPatch() { patchMode = false; Patched = false; PatchRecords = 0; PatchBytes = 0; patchSum = 0; }
 
         public uint ReadDoubleWord(long offset) { return 0; }
@@ -152,8 +156,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var mi = per.GetType().GetMethod("Stream", new[] { typeof(string), typeof(bool) });
             if(mi != null)
             {
-                mi.Invoke(per, new object[] { path, false });
-                activeStationWav = path;
+                activeStationWav = path;                 // also when it fails: not tried again and again
+                try { mi.Invoke(per, new object[] { path, false }); }
+                catch(Exception e) { this.Log(LogLevel.Error, "no station audio: {0}", (e.InnerException ?? e).Message); return; }
                 if(Trace) { this.Log(LogLevel.Info, "SI4732 station audio -> adc1: {0}", path); }
             }
         }
@@ -376,6 +381,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(c[0] == 0x15 || c[0] == 0x16) { PatchRecord(c); return; }
             if(patchMode && PatchRecords > 0) { patchMode = false; Patched = true;
                 if(Trace) { this.Log(LogLevel.Info, "SI4732 patch loaded: {0} records, {1} bytes, id 0x{2:X4}", PatchRecords, PatchBytes, patchSum); } }
+            usedCommands.Add(c[0].ToString("X2"));
+            if(c[0] == 0x12 && c.Length >= 4) { usedProps.Add(((Arg(c, 2) << 8) | Arg(c, 3)).ToString("X4")); }
             switch(c[0])
             {
             case 0x01: // POWER_UP

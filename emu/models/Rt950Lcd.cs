@@ -55,7 +55,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public uint ReadDoubleWord(long offset) { return offset == 0 ? (uint)PixelWrites : 0; }
         /// Ports for the firmware fast paths (emu/run.py): 4 = one byte strobed in as it is, 8 = one data byte,
-        /// 0x10 = address and 0x14 = length of a block of data bytes, or 0x18 = length of a block of 16-bit pixels, also in bytes
+        /// 0x0C = how often the colour in 0x10 is repeated, 0x10 = address and 0x14 = length of a block of data bytes, or 0x18 = length of a block of 16-bit pixels, also in bytes
         public void WriteDoubleWord(long offset, uint value)
         {
             switch(offset)
@@ -71,6 +71,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 dataMode = mode;
                 FastBytes++;
                 break;
+            case 0x0C: Repeat((int)blockAddress, value); break;
             case 0x10: blockAddress = value; break;
             case 0x14: DataBytes(blockAddress, (int)value); break;
             case 0x18: DataPixels16(blockAddress, (int)value / 2); break;
@@ -128,7 +129,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void Screenshot(string path)
         {
             FlushWatch();
-            using(var f = File.Create(path))
+            using(var f = Antmicro.Renode.Peripherals.Miscellaneous.HostFile.Create(path))
             {
                 var header = Encoding.ASCII.GetBytes(string.Format("P6\n{0} {1}\n255\n", Width, Height));
                 f.Write(header, 0, header.Length);
@@ -137,7 +138,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     for(int x = 0; x < Width; x++)
                     {
-                        var c = memory[y * Side + x];
+                        var c = Lit ? memory[y * Side + x] : (ushort)0;
+                        if(Lit && !inverted) { c = (ushort)~c; }       // this glass shows true colours with inversion on
                         line[3 * x] = (byte)((c >> 11) * 255 / 31);
                         line[3 * x + 1] = (byte)(((c >> 5) & 0x3F) * 255 / 63);
                         line[3 * x + 2] = (byte)((c & 0x1F) * 255 / 31);
@@ -168,6 +170,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         private uint blockAddress;
+        /// <summary>Display commands the firmware has sent so far, for tools/metrics.py coverage.</summary>
+        public string Used()
+        {
+            var s = "";
+            for(int i = 0; i < 256; i++) { if(commands[i]) { s += i.ToString("X2") + " "; } }
+            return "commands: " + s;
+        }
+        private readonly bool[] commands = new bool[256];
+
         private void FlushWatch()
         {
             if(watchPath != null && watchBuf.Length > 0)
@@ -183,8 +194,23 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             if(!dataMode)
             {
-                command = b; argIndex = 0; highByte = -1;
-                if(b == 0x2C) { col = colStart; row = rowStart; }
+                command = b; argIndex = 0; highByte = -1; commands[b] = true;
+                switch(b)
+                {
+                case 0x00: break;                                               // NOP
+                case 0x01:                                                      // software reset
+                    madctl = 0; asleep = true; on = false; inverted = false; bits18 = true;
+                    colStart = 0; colEnd = Width - 1; rowStart = 0; rowEnd = Height - 1;
+                    break;
+                case 0x10: asleep = true; break;
+                case 0x11: asleep = false; break;
+                case 0x13: break;                                               // normal mode: partial mode isn't modelled
+                case 0x20: inverted = false; break;
+                case 0x21: inverted = true; break;
+                case 0x28: on = false; break;
+                case 0x29: on = true; break;
+                case 0x2C: col = colStart; row = rowStart; break;
+                }
                 return;
             }
             switch(command)
@@ -192,8 +218,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x2A: Address(ref colStart, ref colEnd, b); break;
             case 0x2B: Address(ref rowStart, ref rowEnd, b); break;
             case 0x36: madctl = b; break;
+            case 0x3A: bits18 = (b & 7) == 6; break;
             case 0x2C:
             case 0x3C:
+                if(bits18)                                                      // three bytes a pixel, top six bits of each
+                {
+                    if(highByte < 0) { highByte = (b >> 3) << 8; middle = false; }
+                    else if(!middle) { highByte |= b >> 2; middle = true; }
+                    else { Store((ushort)(((highByte >> 8) << 11) | ((highByte & 0x3F) << 5) | (b >> 3))); highByte = -1; }
+                    break;
+                }
                 if(highByte < 0) { highByte = b; }
                 else { Store((ushort)((highByte << 8) | b)); highByte = -1; }
                 break;
@@ -248,6 +282,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // CS# low for good (Hiram, PocketFox), so a "high" start would never see them select the display.
         private bool wrHigh, csHigh, dataMode;
         private int command, argIndex, highByte, madctl;
+        // As the panel wakes up; a restart of the MCU leaves them alone (it has its own power)
+        private bool asleep = true, on, inverted, bits18 = true, middle;
+        public bool Lit => on && !asleep;
+        public string Panel() { return (asleep ? "asleep" : "awake") + (on ? " on" : " off") + (inverted ? " true-colours" : " negative-colours") + (bits18 ? " 18-bit" : " 16-bit"); }
         private int colStart, colEnd, rowStart, rowEnd, col, row;
         private int[] watch = new int[4];
         private string watchPath;

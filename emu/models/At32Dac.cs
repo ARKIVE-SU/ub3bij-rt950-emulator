@@ -161,7 +161,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private void Open(string p, bool automatic)
         {
             path = p; auto = automatic; count = 0; triIdleMs = 0;
-            writer = new BinaryWriter(File.Create(p));
+            writer = new BinaryWriter(Antmicro.Renode.Peripherals.Miscellaneous.HostFile.Create(p));
             writer.Write(new byte[44]);   // header written at Close, when the length is known
         }
 

@@ -63,7 +63,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void Hold(string name, bool pressed)
         {
             name = name.ToUpper();
-            if(!pos.ContainsKey(name)) { throw new ArgumentException("unknown key " + name + "; known: " + Keys()); }
+            if(!pos.ContainsKey(name)) { throw new Antmicro.Renode.Exceptions.RecoverableException("unknown key " + name + "; known: " + Keys()); }
             if(pressed) { held.Add(name); } else { held.Remove(name); releaseAt.Remove(name); UpdateClock(); }
             Update();
         }

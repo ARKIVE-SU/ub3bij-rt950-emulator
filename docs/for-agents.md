@@ -60,7 +60,7 @@ Be honest with your user about these; do not claim a change "works on the radio"
 - **Analog and power.** Dynamic battery drain and TX sag are available as an opt-in model (`adc1 BatteryAuto` / `battery_dynamic`), while thermal behaviour and charging are not modelled.
 - **Missing devices.** USB and battery charging. Bluetooth (`USART1`, `PB9`), GPS (`USART3`, `PA8`), and SI4732 RDS (`0A`/`2A`) are modelled behaviourally; the SI4732 accepts an SSB patch download but does not run the patch code.
 - **The stock firmware's resources.** Without a dump from a real radio, proprietary icons are absent; `tools/make_stock_fonts.py` generates 7 clean-room stand-in font tables so Stock V0.27/RadMod frequencies and menus are readable.
-- **Speed.** About 15 s to start; after booting, the main firmwares run faster than real time (up to about 3×), an
+- **Speed.** About 7 s to start; after booting, the main firmwares run faster than real time (up to about 3×), an
   unrecognised one may be several times slower. Prefer one long run over many short ones.
 
 Rule of thumb: the emulator is strong evidence for **logic** (state machines, UI, menus, protocol sequences,

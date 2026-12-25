@@ -263,6 +263,7 @@ static void lcd_init(void) {
     lcd_cmd(0x11u);  // SLPOUT
     lcd_cmd(0x3Au); lcd_data(0x55u);  // COLMOD: RGB565
     lcd_cmd(0x36u); lcd_data(0x00u);  // MADCTL
+    lcd_cmd(0x21u);  // INVON: this panel shows negative colours without it
     lcd_cmd(0x29u);  // DISPON
     gpio_set(GPIOD_BASE, 1);
 }
@@ -558,6 +559,9 @@ void Reset_Handler(void) {
     // Enable IOMUX + GPIOA..E + ADC1 (APB2) and UART4 (APB1).
     CRM_APB2EN |= 0x0000007Du | (1u << 9);
     CRM_APB1EN |= (1u << 19);
+
+    // PB3, PB4 (the knob) and PA15 belong to JTAG after a reset: free them, keep SWD (IOMUX_REMAP SWJTAG = 010).
+    REG32(0x40010004u) = 2u << 24;
 
     main();
     for (;;) {}

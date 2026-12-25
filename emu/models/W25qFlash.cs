@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Logging;
 using Antmicro.Renode.Peripherals.Memory;
 using Antmicro.Renode.Peripherals.SPI;
@@ -121,7 +122,7 @@ namespace Antmicro.Renode.Peripherals.SPI
         {
             var dir = Path.GetDirectoryName(path);
             if(!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
-            using(var fs = File.Create(path))
+            using(var fs = Antmicro.Renode.Peripherals.Miscellaneous.HostFile.Create(path))
             {
                 const int chunk = 65536;
                 for(long off = 0; off < size; off += chunk)
@@ -195,5 +196,22 @@ namespace Antmicro.Renode.Peripherals.SPI
         private long addr, readStart, readLen;
         private int pos, pageOffset;
         private bool csHigh = true;
+    }
+
+    /// Port for the firmware fast paths (emu/run.py): 0 = where to, 4 = how many bytes of the flash's running command
+    public class Rt950FlashPort : IDoubleWordPeripheral
+    {
+        public Rt950FlashPort(IMachine machine, W25qFlash flash) { this.flash = flash; }
+        public long Size => 0x10;
+        public void Reset() { address = 0; }
+        public uint ReadDoubleWord(long offset) { return 0; }
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            if(offset == 0) { address = value; }
+            else if(offset == 4) { flash.BulkRead(address, (int)value); }
+        }
+
+        private uint address;
+        private readonly W25qFlash flash;
     }
 }

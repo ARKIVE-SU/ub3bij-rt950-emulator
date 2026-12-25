@@ -192,6 +192,9 @@ def given_firmware(path):
         return add_firmware(path, f.read())
 
 
+HOME = ""       # this page's address, for the link back from the panel
+
+
 class Radio:
     """The running web panel (emu/webui.py), one at a time."""
 
@@ -208,7 +211,7 @@ class Radio:
             prepare(d)
             self.port = free_port(8960)
             cmd = [sys.executable, os.path.join("emu", "webui.py"), os.path.join(d, "mcu.bin"), "--name", "start",
-                   "--port", str(self.port), "--monitor", str(free_port(13500))]
+                   "--port", str(self.port), "--monitor", str(free_port(13500)), "--home", HOME]
             spi = os.path.join(d, "spi.img")
             if os.path.exists(spi) and os.path.getsize(spi) == 4 << 20:
                 cmd += ["--flash", "zbit4m"]
@@ -345,7 +348,9 @@ def main():
     ap.add_argument("--port", type=int, default=8950)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    global HOME
     port = free_port(a.port)
+    HOME = "http://127.0.0.1:%d/" % port
     radio = Radio()
     reader = channels_page.Reader(ROOT)
     check = Check()

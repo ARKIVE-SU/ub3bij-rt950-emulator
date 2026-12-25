@@ -223,7 +223,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             var s = pin.Trim().ToUpperInvariant();
             if(s.Length > 2 && s[0] == 'P' && char.IsLetter(s[1])) { s = s.Substring(1); }
-            if(s.Length < 2 || s[0] < 'A' || s[0] > 'G') { throw new ArgumentException("pin like E3 or PA12: " + pin); }
+            if(s.Length < 2 || s[0] < 'A' || s[0] > 'G') { throw new Antmicro.Renode.Exceptions.RecoverableException("pin like E3 or PA12: " + pin); }
             int.Parse(s.Substring(1));
             return s;
         }
@@ -253,5 +253,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private bool knobA = true, knobB = true;
         private int powerDropMs;
         private long now;
+    }
+
+    /// Files on the PC. A wrong path must be an error message in the monitor, not the end of the emulator.
+    public static class HostFile
+    {
+        public static System.IO.FileStream Open(string path) { return Try(path, () => System.IO.File.OpenRead(path)); }
+        public static System.IO.FileStream Create(string path) { return Try(path, () => System.IO.File.Create(path)); }
+
+        private static System.IO.FileStream Try(string path, System.Func<System.IO.FileStream> open)
+        {
+            try { return open(); }
+            catch(System.Exception e) { throw new Antmicro.Renode.Exceptions.RecoverableException("can't open " + path + ": " + e.Message); }
+        }
     }
 }

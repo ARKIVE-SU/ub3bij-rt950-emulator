@@ -61,9 +61,11 @@ Open http://127.0.0.1:8950 (pass `--host 0.0.0.0` in Docker or on a LAN). The em
 virtual seconds; between slices the panel applies your key presses and refreshes the screen. Shown: the screen, the
 keypad, side keys, PTT, rotary encoder buttons (`↺ -1` / `↻ +1`), **TX/RX LEDs and PWM backlight readout** (`RED`/`GREEN`, `BL%` / `K%`), a **TRANSMITTING** badge with the frequency while the
 firmware transmits, live power pin telemetry (`PWR_HOLD`, `BT_PWR`, `GPS_PWR_N`, `SW`), an **On the air** box (MHz, dBm,
-CTCSS Hz, DCS code), a **GPS (USART3 NMEA)** box, a **Receive audio** box (path of a WAV file), a live **Transmit / beep
+CTCSS Hz, DCS code; the frequency follows the radio), a **GPS (USART3 NMEA)** box, a **Receive audio** box (pick or drop a WAV, MP3 or OGG file), a live **Transmit / beep
 audio** player (`/audio-out/play_<n>.wav`, optional auto-play), a **live UART4 console** (with command input and clear),
 a collapsible **DTMF / RDS / VOX** panel, a **Battery & Power** panel (voltage, TX sag, drain, **charging**, and **ADC1 ch16 temperature**), a live **Cortex-M fault alert banner** (`/crash` JSON), a **Scenario Recorder** (`● Rec` → `rt950_scenario.json` ready for `emu/scenario.py`), and an **RU / EN** language toggle (`?lang=ru` or `?lang=en`).
+The keyboard works in any layout (0-9 * #, Enter MENU, Esc EXIT, arrows, [ ] knob, V, S, Space PTT, F1 F2 side keys),
+and the page fits a phone: hold PTT with a finger.
 
 ## CPS over TCP
 
@@ -414,7 +416,7 @@ Seconds of a PC (AMD FX-8350, 2012) per virtual second, after booting:
 | Hiram | — | 0.3 |
 | CEC Dock beta 0.6.0 (nothing recognised) | — | 4.6 |
 
-Starting Renode and compiling the models takes about 15 s more. `run.py` runs as fast as it can; the web panel holds
+Starting Renode takes about 7 s more (the very first start compiles the models, about 3 s longer). `run.py` runs as fast as it can; the web panel holds
 the firmware to real time.
 
 Where the speed comes from (`--exact` turns off all of it):

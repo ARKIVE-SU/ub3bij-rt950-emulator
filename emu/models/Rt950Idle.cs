@@ -78,6 +78,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             turns++;
             if(!Enabled) { return false; }
+            // without a running SysTick interrupt nothing may come to end the sleep
+            if((machine.SystemBus.ReadDoubleWord(0xE000E010) & 3) != 3) { return false; }
             if(skip > 0) { skip--; return false; }
             for(var i = 0; i < regsNow.Length; i++) { regsNow[i] = cpu.GetRegister(i < 13 ? i : 13).RawValue; }
             sram.ReadBytes(0, now.Length, now, 0);

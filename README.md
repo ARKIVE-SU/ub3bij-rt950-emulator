@@ -79,7 +79,7 @@ GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
 squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, `REG_43` narrow/wide selectivity, opt-in `Interference` capture effect, `REG_6F` AF level, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
-SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, `AudioStatus` vol/mute/SSB BFO/BW & `StationAudio` WAV streaming, always ready), watchdog.
+SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, `AudioStatus` vol/mute/SSB BFO/BW & `StationAudio` WAV streaming, always ready), watchdog (a firmware that stops feeding it is restarted, as on the radio), pin remapping.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether in parallel (`--fast`, `--uart-a`/`--uart-b`, `--assert-link`, `--json`: carrier, CTCSS, RX dBm, WAV audio);
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `adc1 Tone`/`Tone2` synthesizes live
 tones into `adc1`; `tools/aprsgen.py` generates clean-room 1200-baud AFSK APRS WAV packets; `tools/kiss_probe.py`
@@ -156,9 +156,14 @@ Full instructions: **[Getting started](docs/getting-started.md)** · everything 
 
 The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 
-- **Speed:** on a desktop PC from 2012 (AMD FX-8350) Hiram, Ferrite, PocketFox and stock run faster than real time
-  once booted (the web panel holds them to 100%). Starting takes about 15 s. A firmware without a recognised idle loop
-  or drawing routine is slower: CEC Dock runs at about a fifth of real time.
+- **Speed:** on a desktop PC from 2012 (AMD FX-8350) every firmware tried runs 1.9 to 5.7 times faster than real time on
+  its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
+  run at 0.35 to 1.8 of real time. A firmware that draws pixel by pixel through its own routine is slower while it draws
+  (nicAI950: 0.6). Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
+- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 214
+  (79%) do something in the emulator. The rest are kept but without effect: sound shaping, gain and synthesiser tuning
+  in the BK4829, voltages and gamma of the display. `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for
+  your firmware.
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
   and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.

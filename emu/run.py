@@ -11,12 +11,14 @@ Our own code; the approach (a generated Renode script, a headless run, a screens
 """
 import argparse
 import binascii
+import hashlib
 import re
 import os
 import shutil
 import socket
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -28,7 +30,7 @@ if not os.path.isfile(RENODE):
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
 ICONS_BASE = 0x08080000      # 24 tiles of 58 x 58 RGB565 (tools/make_menu_tiles.py draws a set)
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs", "At32Wdt.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",
@@ -73,13 +75,12 @@ def at_root(line):
     return line.replace("@" + fwd(ROOT), at(ROOT))
 
 
-# Fast paths: firmware functions replaced by a hook that does the same work in the models, found by their code bytes
+# Fast paths: firmware functions whose work a few words of our own code hand to the models at once, found by their code bytes
 # so they work for any build. Same results, far fewer MMIO exits (idea credit: theint3rn's D890UV-EMU).
 #   Ferrite <bus::Flash as Spi>::read(buf, len): len x spi2_xfer(0) -> W25qFlash.BulkRead
 FERRITE_FLASH_READ = bytes.fromhex("b0b502af0c46054634b10020")   # push {r4,r5,r7,lr}; add r7; mov r4,r1; mov r5,r0; cbz; movs r0,#0
 HIRAM_LCD_LOOP = bytes.fromhex("022b80f0458052004ff47f4c0124002a00f09380")   # Hiram/RAD950 16-bit LE pixel copy loop
-HOOK_HEAD = ("from Antmicro.Renode.Core import EmulationManager; "
-             "m = list(EmulationManager.Instance.CurrentEmulation.Machines)[0]; ")
+
 
 
 # Loops a firmware spins in when it has nothing to do (offset of the loop's top from the pattern's start). Rt950Idle.cs
@@ -107,6 +108,22 @@ def bl_target(data, i):
     return i + 4 + o - (s << 25)
 
 
+def main_loop(data):
+    """Offset of a call in a super-loop: a row of 15 or more calls, one straight after another (CEC Dock has 17). A wrong
+    guess costs nothing: Rt950Idle.cs sleeps only when the way from the call back to the same call changed nothing."""
+    best = (0, 0)
+    for start in (0, 2):
+        i = start
+        while i + 4 <= len(data):
+            n = 0
+            while (i + 4 * n + 4 <= len(data) and data[i + 4 * n + 1] & 0xF8 == 0xF0 and data[i + 4 * n + 3] & 0xD0 == 0xD0
+                   and 0 <= bl_target(data, i + 4 * n) < len(data)):
+                n += 1
+            best = max(best, (n, -i))
+            i += 4 * max(n, 1)
+    return -best[1] if best[0] >= 15 else None
+
+
 def fast_paths(image):
     data = open(image, "rb").read()
     out = []
@@ -116,6 +133,12 @@ def fast_paths(image):
             addr = APP_BASE + ms[0].start() + off
             out.append("idle Watch 0x%08X" % addr)
             print("fast path: %s at 0x%08X" % (name, addr))
+    if not out:
+        i = main_loop(data)
+        if i is not None:
+            out.append("idle Watch 0x%08X" % (APP_BASE + i))
+            print("fast path: main loop at 0x%08X" % (APP_BASE + i))
+
     def divert(at, stub, words, name):
         """Lead the code at `at` into a stub: its words go to `stub`, a B.W over the code's first instruction(s)"""
         out.extend("sysbus WriteDoubleWord 0x%08X 0x%08X" % (stub + 4 * i, w) for i, w in enumerate(words))
@@ -126,6 +149,16 @@ def fast_paths(image):
     ms = list(re.finditer(rb".\x4b\x01\x22\x5a\x61\xd9\x68\xc1\x43\x00\x02\x40\xea\x01\x60\x18\x61\xd9\x68\x00\xbf", data, re.S))
     if len(ms) == 1:                                  # ldr r3, =port; str r0, [r3]; bx lr
         divert(APP_BASE + ms[0].start(), 0x08F00800, (0x60184B01, 0xBF004770, 0x5FFF0204), "PocketFox LCD byte")
+    # examples/hello-rt950 and what grows out of it: lcd_bus_write(byte) as GCC makes it, three stores
+    ms = list(re.finditer(rb".\x4b\x4f\xf6\x01\x72\xc3\xf8\x14\x24\x00\x02\x01\x22\xc3\xf8\x10\x04\xc3\xf8\x10\x24\x70\x47", data, re.S))
+    if len(ms) == 1:                                  # ldr r3, =port; str r0, [r3]; bx lr
+        divert(APP_BASE + ms[0].start(), 0x08F00980, (0x60184B01, 0xBF004770, 0x5FFF0204), "hello-rt950 LCD byte")
+    # NicAI950: the same function as an unoptimised build makes it, with two calls that only wait
+    ms = list(re.finditer(rb"\x80\xb5\x82\xb0\x8d\xf8\x07\x00\x41\xf2\x0c\x41\xc4\xf2\x01\x01\x08\x68\x20\xf4\x7f\x40\x9d\xf8\x07\x20"
+                          rb"\x40\xea\x02\x20\x08\x60\x41\xf2\x14\x41\xc4\xf2\x01\x01\x01\x20\x00\x90\x08\x60.{4}\x00\x98\x41\xf2\x10\x41"
+                          rb"\xc4\xf2\x01\x01\x08\x60.{4}\x02\xb0\x80\xbd", data, re.S))
+    if len(ms) == 1:                                  # ldr r1, =port; str r0, [r1]; bx lr
+        divert(APP_BASE + ms[0].start(), 0x08F008A0, (0x60084901, 0xBF004770, 0x5FFF0204), "NicAI950 LCD byte")
     # Stock (V0.27, V0.29, RadMod): the same for its three byte movers.
     # 1. block of data bytes, r5 = buffer, r6 = length, r4 = index: the loop's body from its top to after its end
     ms = list(re.finditer(rb"\x01\x21\x38\x46.{4}(?:\x00\xbf){5}\x29\x5d\x40\x46\x61\xf3\x1f\x20\x01\x46\x38\x46.{48}"
@@ -151,12 +184,15 @@ def fast_paths(image):
                                                        APP_BASE + ms[0].start() | 1, 0x5FFF0210), "Ferrite LCD pixels")
     i = data.find(FERRITE_FLASH_READ)
     if i >= 0 and data[i + 16:i + 20] == bytes.fromhex("05f8010b"):   # strb r0, [r5], #1 after the bl
-        addr = APP_BASE + i
-        out.append("cpu AddHook 0x%08X \"%sm['sysbus.spi2.spiFlash'].BulkRead(self.GetRegister(0).RawValue, "
-                   "int(self.GetRegister(1).RawValue)); self.PC = self.GetRegister(14)\"" % (addr, HOOK_HEAD))
-        print("fast path: Ferrite flash read at 0x%08X" % addr)
+        # push {r2}; ldr r2, =port; str r0, [r2]; str r1, [r2, #4]; pop {r2}; bx lr
+        divert(APP_BASE + i, 0x08F008C0, (0x4A02B404, 0x60516010, 0x4770BC04, 0x5FFF0300), "Ferrite flash read")
+    # Stock's block read from the flash: r5 = where to, r6 = how many, a byte at a time; replaced up to the loop's end
+    ms = list(re.finditer(rb"\x00\x24\x05\xe0.{4}\x05\xf8\x01\x0b\x64\x1c\xa4\xb2\xb4\x42\xf7\xd3", data, re.S))
+    if len(ms) == 1:                                  # ldr r0, =port; str r5, [r0]; str r6, [r0, #4]; ldr pc, =end
+        divert(APP_BASE + ms[0].start(), 0x08F008E0, (0x60054802, 0xF8DF6046, 0xBF00F008, 0x5FFF0300, APP_BASE + ms[0].end() | 1),
+               "stock flash read")
     # Ferrite <bus::Lcd as st7789::Bus8080>::data(ptr, len) and ::repeat(colour, count): every byte is 3 GPIO writes
-    # plus nop padding; the hook strobes the whole call into the LCD model and keeps LCD_BYTES counting.
+    # plus nop padding; the stub strobes the whole call into the LCD model and keeps LCD_BYTES counting.
     #   push {r4-r6,lr} | push {r4-r7,lr}; add r7,sp,#12; str r11,[sp,#-4]!
     #   ldr r2,=X (16- or 32-bit); movs r4,#2; ldr r5,=..; ldr r3,[r2,#N]
     #   data: add r3,r1 | repeat: add.w r3,r3,r1,lsl#1;  then str r3,[r2,#N]   (X+N = LCD_BYTES)
@@ -175,28 +211,28 @@ def fast_paths(image):
         lit = ((ldr + 4) & ~3) + imm
         off = ((m.group(3)[1] & 7) << 2 | m.group(3)[0] >> 6) * 4
         counter = int.from_bytes(data[lit - APP_BASE:lit - APP_BASE + 4], "little") + off
-        r0, r1 = "self.GetRegister(0).RawValue", "int(self.GetRegister(1).RawValue)"
-        call, n = (("DataBytes(%s, %s)" % (r0, r1), r1) if name == "data"
-                   else ("Repeat(int(%s), %s)" % (r0, r1), "2*" + r1))
-        out.append("cpu AddHook 0x%08X \"%sm['sysbus.lcd'].%s; b = m.SystemBus; "
-                   "b.WriteDoubleWord(0x%08X, (b.ReadDoubleWord(0x%08X) + %s) & 0xFFFFFFFF); self.PC = self.GetRegister(14)\""
-                   % (addr, HOOK_HEAD, call, counter, counter, n))
-        print("fast path: Ferrite LCD %s at 0x%08X (LCD_BYTES 0x%08X)" % (name, addr, counter))
+        # push {r2, r3}; the call's two numbers go to the port; LCD_BYTES grows; pop {r2, r3}; bx lr
+        if name == "data":
+            stub, words = 0x08F00900, (0x4A04B40C, 0x60516010, 0x68134A03, 0x6013440B, 0x4770BC0C, 0x5FFF0210, counter)
+        else:
+            stub, words = 0x08F00930, (0x4A05B40C, 0x60116050, 0x68134A04, 0x0341EB03, 0xBC0C6013, 0xBF004770, 0x5FFF020C, counter)
+        divert(addr, stub, words, "Ferrite LCD " + name)
     # Hiram / RAD950 pixel strobe loop: r1 = pixel ptr, r2 = count (uint16_t LE); jumps over both branches to addr + 0x13A.
     j = data.find(HIRAM_LCD_LOOP)
     if j >= 0:
         addr = APP_BASE + j
-        done = addr + 0x13A
-        out.append("cpu AddHook 0x%08X \"%sm['sysbus.lcd'].DataPixels16(self.GetRegister(1).RawValue, "
-                   "int(self.GetRegister(2).RawValue)); "
-                   "from Antmicro.Renode.Peripherals.CPU import RegisterValue; "
-                   "self.PC = RegisterValue.Create(0x%08X, 32)\"" % (addr, HOOK_HEAD, done))
-        print("fast path: Hiram/RAD950 LCD pixels at 0x%08X -> 0x%08X" % (addr, done))
+        # push {r2, r3}; ldr r3, =port; str r1, [r3]; lsls r2, r2, #1; str r2, [r3, #8]; pop {r2, r3}; ldr pc, =done
+        divert(addr, 0x08F00960, (0x4B03B40C, 0x00526019, 0xBC0C609A, 0xF004F8DF, 0x5FFF0210, addr + 0x13A | 1), "Hiram/RAD950 LCD pixels")
     return out
 
 
-# .NET settings that start Renode about 1.5 s sooner
-ENV = dict(os.environ, DOTNET_gcServer="0", DOTNET_gcConcurrent="0", DOTNET_TieredPGO="0")
+# .NET settings: Renode starts about 2 s sooner and boots a firmware 20% faster (tools/metrics.py)
+ENV = dict(os.environ, DOTNET_gcServer="0", DOTNET_gcConcurrent="0", DOTNET_TieredPGO="0", DOTNET_TC_CallCountingDelayMs="0")
+
+
+def long_session():
+    """For a radio that stays on (web panel, MCP): 0.7 s more to start, then up to 30% faster."""
+    ENV["DOTNET_TieredPGO"] = "1"
 
 
 def renode_config(out):
@@ -225,6 +261,61 @@ def combine_models(out):
     dst = os.path.join(out, "AllModels.cs")
     with open(dst, "w", encoding="utf-8") as f:
         f.write("\n".join(sorted(usings)) + "\n\n" + "".join(bodies))
+    return dst
+
+
+LOADER = """# Written by emu/run.py. Compiles the models once; later starts load the finished file (about 2.5 s less).
+import os
+import clr
+import System
+clr.AddReference("Infrastructure")
+from Antmicro.Renode.Utilities import AdHocCompiler, TypeManager
+
+source, ready = u"%s", u"%s"
+
+
+def load(path):
+    try:
+        return System.IO.File.Exists(path) and TypeManager.Instance.ScanFile(path, False)
+    except Exception:
+        return False
+
+
+if not load(ready):
+    made = AdHocCompiler().Compile(System.Array[System.String]([source]))
+    if not TypeManager.Instance.ScanFile(made, False):
+        raise Exception("the models did not load")
+    try:                                    # under a name of its own first: runs may start side by side
+        part = ready + System.Guid.NewGuid().ToString()
+        System.IO.File.Copy(made, part)
+        System.IO.File.Move(part, ready)
+    except Exception:
+        pass
+"""
+
+
+def model_loader(out):
+    """A small Renode script that brings in the models, compiled at most once per version of them and of Renode."""
+    source = combine_models(out)
+    h = hashlib.sha256(open(source, "rb").read())
+    try:
+        st = os.stat(RENODE)
+        h.update(("%s %d %d" % (os.path.abspath(RENODE), st.st_size, st.st_mtime)).encode())
+    except OSError:
+        h.update(RENODE.encode())
+    cache = os.path.join(HERE, "out", "models")
+    os.makedirs(cache, exist_ok=True)
+    ready = os.path.join(cache, h.hexdigest()[:16] + ".dll")
+    for fn in os.listdir(cache):                                    # those of older versions
+        p = os.path.join(cache, fn)
+        try:
+            if p != ready and time.time() - os.path.getmtime(p) > 7 * 86400:
+                os.remove(p)
+        except OSError:
+            pass
+    dst = os.path.join(out, "models.py")
+    with open(dst, "w", encoding="ascii") as f:
+        f.write(LOADER % tuple(fwd(p).encode("unicode_escape").decode() for p in (source, ready)))
     return dst
 
 
@@ -272,7 +363,7 @@ def main(argv=None):
     ap.add_argument("--serve", type=int, default=0, help="interactive: start Renode with its monitor on this TCP port")
     ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS/console) as a TCP socket server on this port")
     ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth transparent UART) as a TCP socket server on this port")
-    ap.add_argument("--exact", action="store_true", help="no firmware fast paths (hooks); slower")
+    ap.add_argument("--exact", action="store_true", help="no firmware fast paths; slower")
     ap.add_argument("--fast", action="store_true", help="scale CPU PerformanceInMips to 0.25x (3-4x faster; real timers kept)")
     ap.add_argument("--trace", action="store_true", help="log every peripheral access (big)")
     ap.add_argument("--profile", type=int, nargs="?", const=40, default=0,
@@ -284,13 +375,24 @@ def main(argv=None):
     os.makedirs(out, exist_ok=True)
     log = fwd(os.path.join(out, "renode.log"))
     state = fwd(os.path.join(out, "state.txt"))
+    for wait in (0.2, 1, 3, None):          # the last one may be closing just now
+        try:
+            os.remove(log)
+        except FileNotFoundError:
+            break
+        except OSError:
+            if wait:
+                time.sleep(wait)
+    else:                        # Renode would stop half-way through its script and run a radio without a firmware
+        sys.exit("An emulator named %r is still running (it holds %s). Close it or give this one another --name." % (name, log))
 
-    lines = ["include %s" % at(combine_models(out))]
+    lines = ["include %s" % at(model_loader(out))]
     lines += ['mach create "rt950"',
              "machine LoadPlatformDescription %s" % at(make_platform(out, a.flash)),
              "logFile %s True" % at(log),
              "logLevel 1",
              "sysbus LogAllPeripheralsAccess %s" % ("true" if a.trace else "false"),
+             'emulation SetGlobalQuantum "0.001"',  # one CPU has nobody to keep in step with; the default 0.0001 costs a third
              "emulation SetAdvanceImmediately true",   # a sleeping CPU does not wait for the wall clock
              "flashCtrl Blank",                     # erased flash reads 0xFF
              "sysbus LoadBinary %s 0x%08X" % (at(a.image), APP_BASE)]
@@ -376,8 +478,6 @@ def main(argv=None):
               "quit"]
     resc = os.path.join(out, "run.resc")
     open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
-    if os.path.exists(log.replace("/", os.sep)):
-        os.remove(log.replace("/", os.sep))
     # The console needs an input that stays open: at the end of one it spins, taking a core and about 8 MB of memory a second
     rd, wr = os.pipe()
     try:
