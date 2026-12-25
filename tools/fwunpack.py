@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: 0BSD
 """Unpack RT-950 Pro firmware files for the emulator.
 
-    python tools/fwunpack.py <file.btf|file.ffw> [-o OUTDIR] [--spi-size 16M]
+    python tools/fwunpack.py <file.btf|file.ffw|CEC Dock's .zip> [-o OUTDIR] [--spi-size 16M]
 
 Writes into OUTDIR (default: work/<name>/):
   mcu.bin   plain application image, linked at 0x08003000
@@ -58,6 +58,45 @@ def btf_to_image(btf):
         if p not in (0x00, 0xFF, k, k ^ 0xFF):
             buf[i] = p ^ k
     return bytes(buf[:BLOCK] + buf[2 * BLOCK:]), key
+
+
+def read_ffw(data):
+    """What is in a Ferrite .ffw: (its manifest, the .btf, [(name, address in the SPI flash, bytes)]).
+
+    Two layouts are known: the older one gives every file a "target" (mcu or spi) and an address; "ferrite-update-2"
+    lists radio models, each with its firmware and parts.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        files = manifest.get("files", [])
+        for f in files:
+            if f.get("sha256") and hashlib.sha256(z.read(f["file"])).hexdigest() != f["sha256"].lower():
+                raise ValueError("%s inside the .ffw is damaged: download it again" % f["file"])
+        if "models" in manifest:
+            ours = [m for m in manifest["models"] if m.get("model") == "rt950"]
+            if not ours:
+                raise ValueError("this .ffw is for another radio: %s" % ", ".join(str(m.get("model")) for m in manifest["models"]))
+            mcu, parts = ours[0].get("mcu"), [(p["file"], int(p["addr"])) for p in ours[0].get("parts", [])]
+        else:
+            mcu = next((f["file"] for f in files if f.get("target") == "mcu"), None)
+            parts = [(f["file"], int(f["addr"])) for f in files if f.get("target") == "spi"]
+        if not mcu:
+            raise ValueError("no firmware for the processor in this .ffw")
+        return manifest, z.read(mcu), [(name, addr, z.read(name)) for name, addr in parts]
+
+
+def is_cec_zip(data):
+    """CEC Dock's release: a plain .zip with the .BTF, the skin and apps (tools/cec_apps.py)"""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return "manifest.json" not in z.namelist() and any(n.lower().endswith(".btf") for n in z.namelist())
+
+
+def one_btf(data):
+    import cec_apps
+    found = list(cec_apps.from_zip(data)[0].values())
+    if len(found) != 1:
+        raise ValueError("%d firmwares in this .zip, expected one" % len(found))
+    return found[0]
 
 
 def is_pack(data):
@@ -141,21 +180,27 @@ def main():
     data = open(a.file, "rb").read()
     spi = None if a.inspect else bytearray(b"\xFF" * parse_size(a.spi_size))
 
-    if data[:2] == b"PK":
+    if data[:2] == b"PK" and is_cec_zip(data):
+        import cec_apps
+        meta["format"] = "cec-zip"
+        btf = one_btf(data)
+        img, key = btf_to_image(btf)
+        meta["key"] = key.hex()
+        if spi is not None:
+            meta["packages"] = cec_apps.add_file(spi, a.file, data)
+            print("with " + ", ".join(meta["packages"]))
+    elif data[:2] == b"PK":
         meta["format"] = "ffw"
-        z = zipfile.ZipFile(io.BytesIO(data))
-        manifest = json.loads(z.read("manifest.json"))
-        meta["manifest"] = {k: v for k, v in manifest.items() if k != "files"}
-        btf = None
-        for f in manifest["files"]:
-            blob = z.read(f["file"])
-            if f["target"] == "mcu":
-                btf = blob
-            elif f["target"] == "spi" and spi is not None:
-                spi[f["addr"]:f["addr"] + len(blob)] = blob
-        if btf is None:
-            sys.exit("no mcu file in the .ffw manifest")
-        meta["spi_files"] = [{"file": f["file"], "addr": hex(f["addr"])} for f in manifest["files"] if f["target"] == "spi"]
+        try:
+            manifest, btf, parts = read_ffw(data)
+        except ValueError as e:
+            sys.exit("%s: %s" % (a.file, e))
+        meta["manifest"] = {k: v for k, v in manifest.items() if k not in ("files", "models")}
+        meta["spi_files"] = [{"file": n, "addr": hex(addr)} for n, addr, _ in parts]
+        for n, addr, blob in parts if spi is not None else ():
+            if addr + len(blob) > len(spi):
+                sys.exit("%s does not fit into an SPI flash of %d bytes" % (n, len(spi)))
+            spi[addr:addr + len(blob)] = blob
         img, key = btf_to_image(btf)
         meta["key"] = key.hex()
     elif a.inspect and a.file.lower().endswith(".bin"):

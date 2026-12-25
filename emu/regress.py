@@ -32,6 +32,9 @@ CASES = {
     "rad950":    ("rad950-ferrite-0.9.8-1e26f14-tx-FROM-SOURCE-unsigned", 5, []),
     "nicai950":  ("nicai950", 5, []),
     "cec-dock":  ("cec-dock-beta0.6.0", 5, []),
+    # CEC Dock with its skin, opening an app from its menu: tools/fwunpack.py CECRT950ProBase_Radio.zip -o work/cec-apps, then
+    # tools/cec_apps.py fonts work/cec-apps/spi.img and tools/cec_apps.py get work/cec-apps/spi.img 2048
+    "cec-apps":  ("cec-apps", 5, ['0|keypad Press "MENU" 120', '1.5|keypad Press "7" 120', "3|"]),
     "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
     "pocketfox-ssb": ("pocketfox-ssb", 5, []),   # with a dummy SSB patch: FT8 screen instead of "no SSB patch"
     "bara":      ("bara-2.3.2", 3, ['0|keypad Press "MENU" 150', "0.6|"]),   # with its .ext.bin
@@ -75,6 +78,9 @@ def run_case(name, refdir, save):
     if not os.path.exists(image):
         return name, None, "skipped (no %s)" % os.path.relpath(image, ROOT)
     argv = [image, "--name", "regress-" + name, "--seconds", str(secs)] + EXTRA.get(name, [])
+    first = os.path.join(ROOT, "work", d, "spi.first.img")   # the start page has changed spi.img: the one before that
+    if os.path.exists(first) and os.path.getsize(first):
+        argv += ["--spi", first]
     for t in then:
         argv += ["--then", t]
     run.main(argv)

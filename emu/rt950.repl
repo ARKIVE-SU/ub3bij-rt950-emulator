@@ -117,8 +117,7 @@ i2c2: I2C.STM32F1_I2C @ sysbus 0x40005800
     TxDMARequest -> dma1@4
     RxDMARequest -> dma1@5
 
-spi1: SPI.STM32SPI @ sysbus 0x40013000
-    series: STM32Series.F4
+spi1: SPI.At32Spi @ sysbus <0x40013000, +0x400>
     IRQ -> nvic@35
 
 // ---- timers (Renode's STM32_Timer; TMR3 and TMR8 are our At32Timer.cs). Clocks set by At32Crm ----
@@ -233,8 +232,7 @@ dbgMcu: Memory.MappedMemory @ sysbus 0xE0042000
     size: 0x1000
 
 // ---- external SPI flash: W25Q128 on SPI2, CS# PB12; our W25qFlash.cs (W25Q128JV datasheet) ----
-spi2: SPI.STM32SPI @ sysbus 0x40003800
-    series: STM32Series.F4
+spi2: SPI.At32Spi @ sysbus <0x40003800, +0x400>
     IRQ -> nvic@36
 
 // its contents, mapped out of the way so run.py can load spi.img into them
@@ -318,3 +316,6 @@ idleStub: Memory.MappedMemory @ sysbus 0x08F00000
 
 idle: Miscellaneous.Rt950Idle @ sysbus <0x5FFF0F00, +0x10>
     sram: sram
+
+// the short way from the processor to all of the above (models/Rt950Bus.cs)
+fastBus: Miscellaneous.Rt950Bus @ sysbus <0x5FFF0F10, +0x10>

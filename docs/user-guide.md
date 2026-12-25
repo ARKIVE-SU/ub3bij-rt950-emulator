@@ -45,6 +45,33 @@ Outputs in `emu/out/<name>/`: `lcd.png`, `shotN.png`, `usart1-5.txt`, `play_<n>.
 `start.bat` (or `python emu/start.py [--port 8950] [--no-browser]`) opens a page where you drop a firmware file, and
 optionally a dump of the SPI flash, and press Run; the web panel then opens on port 8960 or the next free one.
 
+**The radio remembers.** When the firmware writes to its SPI flash and has been quiet for two seconds, the panel saves the flash to
+`work/NAME/spi.img`, so a setup wizard is needed once. The flash as it was before the first change stays in `spi.first.img`;
+**reset** beside the firmware puts it back, and **check** always uses that one. Dropping the same firmware file again keeps the settings.
+For the panel by itself: `python emu/webui.py IMAGE --keep FILE`.
+
+**Apps for CEC Dock** (`/apps`) is the App Store of [CEC Dock](https://github.com/phdlee/RT950-AppStore). It loads the author's
+catalogue, installs an app into the emulated flash (after checking its SHA-256 sum against the catalogue) and removes it.
+A firmware release `.zip`, a `.cpk` package or a `.cecpatch` can also be dropped on the start page. From the command line:
+
+```bash
+python tools/fwunpack.py CECRT950ProBase_Radio.zip -o work/cec       # firmware, skin, SSB patch -> mcu.bin, spi.img
+python tools/cec_apps.py fonts work/cec/spi.img                       # the letters apps write with, from the author's page
+python tools/cec_apps.py store morse                                  # search the store
+python tools/cec_apps.py get work/cec/spi.img cw-trainer              # download and install
+python tools/cec_apps.py data fm                                      # shared data files: FM lists, repeaters, word lists
+python tools/cec_apps.py get work/cec/spi.img moscow-fm-stations-ru-sample
+python tools/cec_apps.py put work/cec/spi.img novel.ebk books/novel.ebk   # a file of yours to the radio's disk0
+python tools/cec_apps.py list work/cec/spi.img                        # what is there and where, and the free room
+```
+
+The page installs the store's data files too (category **data files**). Files only the author's own Manager makes, such as
+maps and airport lists, can be put with `put` when you have them.
+
+**Report a problem** in the panel makes `rt950-report.zip` on your computer and opens a filled-in issue page. The zip holds your
+words, the screen, the last keys, the model states and the last lines of the log, with your folders' names cut out. Nothing is
+sent by itself.
+
 **check** beside a loaded firmware runs `tools/preflight.py` on it in the background, usually under a minute: does it start,
 keep the power on, draw on the screen, transmit on PTT and go back to receiving, and use only addresses the chip has. A
 firmware that never draws anything fails. If PTT does nothing, the check skips a setup wizard, types 145.500 and tries once
@@ -54,7 +81,7 @@ more, which is what Ferrite and Hiram need; the report has a second screenshot w
 
 ```
 python emu/webui.py IMAGE [--spi FILE] [--flash w25q128|zbit4m] [--boot] [--host 127.0.0.1] [--port 8950] [--monitor 1350]
-                      [--uart4-port PORT] [--bt-port PORT] [--slice 0.1]
+                      [--uart4-port PORT] [--bt-port PORT] [--slice 0.1] [--keep FILE]
 ```
 
 Open http://127.0.0.1:8950 (pass `--host 0.0.0.0` in Docker or on a LAN). The emulator runs in slices of `--slice`
@@ -423,17 +450,31 @@ still there. The report `emu/out/watch/<new>-vs-<old>.html` shows every changed 
 screen is not a bug by itself. About 7 minutes and 2.5 GB of memory (five emulators at once). It never keys the
 transmitter.
 
+## New versions of every firmware (`tools/new_versions.py`)
+
+```
+python tools/new_versions.py                                   # what twelve firmware projects have released on GitHub
+python tools/new_versions.py --check [name]                    # download what is new, compare SHA-256, run the pre-flight check
+```
+
+Reports are in `work/new/`, and what was already checked is remembered there.
+
 ## Speed
 
-Seconds of a PC (AMD FX-8350, 2012) per virtual second, after booting:
+Times real speed (1.0 = as fast as the radio) on a PC from 2012 (AMD FX-8350), version 0.2.17, `python tools/metrics.py speed`:
 
-| Firmware | Before 22 Dec 2026 | Now |
-|---|---|---|
-| Stock V0.27 with a full SPI flash | 2.05 | 0.4 |
-| PocketFox 0.9.5 | 3.4 | 0.6 |
-| Ferrite 0.9.14 | — | 0.4 |
-| Hiram | — | 0.3 |
-| CEC Dock beta 0.6.0 (nothing recognised) | — | 4.6 |
+| Firmware | Switching on | Main screen | Keys pressed all the time |
+|---|---|---|---|
+| Stock V0.29 | 2.3 | 4.9 | 3.3 |
+| Stock V0.27 with a full SPI flash | 0.9 | 4.7 | 2.1 |
+| RadMod V1.0 Alpha2 | 2.0 | 3.7 | 2.9 |
+| Ferrite 0.9.18 | 1.8 | 5.2 | 2.7 |
+| Hiram | 1.1 | 5.5 | 2.6 |
+| CEC Dock 1.9 with its skin and CEC Radio | 1.0 | 1.5 | 1.3 |
+| nicAI950 | 4.8 | 8.0 | 2.6 |
+| PocketFox 0.9.5 | 1.9 | 1.9 | 1.8 |
+| BARA 2.3.2 | 2.9 | 1.0 | 1.3 |
+| hello-rt950 | 2.1 | 2.5 | 1.7 |
 
 Starting Renode takes about 7 s more (the very first start compiles the models, about 3 s longer). `run.py` runs as fast as it can; the web panel holds
 the firmware to real time.

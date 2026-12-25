@@ -6,6 +6,7 @@
 
 Takes .BTF, .FFW or a plain mcu.bin, and, if you have one, a dump of your radio's SPI flash (.img / .bin, 4 or 16 MB).
 Files stay on this computer, in work/. Without a dump, stock gets our stand-in fonts and menu tiles.
+CEC Dock comes as a .zip with its skin; its App Store is the page /apps, and a .cpk of your own can be dropped here.
 """
 import argparse
 import json
@@ -19,8 +20,10 @@ import threading
 import urllib.parse
 import urllib.request
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import apps_page
 import channels_page
 import fwunpack                                              # tools/, on the path since channels_page
 
@@ -31,6 +34,7 @@ DEMO = os.path.join(ROOT, "examples", "hello-rt950", "hello.btf")
 MAX_UPLOAD = 20 << 20
 APP_MAX = 0x100000 - 0x3000
 COPY = "radio-copy"
+FIRST = "spi.first.img"                                      # emu/webui.py puts it beside spi.img when a radio first saves something
 
 
 def free_port(first):
@@ -60,9 +64,16 @@ def add_firmware(name, data):
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "firmware"
     ext = ext.lower()
     d = os.path.join(WORK, stem)
+    if ext == ".zip":
+        return add_zip(stem, data)
+    if ext in (".cpk", ".cecpatch"):
+        return add_app(name, data)
     if ext in (".btf", ".ffw"):
         os.makedirs(d, exist_ok=True)
         src = os.path.join(d, "upload" + ext)
+        if same(src, data) and os.path.isfile(os.path.join(d, "mcu.bin")):
+            prepare(d)                                       # the same file again: the radio keeps its settings
+            return stem
         with open(src, "wb") as f:
             f.write(data)
         # a .BTF carries no SPI data: a flash dump added earlier stays
@@ -71,6 +82,8 @@ def add_firmware(name, data):
             os.replace(os.path.join(d, "spi.img"), os.path.join(d, "spi.keep"))
         try:
             tool("tools/fwunpack.py", src, "-o", d)
+            if not had:
+                new_flash(d)
         finally:
             if had:
                 os.replace(os.path.join(d, "spi.keep"), os.path.join(d, "spi.img"))
@@ -84,9 +97,78 @@ def add_firmware(name, data):
         with open(os.path.join(d, "mcu.bin"), "wb") as f:
             f.write(data)
     else:
-        raise RuntimeError("expected a .BTF, .FFW or .bin file")
+        raise RuntimeError("expected a .BTF, .FFW, .bin or CEC Dock's .zip")
     prepare(d)
     return stem
+
+
+def same(path, data):
+    if not os.path.isfile(path) or os.path.getsize(path) != len(data):
+        return False
+    with open(path, "rb") as f:
+        return f.read() == data
+
+
+def new_flash(d):
+    """spi.img is another one now: what the radio saved before belongs to the old one"""
+    first = os.path.join(d, FIRST)
+    if os.path.exists(first):
+        os.remove(first)
+
+
+def forget(fw):
+    """The radio's flash as it was before the firmware first changed it (emu/webui.py keeps that copy)"""
+    d = folder(fw)
+    first, spi = os.path.join(d, FIRST), os.path.join(d, "spi.img")
+    if not os.path.exists(first):
+        raise RuntimeError("this radio has not saved anything yet")
+    if os.path.getsize(first):
+        os.replace(first, spi)
+    else:                                                    # there was no flash image at all
+        os.remove(first)
+        if os.path.exists(spi):
+            os.remove(spi)
+
+
+def add_zip(stem, data):
+    """CEC Dock's release: the firmware, its skin, an app or two and the SSB patch. Or just apps, zipped."""
+    try:
+        firmware, apps, patches = apps_page.cec_apps.from_zip(data)
+    except zipfile.BadZipFile:
+        raise RuntimeError("this .zip is damaged or cut short: download it again")
+    if len(firmware) > 1:
+        raise RuntimeError("several firmwares in this .zip: unpack it and drop the one you want")
+    if firmware:
+        (name, btf), = firmware.items()
+        src = os.path.join(WORK, stem, "upload.zip")
+        if same(src, data) and os.path.isfile(os.path.join(WORK, stem, "mcu.bin")):
+            prepare(os.path.join(WORK, stem))
+            return stem
+        fw = add_firmware(stem + os.path.splitext(name)[1], btf)
+        with open(src, "wb") as f:
+            f.write(data)
+        if apps or patches:
+            if not apps_page.is_cec(fw):
+                raise RuntimeError("apps for CEC Dock with a firmware that is not CEC Dock")
+            apps_page.install(fw, stem, data)
+        return fw
+    if apps or patches:
+        return add_app(stem, data)
+    raise RuntimeError("no firmware (.BTF) and no apps (.cpk) in this .zip")
+
+
+def cec_firmware():
+    """The CEC Dock loaded last, or "" """
+    return next((fw for fw in firmwares() if apps_page.is_cec(fw)), "")
+
+
+def add_app(name, data):
+    fw = cec_firmware()
+    if not fw:
+        raise RuntimeError("apps need the CEC Dock firmware: drop its .zip first, or open the Apps page")
+    prepare(os.path.join(WORK, fw))
+    apps_page.install(fw, name, data)
+    return fw
 
 
 def add_pack(pack):
@@ -144,7 +226,8 @@ def prepare(d):
             tool("tools/make_calibration.py", spi, spi)
     bara = b"rf.jeyp.net" in image
     import backup_flash                                      # tools/, on the path since channels_page
-    if b"About Machine" not in image and not bara:
+    cec = apps_page.cec_apps.is_cec(image)
+    if b"About Machine" not in image and not bara and not cec:
         return
     if not os.path.exists(spi):
         with open(spi, "wb") as f:
@@ -160,6 +243,9 @@ def prepare(d):
         blank = not f.read(988).strip(b"\xff")
     if blank:
         tool("tools/make_stock_fonts.py", spi, spi)
+    if cec:
+        apps_page.fonts(os.path.basename(d))                 # from its author's page, once
+        return
     if not os.path.exists(os.path.join(d, "icons.bin")):
         tool("tools/make_menu_tiles.py", d)
 
@@ -169,6 +255,7 @@ def add_spi(fw, data):
         raise RuntimeError("an SPI dump is exactly 4 MB or 16 MB")
     with open(os.path.join(folder(fw), "spi.img"), "wb") as f:
         f.write(data)
+    new_flash(folder(fw))
     prepare(folder(fw))
 
 
@@ -196,6 +283,7 @@ def show_backup(backup):
     shutil.copyfile(os.path.join(src, "mcu.bin"), os.path.join(d, "mcu.bin"))
     with open(os.path.join(d, "spi.img"), "wb") as f:
         f.write(flash)
+    new_flash(d)
     prepare(d)
     return COPY
 
@@ -249,6 +337,7 @@ class Radio:
             cmd = [sys.executable, os.path.join("emu", "webui.py"), os.path.join(d, "mcu.bin"), "--name", "start",
                    "--port", str(self.port), "--monitor", str(free_port(13500)), "--home", HOME]
             spi = os.path.join(d, "spi.img")
+            cmd += ["--keep", spi]
             if os.path.exists(spi) and os.path.getsize(spi) == 4 << 20:
                 cmd += ["--flash", "zbit4m"]
             os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
@@ -261,6 +350,10 @@ class Radio:
         if self.proc is None:
             return
         if self.proc.poll() is None:
+            try:                      # what the firmware saved in the last seconds
+                urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/keep" % self.port, b""), timeout=6).close()
+            except OSError:
+                pass
             if os.name == "nt":       # the panel and the Renode it started
                 subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
             else:
@@ -302,8 +395,8 @@ class Check:
             packed = b"BEXT" in f.read()                     # the .btf alone would be checked without its second file
         cmd = [sys.executable, os.path.join("tools", "preflight.py"), ups[0] if len(ups) == 1 and not packed else os.path.join(d, "mcu.bin"),
                "--ptt", "--html", self.html, "--label", fw]
-        spi = os.path.join(d, "spi.img")
-        if os.path.exists(spi):
+        spi = os.path.join(d, FIRST if os.path.exists(os.path.join(d, FIRST)) else "spi.img")     # before anybody's settings
+        if os.path.exists(spi) and os.path.getsize(spi):
             cmd += ["--spi", spi] + (["--flash", "zbit4m"] if os.path.getsize(spi) == 4 << 20 else [])
         os.makedirs(os.path.dirname(self.html), exist_ok=True)
         if os.path.exists(self.html):
@@ -337,20 +430,20 @@ button.fw{background:#2f343b;margin:0;border-radius:8px 0 0 8px;overflow-wrap:an
 #msg{min-height:28px;margin:14px 0;font-weight:600}#msg.err{color:#ff7b6b}
 </style></head><body>
 <h1 data-t="h"></h1><p data-t="sub"></p>
-<label id="drop"><b data-t="drop"></b><br><span data-t="kinds"></span><input id="f" type="file" multiple accept=".btf,.ffw,.bin,.img" style="position:absolute;opacity:0;width:1px"></label>
+<label id="drop"><b data-t="drop"></b><br><span data-t="kinds"></span><input id="f" type="file" multiple accept=".btf,.ffw,.bin,.img,.zip,.cpk" style="position:absolute;opacity:0;width:1px"></label>
 <div id="msg" role="status"></div>
 <div><button id="demo" data-t="demo" hidden></button></div>
 <div id="had" hidden><p data-t="had"></p><div id="list"></div></div>
-<p data-t="where"></p><p><a href="/channels" data-t="chan"></a></p>
+<p data-t="where"></p><p><a href="/apps" data-t="apps"></a></p><p><a href="/channels" data-t="chan"></a></p>
 <script>
 const T={ru:{h:"Эмулятор RT-950 Pro",sub:"Перетащите файл прошивки, и рация включится здесь, в браузере.",
-drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin; BARA 2.2 и новее: сразу оба файла, .btf и .ext.bin",demo:"Прошивки нет, показать пример",
-had:"Уже загруженные (нажмите, чтобы включить):",chk:"проверить",chkt:"Проверить перед прошивкой: ",cw:n=>"Проверяю "+n+" в эмуляторе: запуск, экран, питание, передача. Обычно до минуты…",PASS:"проблем в эмуляторе не найдено",WARN:"есть предупреждения",FAIL:"найдены проблемы, прошивать не стоит",rep:"Открыть отчёт",notx:"Передачу проверить не удалось: почему, может показать второй снимок в отчёте.",nb:"Живую рацию такая проверка не заменяет.",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
-chan:"Каналы рации таблицей",up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
+drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin; BARA 2.2 и новее: сразу оба файла, .btf и .ext.bin; CEC Dock: .zip целиком",demo:"Прошивки нет, показать пример",
+had:"Уже загруженные (нажмите, чтобы включить):",chk:"проверить",rst:"сброс",rstt:"Забыть настройки рации: ",sure:"точно?",rstd:n=>n+": настройки забыты, рация как новая",chkt:"Проверить перед прошивкой: ",cw:n=>"Проверяю "+n+" в эмуляторе: запуск, экран, питание, передача. Обычно до минуты…",PASS:"проблем в эмуляторе не найдено",WARN:"есть предупреждения",FAIL:"найдены проблемы, прошивать не стоит",rep:"Открыть отчёт",notx:"Передачу проверить не удалось: почему, может показать второй снимок в отчёте.",nb:"Живую рацию такая проверка не заменяет.",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
+chan:"Каналы рации таблицей",apps:"Приложения для CEC Dock: больше ста, можно попробовать без рации",up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
 en:{h:"RT-950 Pro emulator",sub:"Drop a firmware file and the radio starts right here in the browser.",
-drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin; BARA 2.2 and newer: both files at once, .btf and .ext.bin",demo:"No firmware: show the example",
-had:"Loaded before (click to start):",chk:"check",chkt:"Check before flashing: ",cw:n=>"Checking "+n+" in the emulator: start, screen, power, transmitting. Usually under a minute…",PASS:"no problems found in the emulator",WARN:"there are warnings",FAIL:"problems found, better not flash it",rep:"Open the report",notx:"Transmitting could not be checked: the second screenshot in the report may show why.",nb:"This does not replace a real radio.",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
-chan:"The radio's channels as a table",up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
+drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin; BARA 2.2 and newer: both files at once, .btf and .ext.bin; CEC Dock: the whole .zip",demo:"No firmware: show the example",
+had:"Loaded before (click to start):",chk:"check",rst:"reset",rstt:"Forget the radio's settings: ",sure:"sure?",rstd:n=>n+": the settings are gone, the radio is as new",chkt:"Check before flashing: ",cw:n=>"Checking "+n+" in the emulator: start, screen, power, transmitting. Usually under a minute…",PASS:"no problems found in the emulator",WARN:"there are warnings",FAIL:"problems found, better not flash it",rep:"Open the report",notx:"Transmitting could not be checked: the second screenshot in the report may show why.",nb:"This does not replace a real radio.",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
+chan:"The radio's channels as a table",apps:"Apps for CEC Dock: more than a hundred to try without a radio",up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
 const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
 document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
 const msg=(s,e)=>{const m=document.getElementById("msg");m.textContent=s;m.className=e?"err":""};
@@ -378,7 +471,11 @@ document.getElementById("demo").onclick=async()=>{try{msg(t.up);await run((await
 fetch("/list").then(r=>r.json()).then(j=>{const l=j.fw;document.getElementById("demo").hidden=!j.demo;document.getElementById("had").hidden=!l.length;
  for(const n of l){const b=document.createElement("button");b.className="fw";b.textContent=n;b.onclick=()=>run(n).catch(e=>msg(e.message,1));
   const c=document.createElement("button");c.className="chk";c.textContent=t.chk;c.title=t.chkt+n;c.setAttribute("aria-label",t.chkt+n);c.onclick=()=>look(n).catch(e=>msg(e.message,1));
-  const s=document.createElement("span");s.className="one";s.append(b,c);document.getElementById("list").append(s)}});
+  const s=document.createElement("span");s.className="one";s.append(b,c);
+  if(j.kept.includes(n)){const x=document.createElement("button");x.className="chk";x.textContent=t.rst;x.title=t.rstt+n;x.setAttribute("aria-label",t.rstt+n);
+   x.onclick=()=>{if(x.textContent==t.rst){x.textContent=t.sure;setTimeout(()=>x.textContent=t.rst,4000);return}
+    post("/forget?fw="+encodeURIComponent(n)).then(()=>{x.remove();msg(t.rstd(n))}).catch(e=>msg(e.message,1))};s.append(x)}
+  document.getElementById("list").append(s)}});
 </script></body></html>"""
 
 
@@ -416,13 +513,22 @@ def main():
                 self._send(200, channels_page.PAGE.encode(), "text/html; charset=utf-8")
             elif p == "/channels/ble" and self.headers.get("X-RT950") == "1":    # the radio's data: only for our own page
                 self._send(200, reader.status())
+            elif p == "/apps":
+                self._send(200, apps_page.PAGE.encode(), "text/html; charset=utf-8")
+            elif p == "/apps/icon":
+                png = apps_page.icon(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("slug", [""])[0])
+                self._send(200, png, "image/png") if png else self._send(404, {"error": "not found"})
+            elif p == "/apps/list" and self.headers.get("X-RT950") == "1":
+                self._send(200, apps_page.listing(cec_firmware()))
             elif p == "/check":
                 self._send(200, check.status())
             elif p == "/report" and os.path.exists(check.html):
                 with open(check.html, "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
             elif p == "/list":
-                self._send(200, {"fw": firmwares(), "demo": os.path.exists(DEMO)})
+                have = firmwares()
+                self._send(200, {"fw": have, "demo": os.path.exists(DEMO),
+                                 "kept": [fw for fw in have if os.path.exists(os.path.join(WORK, fw, FIRST))]})
             elif p == "/status":
                 self._send(200, radio.status())
             else:
@@ -438,6 +544,9 @@ def main():
                 return
             data = self.rfile.read(n)
             try:
+                if u.path in ("/firmware", "/demo", "/forget") or u.path.startswith("/apps/"):
+                    with radio.lock:                         # a running radio would write its own flash over the new one
+                        radio.stop()
                 if u.path == "/firmware":
                     self._send(200, {"fw": add_firmware(q.get("name", ""), data)})
                 elif u.path == "/spi":
@@ -460,6 +569,11 @@ def main():
                     self._send(200, {})
                 elif u.path.startswith("/channels/"):
                     self._send(200, channels_page.handle(u.path, data))
+                elif u.path.startswith("/apps/"):
+                    self._send(200, apps_page.handle(u.path, q, data, firmwares(), add_firmware))
+                elif u.path == "/forget":
+                    forget(q.get("fw", ""))
+                    self._send(200, {})
                 elif u.path == "/run":
                     radio.start(q.get("fw", ""))
                     self._send(200, {})

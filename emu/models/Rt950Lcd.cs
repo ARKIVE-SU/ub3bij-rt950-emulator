@@ -27,10 +27,11 @@ using System.Text;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Peripherals.GPIOPort;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
-    public class Rt950Lcd : IDoubleWordPeripheral, IGPIOReceiver
+    public class Rt950Lcd : IDoubleWordPeripheral, IPinGroup
     {
         public Rt950Lcd(IMachine machine, int width = 320, int height = 320)
         {
@@ -95,6 +96,18 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 9: csHigh = value; break;
             case 10: dataMode = value; break;
             }
+        }
+
+        /// All of the above at once (At32GpioPort): bits 0-7 data, 8 WR, 9 CS#, 10 D/C. WR sits on the port's lowest pin,
+        /// so a write that also changes the others still takes their old levels.
+        public void OnPins(uint levels)
+        {
+            var wr = (levels & 0x100) != 0;
+            if(wr && !wrHigh && !csHigh) { Latch(data); }
+            wrHigh = wr;
+            csHigh = (levels & 0x200) != 0;
+            dataMode = (levels & 0x400) != 0;
+            data = (byte)levels;
         }
 
         public void DataBytes(ulong address, int length)

@@ -106,6 +106,24 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         mon = Monitor(mport)
         mon.do('emulation RunFor "%s"' % seconds)
 
+        def picture():
+            ppm = os.path.join(out_dir, "lint_lcd.ppm").replace("\\", "/")
+            mon.do("lcd Screenshot @%s" % ppm)
+            if not os.path.isfile(ppm):
+                return b""
+            with open(ppm, "rb") as f:
+                return f.read()
+
+        def empty():
+            dots = picture()[-240 * 320 * 3:]
+            return dots == dots[:3] * (len(dots) // 3)
+
+        late = 0
+        while late < 5 and empty():             # some start slowly, or restart once to change the chip's option bytes
+            mon.do('emulation RunFor "1"')
+            late += 1
+        seconds += late
+
         halted_s = mon.do("cpu IsHalted").strip().lower()
         pc_s = mon.do("cpu PC").strip()
         pc = _to_int(pc_s) if pc_s else 0
@@ -138,14 +156,9 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         px_s = mon.do("lcd PixelWrites").strip()
         px = _to_int(px_s) if px_s else 0
         if px > 0:
-            add("OK", "display_activity", "%d pixel writes" % px)
+            add("OK", "display_activity", "%d pixel writes%s" % (px, ", a picture after %.0f s" % seconds if 0 < late < 5 else ""))
         else:
-            mon.do('emulation RunFor "5"')     # some start slowly
-            px = _to_int(mon.do("lcd PixelWrites").strip() or "0")
-            if px > 0:
-                add("OK", "display_activity", "%d pixel writes, the first ones after %.1f s" % (px, seconds))
-            else:
-                add("FAIL", "display_activity", "nothing drawn on the screen in %.1f s" % (seconds + 5))
+            add("FAIL", "display_activity", "nothing drawn on the screen in %.1f s" % seconds)
 
         panel = mon.do("lcd Panel").strip()
         if px > 0:
@@ -189,12 +202,11 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
         add("OK", "indicators", ind)
 
         def shot(out):
-            ppm = os.path.join(out_dir, "lint_lcd.ppm").replace("\\", "/")
-            mon.do("lcd Screenshot @%s" % ppm)
-            if os.path.isfile(ppm):
+            ppm = picture()
+            if ppm:
                 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-                with open(ppm, "rb") as src, open(out, "wb") as f:
-                    f.write(ppm_to_png(src.read()))
+                with open(out, "wb") as f:
+                    f.write(ppm_to_png(ppm))
 
         if screenshot_out:
             shot(screenshot_out)

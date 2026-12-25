@@ -13,7 +13,7 @@ PC keyboard: 0-9 * #, Enter = MENU, Esc/Backspace = EXIT, arrows = UP/DOWN/LEFT/
 Space = PTT, F1/F2 = side keys.
 Our own code; the idea (Renode's monitor over TCP, run in slices, screenshot between them) credits theint3rn's D168UV-EMU.
 """
-import argparse, json, os, queue, re, socket, struct, sys, threading, time, zlib
+import argparse, json, os, queue, re, shutil, socket, struct, sys, threading, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +24,7 @@ if TOOLS not in sys.path:
     sys.path.insert(0, TOOLS)
 import run  # noqa: E402
 import crash_report  # noqa: E402
+import report  # noqa: E402
 
 PROMPT = re.compile(rb"\((?:rt950|monitor)\) ?$")
 MATRIX = ["MENU", "UP", "DOWN", "LEFT", "RIGHT", "SLOT", "EXIT", "VM", "STAR", "HASH",
@@ -146,6 +147,8 @@ class ScenarioRecorder:
         self.name = "recorded_scenario"
         self.steps = []
         self.last_vtime = 0.0
+        self.history = []                    # the same since the start, always kept, for the problem report
+        self.history_vtime = 0.0
 
     def start(self, vtime, name="recorded_scenario"):
         with self.lock:
@@ -156,6 +159,12 @@ class ScenarioRecorder:
 
     def record(self, vtime, step):
         with self.lock:
+            if len(self.history) < 4000:
+                dt = round(float(vtime) - self.history_vtime, 2)
+                if dt >= 0.05:
+                    self.history.append({"op": "run_for", "seconds": dt})
+                    self.history_vtime = float(vtime)
+                self.history.append(dict(step))
             if not self.active:
                 return
             now = float(vtime)
@@ -189,9 +198,42 @@ class ScenarioRecorder:
             return {"recording": self.active, "steps": len(self.steps)}
 
 
+class Keeper:
+    """The radio's flash on the disk: what the firmware saved is there the next time (--keep FILE)."""
+    QUIET, LONGEST = 2.0, 30.0       # seconds: after the last write, or after the first one not saved yet
+
+    def __init__(self, path):
+        self.path = path
+        self.first = os.path.join(os.path.dirname(path), "spi.first.img")   # as it was before the first change; empty: there was none
+        self.saved = self.seen = (0, 0)
+        self.since = self.last = 0.0
+
+    def look(self, summary, now):
+        """The flash model's counters -> is it time to save?"""
+        m = re.search(r"programBytes=(\d+) erases=(\d+)", summary)
+        if m and (int(m[1]), int(m[2])) != self.seen:
+            if self.seen == self.saved:
+                self.since = now
+            self.seen, self.last = (int(m[1]), int(m[2])), now
+        return self.seen != self.saved and (now - self.last >= self.QUIET or now - self.since >= self.LONGEST)
+
+    def take(self, part):
+        """A finished dump becomes the radio's flash"""
+        if os.path.getsize(part) not in (4 << 20, 16 << 20):
+            return
+        if not os.path.exists(self.first):
+            if os.path.exists(self.path):
+                shutil.copyfile(self.path, self.first)
+            else:
+                open(self.first, "wb").close()
+        os.replace(part, self.path)
+        self.saved = self.seen
+
+
 class Emu:
-    def __init__(self, mon, out, slice_s, uart4_external=False, fast=False):
+    def __init__(self, mon, out, slice_s, uart4_external=False, fast=False, keep=""):
         self.mon, self.out, self.slice = mon, out, slice_s
+        self.keeper = Keeper(os.path.abspath(keep)) if keep else None
         self.q = queue.Queue()
         self.png = b""
         self.frame = 0
@@ -298,6 +340,30 @@ class Emu:
             raise TimeoutError("SPI dump timed out")
         return open(path, "rb").read()
 
+    def keep_flash(self, now=False):
+        """Save the radio's flash when the firmware has changed it and is done with it (or right now)"""
+        if self.keeper is None:
+            return
+        if now:
+            self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
+        due = self.keeper.look(self.spi_summary, time.time())
+        if due or (now and self.keeper.seen != self.keeper.saved):
+            part = os.path.join(self.out, "spi_keep.img")
+            self.mon.do('spi2.spiFlash Dump "%s"' % part.replace("\\", "/"))
+            try:
+                self.keeper.take(part)
+            except OSError as e:
+                print("the radio's memory was not saved: %s" % e, flush=True)
+                self.keeper.last = self.keeper.since = time.time()
+
+    def ask(self, lines, seconds=5):
+        """Answers of the monitor to several lines, or None when the emulator does not answer (it may be what is broken)."""
+        if self.stopped:
+            return None
+        box, ev = {}, threading.Event()
+        self.q.put(("ASK", (lines, box, ev)))
+        return box.get("r") if ev.wait(timeout=seconds) else None
+
     def inspect_crash(self):
         box = {}
         ev = threading.Event()
@@ -322,12 +388,23 @@ class Emu:
                 box["err"] = exc
             finally:
                 ev.set()
+        elif name == "ASK":
+            lines, box, ev = down
+            try:
+                box["r"] = [self.mon.do(x).strip().strip('"') for x in lines]
+            finally:
+                ev.set()
         elif name == "SPI_DUMP":
             path, ev = down
             try:
                 self.mon.do('spi2.spiFlash Dump "%s"' % path.replace("\\", "/"))
             finally:
                 ev.set()
+        elif name == "KEEP":
+            try:
+                self.keep_flash(True)
+            finally:
+                down.set()
         elif name in MATRIX and down == "tap":    # a short press, 150 ms of virtual time (/key?d=2)
             self.mon.do('keypad Press "%s" 150' % name)
         elif name in MATRIX:
@@ -375,6 +452,7 @@ class Emu:
                     pass
             if self.frame % 10 == 0:
                 self.spi_summary = self.mon.do("spi2.spiFlash Summary").strip().strip('"')
+                self.keep_flash()
             try:
                 with open(self.ppm, "rb") as f:
                     ppm = f.read()
@@ -408,7 +486,7 @@ body{background:#1b1d21;color:#ddd;font:14px system-ui,sans-serif;display:flex;f
 button,.btn{background:#3a3e46;color:#eee;border:0;border-radius:8px;padding:8px 10px;font:inherit;cursor:pointer;user-select:none;-webkit-user-select:none;text-decoration:none;display:inline-block}
 button:hover,.btn:hover{background:#474c56}
 button:active,button.on{background:#6a8cff;color:#fff}
-button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #6a8cff;outline-offset:1px}
+button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #6a8cff;outline-offset:1px}
 .radio button{padding:8px 4px;font-size:15px;touch-action:none;-webkit-touch-callout:none}
 button.rec-on{background:#c33;color:#fff;font-weight:bold}
 .side,.knob{display:flex;gap:6px;margin-top:8px}.side button{flex:1;background:#4a3a3a}.side button.on{background:#c33}
@@ -418,7 +496,7 @@ button.rec-on{background:#c33;color:#fff;font-weight:bold}
 h3{margin:0}h4{margin:18px 0 4px}p{margin:6px 0}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .sm{font-size:12px;color:#9aa}.small{padding:4px 10px;font-size:12px}
-input:not([type=checkbox]){background:#111418;color:#eee;border:1px solid #4a4f58;border-radius:6px;padding:6px 8px;font:inherit;max-width:100%}
+textarea,input:not([type=checkbox]){background:#111418;color:#eee;border:1px solid #4a4f58;border-radius:6px;padding:6px 8px;font:inherit;max-width:100%}
 #rb{padding:4px 8px;border-radius:6px;background:#2a3a2a;display:inline-block}#rb.tx{background:#c33;color:#fff;font-weight:bold}
 code{background:#333;padding:1px 4px;border-radius:3px}
 #note,#faultBox{display:none;margin:8px 0;padding:8px 10px;border-radius:6px;background:#5a1f1f;border:1px solid #ff453a;color:#ffd8d6}
@@ -437,7 +515,12 @@ details{margin-top:10px;background:#24272c;border-radius:8px;padding:6px 10px}su
 <div id="note" role="status"></div><div id="faultBox"></div>
 <div class="row"><span id="rb">receiving</span><span id="txp" style="font-size:12px;color:#ffb86c"></span></div><div id="st" class="sm">starting…</div>
 <div class="row"><a href="/lcd.png?download=1" download="rt950_lcd.png" class="btn small" data-i18n="dlPng">Save the screen</a>
-<label class="sm"><input type="checkbox" id="fastChk" onchange="setFast(this.checked)"> <span data-i18n="fastLbl">Fast (4×)</span></label></div>
+<label class="sm"><input type="checkbox" id="fastChk" onchange="setFast(this.checked)"> <span data-i18n="fastLbl">Fast (4×)</span></label>
+<button class="small" id="repBtn" onclick="repShow()" aria-expanded="false" data-i18n="repBtn">Report a problem</button></div>
+<div id="rep" style="display:none"><label for="repText" data-i18n="repAsk">What went wrong, and what did you expect?</label>
+<textarea id="repText" rows="3" style="width:100%"></textarea>
+<div class="row"><button onclick="repSave()" data-i18n="repSave">Save the report</button><a id="repGo" class="btn" target="_blank" rel="noopener" style="display:none" data-i18n="repGo">Write to the author on GitHub</a></div>
+<div class="sm" id="repInfo" data-i18n="repInfo"></div></div>
 <p id="hint" class="sm"></p>
 <h4 data-i18n="airH">On the air</h4><div data-i18n="airD">A signal for the radio to hear:</div>
 <div class="row"><input id="hz" value="146.520" size="9"> <span data-i18n="mhz">MHz</span> <input id="dbm" value="-70" size="4"> <span data-i18n="dbm">dBm</span></div>
@@ -493,6 +576,14 @@ function setBat(){send('/battery?auto='+($('batauto').checked?1:0)+'&sag='+Math.
  +'&crate='+num('batcrate',0)+'&max='+Math.round(num('batmax',8400))+'&mv='+Math.round(num('batmv',7800)))}
 function setTemp(){send('/temp?c='+num('tempc',25))}
 function setFast(on){send('/fast?on='+(on?1:0))}
+function repShow(){const b=$('rep'),on=b.style.display==='none';b.style.display=on?'':'none';$('repBtn').setAttribute('aria-expanded',on);if(on)$('repText').focus()}
+// the file is only saved; what goes to GitHub is a text the user sees there and sends himself
+async function repSave(){const t=I18N[LANG],text=$('repText').value.trim();if(!text){note(t.repEmpty);$('repText').focus();return}
+ try{const r=await fetch('/report',{method:'POST',body:text});if(!r.ok)throw 0;const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());
+  a.download='rt950-report.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  const line=decodeURIComponent(r.headers.get('X-Report-Line')||'');
+  $('repGo').href='https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/issues/new?title='+encodeURIComponent(text.split('\n')[0].slice(0,80))+'&body='+encodeURIComponent(text+'\n\n'+line+'\n\n'+t.repAttach);
+  $('repGo').style.display='';note(t.repDone,1)}catch(e){note(t.repBad)}}
 let isRec=false;
 function toggleRec(){send('/record?action='+(isRec?'stop':'start'))}
 function setRds(on){send(on?'/rds?ps='+encodeURIComponent($('rdsps').value)+'&rt='+encodeURIComponent($('rdsrt').value):'/rds?clear=1')}
@@ -537,7 +628,7 @@ function updateSpk(str){const el=document.getElementById('spkst');if(!str){el.te
  if(t2>0){osc2.frequency.setTargetAtTime(t2,now,0.01);g2.gain.setTargetAtTime(0.08*vs,now,0.015)}else{g2.gain.setTargetAtTime(0,now,0.015)}
  if(sq&&!tx&&af!==0&&vol>0&&t1===0&&t2===0){const weak=Math.max(0,Math.min(1,(-80-rssi)/40));nGain.gain.setTargetAtTime(0.015+0.03*weak,now,0.03)}
  else{nGain.gain.setTargetAtTime(0,now,0.02)}}
-document.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{e.stopPropagation();if(i.id==='u4in'&&e.key==='Enter')sendU4()});
+document.querySelectorAll('input,textarea').forEach(i=>i.onkeydown=e=>{e.stopPropagation();if(i.id==='u4in'&&e.key==='Enter')sendU4()});
 // a quick click is a tap (150 ms of virtual time); held past 400 ms it is held until released (long press)
 const T={};function post(k,d){send('/key?k='+k+'&d='+d)}
 function key(k,d){$('k_'+k)?.classList.toggle('on',!!d);if(k=='PTT'||k=='SIDE1'||k=='SIDE2'){post(k,d?1:0);return}
@@ -571,6 +662,9 @@ const I18N={
   batH:"Battery and temperature",batMvLbl:"Voltage, mV",batAutoLbl:"sags on TX",batSagLbl:"Sag, mV",batDrainLbl:"Drain, mV/s",batChgLbl:"Charging",batCrateLbl:"rate, mV/s",batMaxLbl:"up to, mV",batApply:"Apply",
   tempLbl:"Temperature",recStart:"● Record a scenario",recStop:"■ Stop",faultPrefix:"CPU FAULT: ",
   ledTx:"TX",ledRx:"RX",blLbl:"Backlight",dlPng:"Save the screen",dlSpi:"Save the SPI flash",fastLbl:"Fast (4×)",
+  repBtn:"Report a problem",repAsk:"What went wrong, and what did you expect?",repSave:"Save the report",repGo:"Write to the author on GitHub",repEmpty:"Write a few words first: what went wrong?",
+  repInfo:"Saves one file: your words, the screen, the buttons pressed, the versions and the emulator's warnings. No firmware and no radio memory inside. Nothing is sent by itself: attach the file to your message.",
+  repDone:"Saved: rt950-report.zip",repBad:"The report could not be saved.",repAttach:"(Please attach the saved rt950-report.zip here.)",
   bad:"Not accepted: check the values.",dead:"The emulator has stopped. Start it again.",boot:"switching on…",
   rx:"receiving",tx:"TRANSMITTING ",st:(v,sp)=>"radio time "+v.toFixed(1)+" s, speed "+(sp*100).toFixed(0)+"%"},
  ru:{title:"Эмулятор RT-950 Pro",home:"Другая прошивка",hint:"Нажимайте кнопки мышью или пальцем, для долгого нажатия удерживайте. С клавиатуры: <code>0-9 * #</code>, <code>Enter</code> MENU, <code>Esc</code> EXIT, стрелки, <code>[</code> <code>]</code> ручка, <code>V</code> V/M, <code>S</code> A/B/C, <code>Пробел</code> PTT, <code>F1</code> <code>F2</code> боковые. Раскладка любая.",
@@ -583,6 +677,9 @@ const I18N={
   batH:"Аккумулятор и температура",batMvLbl:"Напряжение, мВ",batAutoLbl:"проседает на передаче",batSagLbl:"Просадка, мВ",batDrainLbl:"Разряд, мВ/с",batChgLbl:"Зарядка",batCrateLbl:"скорость, мВ/с",batMaxLbl:"до, мВ",batApply:"Применить",
   tempLbl:"Температура",recStart:"● Записать сценарий",recStop:"■ Стоп",faultPrefix:"СБОЙ ПРОЦЕССОРА: ",
   ledTx:"TX",ledRx:"RX",blLbl:"Подсветка",dlPng:"Сохранить экран",dlSpi:"Сохранить память SPI",fastLbl:"Ускорение (4×)",
+  repBtn:"Сообщить о проблеме",repAsk:"Что пошло не так и что вы ожидали увидеть?",repSave:"Сохранить отчёт",repGo:"Написать автору на GitHub",repEmpty:"Сначала напишите пару слов: что пошло не так?",
+  repInfo:"Сохранится один файл: ваши слова, снимок экрана, нажатые кнопки, версии и предупреждения эмулятора. Прошивки и памяти рации в нём нет. Сам он никуда не отправляется: приложите его к сообщению.",
+  repDone:"Сохранено: rt950-report.zip",repBad:"Не удалось сохранить отчёт.",repAttach:"(Приложите сюда сохранённый файл rt950-report.zip.)",
   bad:"Не принято: проверьте значения.",dead:"Эмулятор остановился. Запустите его снова.",boot:"включается…",
   rx:"приём",tx:"ПЕРЕДАЧА ",st:(v,sp)=>"время рации "+v.toFixed(1)+" с, скорость "+(sp*100).toFixed(0)+"%"}
 };
@@ -644,6 +741,7 @@ def main():
     ap.add_argument("--fast", action="store_true", help="scale CPU PerformanceInMips to 0.25x (3-4x faster)")
     ap.add_argument("--uart4-port", type=int, default=0, help="expose UART4 (CPS/CHIRP/KISS) on TCP port")
     ap.add_argument("--bt-port", type=int, default=0, help="expose USART1 (Bluetooth) on TCP port")
+    ap.add_argument("--keep", default="", metavar="FILE", help="save the radio's SPI flash there when the firmware changes it")
     ap.add_argument("--home", default="", help=argparse.SUPPRESS)       # the start page, for a link back
     a = ap.parse_args()
 
@@ -668,7 +766,7 @@ def main():
     run.long_session()
     proc = run.main(argv)
     mon = Monitor(a.monitor)
-    emu = Emu(mon, out, a.slice, uart4_external=bool(a.uart4_port), fast=a.fast)
+    emu = Emu(mon, out, a.slice, uart4_external=bool(a.uart4_port), fast=a.fast, keep=a.keep)
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *x):
@@ -743,7 +841,7 @@ def main():
                 self._send(404, "text/plain", b"not found")
 
         def do_POST(self):
-            from urllib.parse import parse_qs, urlparse
+            from urllib.parse import parse_qs, quote, urlparse
             u = urlparse(self.path)
             if foreign(self.headers):
                 self._send(403, "text/plain", b"another site")
@@ -758,6 +856,34 @@ def main():
                 with open(path, "wb") as f:
                     f.write(data)
                 emu.key("CMD", 'adc1 Stream "%s"' % path.replace("\\", "/"))
+                self._send(200, "text/plain", b"ok")
+                return
+            if u.path == "/report":
+                n = int(self.headers.get("Content-Length") or 0)
+                words = self.rfile.read(n).decode("utf-8", errors="replace") if 0 < n <= 20000 else ""
+                if not words.strip():
+                    self._send(400, "text/plain", b"no words")
+                    return
+                asked = emu.ask(["lcd Info", "fastBus Status", "crm Clocks", "idle Status"]) or ["(the emulator does not answer)", "", "", ""]
+                facts = [("radio time", "%.1f s" % emu.vtime), ("speed", "%d%%" % round(emu.speed * 100)), ("stopped", "yes" if emu.stopped else ""),
+                         ("radio", emu.radio), ("tuned", "%d Hz" % emu.tuned if emu.tuned else ""), ("power", emu.power), ("lights", emu.indicators),
+                         ("transmitter", emu.txpower), ("speaker", emu.speaker), ("battery", emu.battery), ("temperature", emu.temp),
+                         ("flash", emu.spi_summary)] + list(zip(("display", "bus", "clocks", "idle"), asked))
+                spi = a.spi or os.path.join(os.path.dirname(os.path.abspath(a.image)), "spi.img")
+                with emu.lock:
+                    screen = emu.png
+                with emu.recorder.lock:
+                    steps = list(emu.recorder.history)
+                body = report.make(words, a.image, spi, screen, steps, facts, emu.fault, os.path.join(out, "renode.log"), self.headers.get("User-Agent", ""))
+                line = "Emulator %s, firmware %s" % (run.VERSION, report.firmware_line(a.image))
+                self._send(200, "application/zip", body, extra_headers={"X-Report-Line": quote(line),
+                           "Content-Disposition": 'attachment; filename="rt950-report.zip"'})
+                return
+            if u.path == "/keep":                            # the start page, before it stops this radio
+                done = threading.Event()
+                if not emu.stopped:
+                    emu.key("KEEP", done)
+                    done.wait(5)
                 self._send(200, "text/plain", b"ok")
                 return
             if u.path == "/fast":

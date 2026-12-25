@@ -15,8 +15,10 @@ and run `start.bat`. Python and Renode are inside. The start page (http://127.0.
 
 - **No firmware: show the example** runs our own small firmware;
 - **check** beside a loaded firmware looks for trouble before you flash it;
-- drop a `.btf`, `.ffw` or `mcu.bin` file to load a firmware, and a 4 or 16 MB dump of a radio's SPI flash to use
-  its real fonts, icons and settings. Without a dump, stand-in fonts and icons are drawn for stock.
+- drop a `.btf`, `.ffw` or `mcu.bin` file (for CEC Dock its whole `.zip`) to load a firmware, and a 4 or 16 MB dump of a radio's
+  SPI flash to use its real fonts, icons and settings. Without a dump, stand-in fonts and icons are drawn for stock;
+- **Apps for CEC Dock** is that firmware's App Store: install apps, skins and games, then switch the radio on;
+- the radio keeps its settings between runs; **reset** beside a firmware takes it back to how it was loaded.
 
 Everything stays on your computer. Close the black window to stop the emulator. `start.bat` also works in a clone of
 this repository: it then uses the installed Python and downloads Renode the first time. The rest of this page is for

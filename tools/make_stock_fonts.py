@@ -100,16 +100,8 @@ def write_ascii_1bpp_table(spi: bytearray, base: int, w: int, h: int, stride: in
         spi[at:at + stride] = render_1bpp_glyph(chr(code), w, h, font, y_shift=y_shift)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("inp")
-    ap.add_argument("out")
-    ap.add_argument("--ttf", default="")
-    a = ap.parse_args()
-
-    ttf = find_ttf(a.ttf)
-    spi = bytearray(open(a.inp, "rb").read())
-
+def add_fonts(spi: bytearray, ttf: str) -> None:
+    """Write all tables into the image, which must reach at least to 0x1D4C00."""
     f_large = ImageFont.truetype(ttf, 28)
     f_vfo = ImageFont.truetype(ttf, 12)
     f_24 = ImageFont.truetype(ttf, 20)
@@ -128,7 +120,20 @@ def main() -> None:
     # V0.27's 0x1986C0 loader shifts each column down by 1 bit; pre-shift up by 1 px so glyphs align cleanly.
     write_ascii_1bpp_table(spi, 0x1986C0, 8, 16, 16, f_16, y_shift=-1)
 
-    open(a.out, "wb").write(spi)
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("inp")
+    ap.add_argument("out")
+    ap.add_argument("--ttf", default="")
+    a = ap.parse_args()
+
+    ttf = find_ttf(a.ttf)
+    with open(a.inp, "rb") as f:
+        spi = bytearray(f.read())
+    add_fonts(spi, ttf)
+    with open(a.out, "wb") as f:
+        f.write(spi)
     print("wrote %s (7 font tables using %s)" % (a.out, os.path.basename(ttf)))
 
 

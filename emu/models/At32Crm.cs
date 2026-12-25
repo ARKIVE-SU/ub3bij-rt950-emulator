@@ -8,7 +8,7 @@
 // gets its SysTick and timers at the right speed:
 //   nvic (SysTick)  = AHB clock; cpu PerformanceInMips = SCLK in MHz (Renode's default is a fixed 100)
 //   APB1 timers     = timer2-7, timer12-14; APB2 timers = timer1, timer8-11: APB clock, x2 when the APB divider > 1
-//   adc1, dac       = TimerClockHz = APB1 timer clock (they pace themselves from TMR4 / TMR6)
+//   adc1, dac       = TimerClockHz = APB1 timer clock (they pace themselves from a timer), adc1 Timer1ClockHz = APB2's
 // Registers: CTRL 0x00 (HICKEN b0 -> STBL b1, HEXTEN b16 -> b17, PLLEN b24 -> b25), CFG 0x04, BPDC 0x20 (LEXTEN b0 -> b1),
 // CTRLSTS 0x24 (LICKEN b0 -> b1), MISC1 0x30, MISC3 0x54; others are plain storage.
 // Test knob: write 1 to 0x3FC = HEXT never becomes stable.
@@ -77,7 +77,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     IPeripheral block;
                     if((now & bit) != 0 && machine.TryGetByName("sysbus." + p[1], out block)) { block.Reset(); Resets++; }
                 }
-                else if(p[1][0] != 's' && p[1][0] != 'u')                  // Renode's own SPI and UART cannot be switched off
+                else if(p[1][0] != 'u')                                     // Renode's own UART cannot be switched off
                 {
                     Set(p[1], "Clocked", (now & bit) != 0);
                     if((now & bit) != 0) { off.Remove(p[1]); } else { off.Add(p[1]); }
@@ -91,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public string Gated()
         {
             var lost = "";
-            foreach(var n in new[] { "dma1", "dma2", "adc1", "adc2", "adc3", "timer2", "timer3", "timer4", "timer5", "timer6", "timer7", "timer8", "dac" })
+            foreach(var n in new[] { "dma1", "dma2", "adc1", "adc2", "adc3", "timer2", "timer3", "timer4", "timer5", "timer6", "timer7", "timer8", "dac", "spi1", "spi2" })
             {
                 IPeripheral p;
                 if(!machine.TryGetByName("sysbus." + n, out p)) { continue; }
@@ -181,6 +181,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             SetUart("usart1", Apb2Hz);
             foreach(var n in new[] { 2, 3, 4, 5 }) { SetUart("usart" + n, Apb1Hz); }
             Set("adc1", "TimerClockHz", (double)t1);
+            Set("adc1", "Timer1ClockHz", (double)t2);
             Set("dac", "TimerClockHz", (double)t1);
             this.Log(LogLevel.Info, "clocks: sclk {0} ahb {1} apb1 {2} apb2 {3}", SclkHz, AhbHz, Apb1Hz, Apb2Hz);
         }

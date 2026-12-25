@@ -18,14 +18,12 @@ import argparse
 import base64
 import hashlib
 import html
-import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import threading
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -76,6 +74,15 @@ def _make_synthetic_spi(size_bytes: int = 2 * 1024 * 1024) -> bytearray:
     return spi
 
 
+def _add_letters(spi: bytearray) -> None:
+    """Stand-ins for the factory fonts"""
+    import make_stock_fonts
+    try:
+        make_stock_fonts.add_fonts(spi, make_stock_fonts.find_ttf())
+    except SystemExit:
+        pass                                                 # no font on this computer: white squares instead of letters
+
+
 def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_override: str = "", pack: bytes = b"") -> dict:
     """Unpack .ffw / .btf / raw .bin into work_dir and return metadata paths."""
     os.makedirs(work_dir, exist_ok=True)
@@ -83,21 +90,20 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
     spi_bytes = None
     key_hex = ""
 
-    if raw_bytes[:2] == b"PK" or low.endswith(".ffw"):
+    if raw_bytes[:2] == b"PK" and fwunpack.is_cec_zip(raw_bytes):
+        import cec_apps
+        fmt = "zip"
+        mcu, key = fwunpack.btf_to_image(fwunpack.one_btf(raw_bytes))
+        key_hex = key.hex()
+        spi_bytes = _make_synthetic_spi(4 * 1024 * 1024)
+        _add_letters(spi_bytes)
+        cec_apps.add_file(spi_bytes, filename, raw_bytes)
+    elif raw_bytes[:2] == b"PK" or low.endswith(".ffw"):
         fmt = "ffw"
-        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
-            manifest = json.loads(zf.read("manifest.json"))
-            spi_bytes = bytearray(b"\xFF" * (16 * 1024 * 1024))
-            btf = None
-            for entry in manifest.get("files", []):
-                blob = zf.read(entry["file"])
-                if entry.get("target") == "mcu":
-                    btf = blob
-                elif entry.get("target") == "spi":
-                    addr = int(entry["addr"])
-                    spi_bytes[addr:addr + len(blob)] = blob
-            if btf is None:
-                raise ValueError("no mcu file in .ffw manifest")
+        _, btf, parts = fwunpack.read_ffw(raw_bytes)
+        spi_bytes = bytearray(b"\xFF" * (16 * 1024 * 1024))
+        for _, addr, blob in parts:
+            spi_bytes[addr:addr + len(blob)] = blob
         mcu, key = fwunpack.btf_to_image(btf)
         key_hex = key.hex()
         if all(b == 0xFF for b in spi_bytes[make_calibration.CAL:make_calibration.CAL + 0x300]):
@@ -125,6 +131,8 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
             if b"rf.jeyp.net" in mcu:                        # BARA
                 import backup_flash
                 spi_bytes = backup_flash.first_channels(bytes(spi_bytes))
+            elif b"Ferrite" not in mcu:                      # stock and what is made from it read their letters from there
+                _add_letters(spi_bytes)
         spi_path = os.path.join(work_dir, "spi.img")
         with open(spi_path, "wb") as f:
             f.write(spi_bytes)
@@ -336,7 +344,7 @@ code{background:#21262d;padding:1px 4px;border-radius:4px;font-size:12px}
 <div class="drop" id="drop" onclick="document.getElementById('fi').click()">
   <div id="dTxt">Перетащите файл <b>.btf</b>, <b>.ffw</b> или <b>.bin</b> сюда (или нажмите для выбора)</div>
   <div class="msg" id="fName"></div>
-  <input id="fi" type="file" accept=".btf,.ffw,.bin" style="display:none">
+  <input id="fi" type="file" accept=".btf,.ffw,.bin,.zip" style="display:none">
 </div>
 <div class="opts">
   <label><input type="checkbox" id="ptt" checked> <span id="lPtt">Проверить PTT (BK4829 PA)</span></label>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: 0BSD
-"""Checks that the processor's clock enables, block resets, timer outputs and ADC sequences act.
+"""Checks that the processor's clock enables, block resets, timer outputs, ADC sequences and ADC triggers act.
 
 python tools/check_mcu_blocks.py [work/hello-rt950/mcu.bin]
 """
@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.join(ROOT, "emu"))
 import run  # noqa: E402
 from webui import Monitor  # noqa: E402
 
-TMR2, TMR3, TMR5, TMR8, ADC2, CRM = 0x40000000, 0x40000400, 0x40000C00, 0x40013400, 0x40012800, 0x40021000
+TMR1, TMR2, TMR3, TMR4, TMR5, TMR8 = 0x40012C00, 0x40000000, 0x40000400, 0x40000800, 0x40000C00, 0x40013400
+ADC1, ADC2, CRM = 0x40012400, 0x40012800, 0x40021000
 
 
 def main():
@@ -89,6 +90,28 @@ def main():
         check("ADC without a sequence reads the first channel", [rd(ADC2 + 0x4C) for _ in range(3)], [0x100] * 3)
         wr(ADC2 + 0x04, 1 << 8)
         check("with it, each channel in turn", [rd(ADC2 + 0x4C) for _ in range(4)], [0x100, 0x200, 0x300, 0x100])
+
+        def conversions(source, timer, setup):
+            """ADC1's conversions in 0.1 s when OCTESEL = source"""
+            wr(ADC1 + 0x08, 0)
+            for reg, val in [(0x00, 0), (0x28, 0), (0x2C, 11999), (0x04, 0), (0x18, 0), (0x1C, 0), (0x20, 0)] + setup + [(0x00, 1)]:
+                wr(timer + reg, val)
+            wr(ADC1 + 0x08, 1 | 1 << 8 | source << 17 | 1 << 20)
+            before = int(mon.do("adc1 Conversions").strip(), 16)
+            mon.do('emulation RunFor "0.1"')
+            n = int(mon.do("adc1 Conversions").strip(), 16) - before
+            wr(timer, 0)
+            return n
+
+        wr(CRM + 0x18, en2 | 1 << 9 | 1 << 11)
+        wr(CRM + 0x1C, en1 | 7)
+        full = conversions(5, TMR4, [(0x1C, 6 << 12), (0x20, 1 << 12)])
+        check("ADC1 paced by TMR4 channel 4", full > 200, True)
+        check("by TMR2 channel 2, the same rate", abs(conversions(3, TMR2, [(0x18, 6 << 12), (0x20, 1 << 4)]) - full) <= 1, True)
+        check("by TMR3's overflow (TRGOUT)", abs(conversions(4, TMR3, [(0x04, 2 << 4)]) - full) <= 1, True)
+        check("by TMR1 channel 1", conversions(0, TMR1, [(0x18, 6 << 4), (0x20, 1)]) > 200, True)
+        check("not with the channel off", conversions(3, TMR2, [(0x18, 6 << 12)]), 0)
+        check("not with another timer running", conversions(5, TMR2, [(0x18, 6 << 12), (0x20, 1 << 4)]), 0)
     finally:
         try:
             mon.do("quit")

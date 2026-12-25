@@ -24,6 +24,7 @@ Verifies:
 import glob
 import os
 import py_compile
+import struct
 import subprocess
 import sys
 import tempfile
@@ -655,7 +656,154 @@ def main():
     except RuntimeError:
         pass
     assert run.main_loop(b"\x00\xbf" * 400) is None
+    # fifteen calls in a row, a few bytes into the image, all to the function after them
+    calls = b"\x00\xbf" * 3 + b"".join(struct.pack("<HH", 0xF000, 0xF800 | (15 - i) * 2) for i in range(15)) + b"\x70\x47" * 40
+    assert run.main_loop(calls) == 6, run.main_loop(calls)
     print("OK  metrics.py, Monitor.do_many and the main-loop finder")
+
+    # The problem report: says what is needed, gives away nothing of this computer; new versions: the right files
+    import io
+    import json
+    import zipfile
+    import new_versions
+    import report
+    with tempfile.TemporaryDirectory() as tmp:
+        fw = os.path.join(tmp, "some-firmware")
+        os.makedirs(fw)
+        for name, data in (("mcu.bin", b"\1\2\3"), ("spi.img", b"SECRETMEMORY")):
+            with open(os.path.join(fw, name), "wb") as fh:
+                fh.write(data)
+        home = os.path.expanduser("~")
+        with open(os.path.join(fw, "renode.log"), "w", encoding="utf-8") as fh:
+            fh.write("[1] [INFO] x\n" + "".join("[%d] [WARNING] cpu: lost 0x%X in %s\n" % (i, i, os.path.join(home, "f.bin")) for i in range(5)))
+        zipped = report.make("no sound in " + home, os.path.join(fw, "mcu.bin"), os.path.join(fw, "spi.img"), b"PNG",
+                             [{"op": "gps_fix", "lat": 55.7558, "lon": 37.6173, "alt": 1.0}], [("radio", "RX")], None, os.path.join(fw, "renode.log"))
+        with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+            assert sorted(z.namelist()) == ["log.txt", "report.txt", "screen.png", "steps.json"], z.namelist()
+            text = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+        whole = "".join(text.values())
+        assert home not in whole and home.replace("\\", "/") not in whole and "SECRET" not in whole and "55.7" not in whole, whole
+        assert "some-firmware, 3 bytes" in text["report.txt"] and run.VERSION in text["report.txt"] and "(5 times)" in text["log.txt"], whole
+        assert json.loads(text["steps.json"])["steps"][0]["lat"] == 56.0
+    rels = {"r/r": [{"tag_name": "v2", "published_at": "2026-02-02T", "assets": [{"name": "app.exe", "browser_download_url": "-"}]},
+                    {"tag_name": "v1", "published_at": "2026-01-01T", "assets": [{"name": n, "browser_download_url": n} for n in ("fw-1.btf", "SHA256SUMS")]}]}
+    assert new_versions.newest("r/r", r"fw-\d\.btf", rels) == ("v1", "2026-01-01", {"fw-1.btf": "fw-1.btf"}, "SHA256SUMS")
+    print("OK  report.py keeps private things out; new_versions.py picks the release with a firmware")
+
+    # CEC Dock packages: the room they take, what the firmware sees, repeats, removal, other people's data in the area
+    import zlib
+    import cec_apps
+
+    def cpk(name, size, settings=0, data_kb=0, kind=0):
+        d = bytearray(b"\x55" * size)
+        struct.pack_into("<4sHHII", d, 0, b"CPK1", 1, 1, size, 0)
+        d[16:120] = name.encode().ljust(16, b"\0") + b"1.0".ljust(8, b"\0") + bytes(80)
+        struct.pack_into("<HHHH", d, 120, kind, 1, settings, data_kb)
+        struct.pack_into("<I", d, 12, zlib.crc32(d))
+        return bytes(d)
+
+    flash = bytearray(b"\xff" * (4 << 20))
+    flash[0x0D9000:0x0D9100] = b"other" * 51 + b"!"          # left by another firmware: would hide the area
+    at, p = cec_apps.add(flash, cpk("Skin", 0x11001, settings=8, data_kb=1, kind=1))
+    assert p["room"] == 0x14000 and p["kind"] == "skin", p
+    for n in range(12):
+        cec_apps.add(flash, cpk("App %d" % n, 0x5000 + n * 0x1000))
+    names = [q["name"] for _, q in cec_apps.installed(flash)]
+    assert sorted(names) == sorted(["Skin"] + ["App %d" % n for n in range(12)]), names
+    spans = sorted((x, x + q["room"]) for x, q in cec_apps.installed(flash))
+    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans
+    assert all(any(s <= x and y <= s + n for s, n in cec_apps.AREAS) for x, y in spans), spans
+    free = sum(n for _, n in cec_apps.gaps(flash))
+    assert free + sum(b - a for a, b in spans) == sum(n for _, n in cec_apps.AREAS)
+    cec_apps.add(flash, cpk("App 3", 0x5000 + 3 * 0x1000))   # again: takes the place of itself
+    assert len(cec_apps.installed(flash)) == 13 and sum(n for _, n in cec_apps.gaps(flash)) == free
+    assert cec_apps.remove(flash, "app 3") == 1 and cec_apps.remove(flash, "app 3") == 0
+    was = bytes(flash)
+    for wrong in (b"CPK1" + bytes(300), cpk("X", 0x3000)[:-1], cpk("X", 0x3000)[:-1] + b"\0", b"PK", cpk("Big", 0x20000, data_kb=1000)):
+        try:
+            cec_apps.add(flash, wrong)
+            raise SystemExit("a wrong package was installed")
+        except ValueError:
+            assert bytes(flash) == was, "a refused package changed the image"
+    # disk0, its file area: sectors as the firmware writes them, replacing, removing, no room
+    text = bytes(range(256)) * 40                            # 10240 bytes: three sectors
+    cec_apps.put_file(flash, "fmlist.db", text)
+    head = bytes(flash[0x39B000:0x39B040])
+    assert head[:16] == bytes.fromhex("46540100 0000ffff 00280000 0d000000".replace(" ", "")) and head[0x16:0x22] == b"\1\0fmlist.db\0", head.hex()
+    assert flash[0x39C000:0x39C008] == bytes.fromhex("465401000100ffff") and flash[0x39D000:0x39D006] == bytes.fromhex("465401000200")
+    cec_apps.put_file(flash, "books/a.ebk", b"x" * 4032)
+    assert cec_apps.read_file(flash, "fmlist.db") == text and cec_apps.read_file(flash, "books/a.ebk") == b"x" * 4032
+    room = cec_apps.disk_free(flash)
+    cec_apps.put_file(flash, "fmlist.db", text[:100])
+    f = cec_apps.files(flash)
+    assert cec_apps.read_file(flash, "fmlist.db") == text[:100] and f["fmlist.db"]["type"] == 13 and f["books/a.ebk"]["type"] == 2 and len(f) == 2
+    assert cec_apps.disk_free(flash) == room + 2 * 4032
+    was = bytes(flash)
+    for n, d in (("much.bin", bytes(room + 3 * 4032)), ("", b"1"), ("a" * 28, b"1"), ("../x", b"1"), ("empty", b""), ("кот", b"1")):
+        try:
+            cec_apps.put_file(flash, n, d)
+            raise SystemExit("disk0 took %r" % n)
+        except ValueError:
+            assert bytes(flash) == was
+    cec_apps.put_file(flash, "much.bin", bytes(cec_apps.disk_free(flash)))       # to the last byte
+    assert cec_apps.disk_free(flash) == 0 and len(cec_apps.files(flash)) == 3
+    assert cec_apps.remove_file(flash, "much.bin") and not cec_apps.remove_file(flash, "much.bin")
+    assert [q["name"] for _, q in cec_apps.installed(flash)] == [q["name"] for _, q in cec_apps.installed(was)]
+    print("OK  cec_apps.py: places packages and disk0 files as CEC Dock looks for them, refuses damaged ones")
+
+    # the panel's --keep: saves when the firmware is done writing, 30 s at the latest, and keeps the flash as it first was
+    from webui import Keeper
+    with tempfile.TemporaryDirectory() as d:
+        def dump(fill):
+            part = os.path.join(d, "part")
+            with open(part, "wb") as f:
+                f.write(fill * (4 << 20))
+            return part
+
+        def there(name):
+            with open(os.path.join(d, name), "rb") as f:
+                return f.read(1)
+        spi = os.path.join(d, "spi.img")
+        k = Keeper(spi)
+        assert not k.look("programBytes=0 erases=0", 0) and not k.look("programBytes=5 erases=1", 10) and not k.look("programBytes=5 erases=1", 11)
+        assert k.look("programBytes=5 erases=1", 12.1)
+        k.take(dump(b"1"))
+        assert there("spi.img") == b"1" and os.path.getsize(k.first) == 0 and not k.look("programBytes=5 erases=1", 60)
+        assert not any(k.look("programBytes=%d erases=1" % (6 + t), 100 + t) for t in range(30)) and k.look("programBytes=99 erases=1", 130)
+        os.remove(k.first)
+        k.take(dump(b"2"))
+        assert there("spi.img") == b"2" and there("spi.first.img") == b"1"
+        with open(os.path.join(d, "part"), "wb") as f:
+            f.write(b"3" * 1000)                             # a dump cut short never replaces the radio's memory
+        k.take(os.path.join(d, "part"))
+        assert there("spi.img") == b"2"
+
+    # both layouts of a Ferrite .ffw, and what must not pass
+    import hashlib
+    import io
+    import json
+    import zipfile
+    import fwunpack
+
+    def ffw(manifest, **files):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("manifest.json", json.dumps(manifest))
+            for n, data in files.items():
+                z.writestr(n, data)
+        return b.getvalue()
+    old = {"files": [{"file": "a", "target": "mcu", "addr": 0}, {"file": "b", "target": "spi", "addr": 4096, "sha256": hashlib.sha256(b"font").hexdigest()}]}
+    new = {"format": "ferrite-update-2", "models": [{"model": "rt880", "mcu": "c"}, {"model": "rt950", "mcu": "a", "parts": [{"file": "b", "addr": 4096}]}]}
+    for m in (old, new):
+        _, btf, parts = fwunpack.read_ffw(ffw(m, a=b"btf", b=b"font", c=b"no"))
+        assert (btf, parts) == (b"btf", [("b", 4096, b"font")])
+    for m, b in ((old, b"fonT"), ({"models": [{"model": "rt880", "mcu": "a"}]}, b""), ({"files": []}, b"")):
+        try:
+            fwunpack.read_ffw(ffw(m, a=b"btf", b=b))
+            raise SystemExit("a wrong .ffw was accepted")
+        except ValueError:
+            pass
+    print("OK  the panel keeps the radio's memory; Ferrite .ffw files in both layouts")
 
     print("ALL SMOKE CHECKS PASSED")
 

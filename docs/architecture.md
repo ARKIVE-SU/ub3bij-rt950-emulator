@@ -43,9 +43,12 @@ it models, where the facts came from, and its monitor commands.
 | `At32Timer.cs` | TMR3/TMR8. Renode's STM32_Timer lost counter writes made while stopped and set the update flag despite OVFS; Ferrite's time driver depends on both. Has a lazy mode: a timer with no interrupt enabled (the 31.7 kHz backlight PWM) is computed from virtual time instead of ticking |
 | `At32GpioPort.cs` | Renode's F1 GPIO port with fixes: bit-banged inputs (SDA reads) reach the CPU; alternate-function input pins read back |
 | `At32Dma.cs` | DMA1/DMA2 in the F1 layout; peripheral requests on GPIO inputs; Renode's STM32G0DMA did not move data in this layout |
-| `At32Adc.cs` | ADC1-3: battery, temperature, Vref; audio stream from WAV, paced by TMR4's settings, low-passed and resampled |
+| `At32Adc.cs` | ADC1-3: battery, temperature, Vref; audio stream from WAV, paced by whichever timer the firmware chose as the trigger, low-passed and resampled |
 | `At32Dac.cs` | DAC with WAV capture of every playback; triangle generator for beeps paced by TMR6 |
 | `At32Flash.cs` | Flash controller: unlock keys, erases, option-byte area, the USD register (PocketFox's 224 KB RAM switch) |
+| `At32Spi.cs` | SPI1-3; the byte exchanged is ready at once |
+| `Rt950Bus.cs` | A short way from the CPU to the peripherals past Renode's general checks; same results, `fastBus Status` |
+| `Rt950Idle.cs` | Finds that a main loop has nothing to do and sleeps until the next interrupt |
 | `Dwt.cs` | CYCCNT jumps ahead on each read so busy-waits end |
 | `Rt950Lcd.cs` | ST7789V on the 8080 bus; screenshot; pixel watch; fast-path entry points |
 | `Rt950Keypad.cs` | The 4×4 matrix plus grounded keys, by name |
@@ -59,10 +62,11 @@ it models, where the facts came from, and its monitor commands.
 A firmware spends most of its time moving bytes over GPIO-driven buses: every pixel to the display is several GPIO
 writes, every SPI flash byte a full SPI transaction. Each of those is a trip from the CPU emulation into a model. A
 fast path recognises a firmware routine **by its machine code** (so it works for any build of that firmware family,
-without symbols), and replaces it with a hook that does the same work inside the model at once, then returns:
+without symbols), and replaces it with a few words of our own code that do the same work inside the model at once, then returns:
 
 - Ferrite family: SPI flash bulk read → `W25qFlash.BulkRead`.
-- Display data and fill routines (several firmware families) → `Rt950Lcd.DataBytes` / `Repeat`.
+- Stock and CEC Dock: block reads of the SPI flash → the same.
+- Display data and fill routines (several firmware families) → `Rt950Lcd.DataBytes` / `DataPixels16` / `Repeat`.
 
 The result is identical (the regression checks this); `run.py --exact` turns them off.
 

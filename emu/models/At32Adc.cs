@@ -10,9 +10,9 @@
 //   / adc1 BatteryDrainMvPerSec 10 / adc1 BatteryCharge true / adc1 ChargeRateMvPerSec 50 / adc1 BatteryMaxMv 8400
 //   / adc1 BatteryStatus
 // Audio in (receive audio, the BK4829s' EARO on PA2 = channel 2; PocketFox may use channel 3): adc1 Stream @file.wav
-//   [loop]. Ferrite/PocketFox capture with the ordinary group triggered by TMR4 CH4 and DMA1 channel 1 reading ODT
-//   (Ferrite hal/audio.rs, PocketFox drivers/capture.c). Once a millisecond this model works out how many
-//   conversions TMR4 asked for (its DIV/PR registers) and pulses DmaRequest that many times; each DMA read of ODT
+//   [loop]. Firmwares capture with the ordinary group triggered by a timer (Ferrite, PocketFox: TMR4 channel 4; CEC Dock:
+//   TMR2 channel 2) and DMA1 channel 1 reading ODT. Once a millisecond this model works out how many
+//   conversions the timer asked for (its DIV/PR registers) and pulses DmaRequest that many times; each DMA read of ODT
 //   gets the next sample of the WAV (16-bit PCM, any rate, mono or first channel; low-passed and resampled to
 //   the ADC's rate, see Audio()), 2048 +- 2047.
 //   Without a stream the audio channels read mid-scale (silence). adc1 StreamStop / adc1 StreamStatus.
@@ -36,8 +36,8 @@ namespace Antmicro.Renode.Peripherals.Analog
             Reset();
         }
         public GPIO DmaRequest { get; private set; }
-        public long Tmr4Base { get; set; } = 0x40000800;
-        public double TimerClockHz { get; set; } = 120000000;
+        public double TimerClockHz { get; set; } = 120000000;      // TMR2 to TMR5
+        public double Timer1ClockHz { get; set; } = 120000000;     // TMR1 and TMR8
         public double Gain { get; set; } = 1.0;
         public long Conversions { get; private set; }
 
@@ -69,7 +69,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private void UpdateClock()
         {
             var c2 = Get(0x08);
-            bool need = batteryAuto || (clocked && (c2 & 1) != 0 && (c2 & (1u << 8)) != 0 && (c2 & (1u << 20)) != 0 && ((c2 >> 17) & 7) == 5);
+            bool need = batteryAuto || (clocked && (c2 & 1) != 0 && (c2 & (1u << 8)) != 0 && (c2 & (1u << 20)) != 0 && TriggerTimer[(c2 >> 17) & 7] != 0);
             if(need == tickEnabled) { return; }
             tickEnabled = need;
             if(need) { machine.ClockSource.AddClockEntry(new ClockEntry(1, 1000, Tick, this, "at32_adc")); }
@@ -259,7 +259,39 @@ namespace Antmicro.Renode.Peripherals.Analog
             chans[1] = (uint)(raw8 << 4);
         }
 
-        // Ordinary group on TMR4 CH4 with DMA: CTRL2 (0x08) ADON b0, OCDMAEN b8, OCTEN b20, OCTESEL b19:17 = 101.
+        // What starts an ordinary conversion in ADC1 and ADC2, by OCTESEL (CTRL2 b19:17): the timer and its channel, 0 = TRGOUT.
+        // 6 is a pin (EXINT11), 7 software.
+        private static readonly uint[] TriggerTimer = { 0x40012C00, 0x40012C00, 0x40012C00, 0x40000000, 0x40000400, 0x40000800, 0, 0 };
+        private static readonly int[] TriggerChannel = { 1, 2, 3, 2, 0, 4, 0, 0 };
+
+        // Conversions a second that the chosen timer asks for; 0 when it is off or its event never comes.
+        private double TriggerHz(uint source)
+        {
+            ulong b = TriggerTimer[source];
+            if(b == 0) { return 0; }
+            var bus = machine.SystemBus;
+            uint c1 = bus.ReadDoubleWord(b);
+            if((c1 & 1) == 0) { return 0; }
+            int ch = TriggerChannel[source];
+            if(ch == 0)
+            {
+                uint what = (bus.ReadDoubleWord(b + 4) >> 4) & 7;                     // CTRL2 PTOS: 2 overflow, 4 to 7 a channel
+                if(what < 2) { return 0; }
+                ch = what >= 4 ? (int)what - 3 : 0;
+            }
+            else if((bus.ReadDoubleWord(b + 0x20) & (1u << (4 * (ch - 1)))) == 0) { return 0; }     // CCTRL CxEN
+            if(ch != 0)                                                               // the channel's output must toggle: CMx CxOCTRL
+            {
+                uint mode = (bus.ReadDoubleWord(b + (ch > 2 ? 0x1Cu : 0x18u)) >> (ch % 2 == 0 ? 12 : 4)) & 7;
+                if(mode == 0 || mode == 4 || mode == 5) { return 0; }
+            }
+            double div = bus.ReadDoubleWord(b + 0x28) & 0xFFFF;
+            uint pr = bus.ReadDoubleWord(b + 0x2C);
+            if((c1 & (1u << 10)) == 0) { pr &= 0xFFFF; }                              // PMEN: 32 bits wide
+            return pr == 0 ? 0 : (b == 0x40012C00 ? Timer1ClockHz : TimerClockHz) / ((div + 1.0) * (pr + 1.0));
+        }
+
+        // Ordinary group on a timer with DMA: CTRL2 (0x08) ADON b0, OCDMAEN b8, OCTEN b20.
         private void Tick()
         {
             if(BatteryAuto)
@@ -279,15 +311,10 @@ namespace Antmicro.Renode.Peripherals.Analog
                 }
             }
             var c2 = Get(0x08);
-            if(!clocked || (c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0 || ((c2 >> 17) & 7) != 5) { return; }
-            var b = (ulong)Tmr4Base;
-            if((machine.SystemBus.ReadDoubleWord(b) & 1) == 0) { return; }
-            // The trigger is TMR4's channel 4 event: the channel must be on (CCTRL C4EN) and its output must toggle (CM2 C4OCTRL).
-            uint c4 = (machine.SystemBus.ReadDoubleWord(b + 0x1C) >> 12) & 7;
-            if((machine.SystemBus.ReadDoubleWord(b + 0x20) & (1u << 12)) == 0 || c4 == 0 || c4 == 4 || c4 == 5) { return; }
-            var div = machine.SystemBus.ReadDoubleWord(b + 0x28) & 0xFFFF;
-            var pr = machine.SystemBus.ReadDoubleWord(b + 0x2C) & 0xFFFF;
-            adcRate = TimerClockHz / ((div + 1.0) * (pr + 1.0));
+            if(!clocked || (c2 & 1) == 0 || (c2 & (1u << 8)) == 0 || (c2 & (1u << 20)) == 0) { return; }
+            var hz = TriggerHz((c2 >> 17) & 7);
+            if(hz <= 0) { return; }
+            adcRate = hz;
             acc += adcRate / 1000;
             var n = (int)acc; acc -= n;
             for(int i = 0; i < n; i++) { DmaRequest.Set(true); DmaRequest.Set(false); Conversions++; }

@@ -22,6 +22,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+VERSION = "0.2.17"          # of the emulator: shown in the panel and in problem reports; tools/make_bundle.py names it too
 RENODE = os.environ.get("RENODE", os.path.join(ROOT, "tools-bin", "renode_1.17.1-portable",
                                                  "renode.exe" if os.name == "nt" else "renode"))
 if not os.path.isfile(RENODE):
@@ -30,7 +31,7 @@ if not os.path.isfile(RENODE):
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
 ICONS_BASE = 0x08080000      # 24 tiles of 58 x 58 RGB565 (tools/make_menu_tiles.py draws a set)
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "BkAudio.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs", "At32Wdt.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "BkAudio.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs", "At32Wdt.cs", "Rt950Bus.cs", "At32Spi.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",
@@ -112,15 +113,14 @@ def main_loop(data):
     """Offset of a call in a super-loop: a row of 15 or more calls, one straight after another (CEC Dock has 17). A wrong
     guess costs nothing: Rt950Idle.cs sleeps only when the way from the call back to the same call changed nothing."""
     best = (0, 0)
-    for start in (0, 2):
-        i = start
-        while i + 4 <= len(data):
-            n = 0
-            while (i + 4 * n + 4 <= len(data) and data[i + 4 * n + 1] & 0xF8 == 0xF0 and data[i + 4 * n + 3] & 0xD0 == 0xD0
-                   and 0 <= bl_target(data, i + 4 * n) < len(data)):
-                n += 1
-            best = max(best, (n, -i))
-            i += 4 * max(n, 1)
+    for m in re.finditer(rb"(?=(?:[\x00-\xff][\xf0-\xf7][\x00-\xff][\xd0-\xdf\xf0-\xff]){15})", data):
+        i, n = m.start(), 0
+        if i & 1:
+            continue
+        while (i + 4 * n + 4 <= len(data) and data[i + 4 * n + 1] & 0xF8 == 0xF0 and data[i + 4 * n + 3] & 0xD0 == 0xD0
+               and 0 <= bl_target(data, i + 4 * n) < len(data)):
+            n += 1
+        best = max(best, (n, -i))
     return -best[1] if best[0] >= 15 else None
 
 
@@ -158,6 +158,16 @@ def fast_paths(image):
     if len(ms) == 1:          # r0 = r4 & 0xFF00 | r0 >> 8; to the port with r1; pop {r4-r7}; on to what follows the loop
         at = APP_BASE + ms[0].start()
         divert(at, 0x08F009A0, (0xF4040A00, 0x4320447F, 0x60584B02, 0xBCF06019, 0xF004F8DF, 0x5FFF020C, at + 4 | 1), "CEC Dock LCD fill")
+    # and its picture output: r1 pixels from r0, two strobes each; the loop's test is at its top
+    ms = list(re.finditer(rb"\xa1\x42\x02\xd1\xf0\xbc.{4}\x30\xf8\x14\x20\x22\xf0\xff\x05\x45\xf0\xfc\x05\xdd\x60", data, re.S))
+    if len(ms) == 1:          # ldr r3, =port; str r0, [r3]; lsls r1, #1; str r1, [r3, #8]; on to the pop after the test
+        at = APP_BASE + ms[0].start()
+        divert(at, 0x08F00A20, (0x60184B02, 0x60990049, 0xF004F8DF, 0x5FFF0210, at + 4 | 1), "CEC Dock LCD pixels")
+    # its flash reading: r4 = where to, sl = where that ends, r7 = how many; a byte at a time with two status polls each
+    ms = list(re.finditer(rb"\xa5\x20.{4}\x04\xf8\x01\x0b\x54\x45\xf8\xd1", data, re.S))
+    if len(ms) == 1:          # ldr r0, =port; str r4, [r0]; str r7, [r0, #4]; mov r4, sl; ldr pc, =end
+        divert(APP_BASE + ms[0].start(), 0x08F00A40, (0x60044803, 0x46546047, 0xF000F8DF, APP_BASE + ms[0].end() | 1, 0x5FFF0300),
+               "CEC Dock flash read")
     # delay(ms) that spins on the SysTick counter (it has made sure SysTick runs): sleep between the ticks instead
     ms = list(re.finditer(rb"\x0b\x68\x1b\x1a\x93\x42\xfb\xd3\x08\xbd", data))
     if len(ms) == 1:          # again: r3 = [r1] - r0; if r3 >= r2 return; wfi; b again
@@ -243,6 +253,9 @@ def fast_paths(image):
 
 # .NET settings: Renode starts about 2 s sooner and boots a firmware 20% faster (tools/metrics.py)
 ENV = dict(os.environ, DOTNET_gcServer="0", DOTNET_gcConcurrent="0", DOTNET_TieredPGO="0", DOTNET_TC_CallCountingDelayMs="0")
+
+
+REFUSED = b"There was an error executing command"
 
 
 def own_temp():
@@ -463,7 +476,7 @@ def main(argv=None):
     # table, as the chip does; memory, flash and option bytes keep what was written
     lines += ["macro reset", '"""', "    cpu VectorTableOffset 0x%08X" % (0x08000000 if a.boot else APP_BASE), '"""']
     if not a.exact:
-        lines += fast_paths(a.image)
+        lines += fast_paths(a.image) + ["fastBus Attach"]
     lines += ["sysbus.%s CreateFileBackend %s true" % (u, at(os.path.join(out, u + ".txt"))) for u in UARTS]
     if a.uart4_port:
         lines += ['emulation CreateServerSocketTerminal %d "uart4_tcp" false' % a.uart4_port,
@@ -515,14 +528,31 @@ def main(argv=None):
     open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
     # The console needs an input that stays open: at the end of one it spins, taking a core and about 8 MB of memory a second
     rd, wr = os.pipe()
+    state = state.replace("/", os.sep)
     try:
-        r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
-                           env=own_temp(), stdin=rd, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
+        with open(state, "wb") as f:
+            p = subprocess.Popen([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
+                                 env=own_temp(), stdin=rd, stdout=f, stderr=subprocess.STDOUT)
+        text, until = "", time.time() + max(600, a.seconds * 300)
+        try:
+            while p.poll() is None:
+                time.sleep(0.05)
+                with open(state, "rb") as f:                 # after a wrong command the console would wait for the next one for ever
+                    f.seek(max(0, os.path.getsize(state) - 2000))
+                    if REFUSED in f.read():
+                        time.sleep(0.3)
+                        break
+                if time.time() > until:
+                    raise SystemExit("the emulator did not finish in time: %s" % state)
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
     finally:
         os.close(rd)
         os.close(wr)
-    text = r.stdout + r.stderr
-    open(state.replace("/", os.sep), "w", encoding="utf-8").write(text)
+    with open(state, encoding="utf-8", errors="replace") as f:
+        text = f.read()
     if a.profile and a.profile > 0:
         from collections import Counter
         pcs = [m.group(1).lower() for m in re.finditer(r"^(?:\([^)]+\)\s+)?(0x0?8[0-9a-fA-F]{6})\s*$", text, re.M)][:a.profile]
@@ -546,6 +576,8 @@ def main(argv=None):
         if os.path.exists(f) and os.path.getsize(f):
             print("%s: %r" % (u, open(f, "rb").read()[:300]))
     print("-> %s" % out)
+    if REFUSED.decode() in text:                             # everything after it was skipped
+        sys.exit("the emulator stopped at a wrong command: %s" % " ".join(text.split(REFUSED.decode())[1].split("(rt950)")[0].split()))
 
 
 if __name__ == "__main__":

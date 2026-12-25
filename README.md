@@ -27,7 +27,7 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 
 > [!WARNING]
 > **Work in progress.** This emulator is young (first published December 2026) and is developed in the open.
-> It already boots eight different firmwares and decodes real FT8 off-air recordings, but much of the radio is
+> It already boots more than ten different firmwares and decodes real FT8 off-air recordings, but much of the radio is
 > modelled only as far as the firmwares need it. Read [What works](#what-works) before you rely on it.
 > New pieces are published here as they are finished.
 
@@ -37,7 +37,7 @@ The **Radtel RT-950 Pro** is a handheld transceiver built around an **Artery AT3
 up to 224 KB RAM), two **Beken BK4829** RF transceivers, a **Skyworks SI4732** broadcast/HF receiver, an **ST7789V**
 colour display and a **W25Q128** SPI flash. A small but busy community writes firmware for it: the stock Radtel
 firmware, [Ferrite](https://github.com/FerriteFW/ferrite), [Hiram / RAD950](https://rad950.org), PocketFox (FT8),
-nicFW / nicAI950, RadMod and others.
+BARA, [CEC Dock](https://github.com/phdlee/RT950-AppStore) with its App Store, nicFW / nicAI950, RadMod and others.
 
 This project is a **whole-machine emulator** of that radio for [Renode](https://renode.io). It loads the **same
 binary file you would flash** (a `.btf` / `.ffw` release, unpacked with `tools/fwunpack.py`) and runs it on a
@@ -71,6 +71,8 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 | **BARA 2.0.0, 2.3.2** | Main screen with channels, S-meter, menus, bands, Scope. 2.2 and newer come as two files, `.btf` and `.ext.bin`: give the emulator both. FT8 and SSB need the SSB patch from BARA App, which is not ours to give. |
 | **Stock V0.27, V0.29** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
 | **RadMod V1.0 Alpha2** | Same as stock. |
+| **CEC Dock** beta 0.5 (firmware 1.9) | Skin, icon menu, setup, and its **App Store**: the start page installs apps, skins and keyboards from the author's catalogue, and they run: 112 of the 113 apps in the December 2026 catalogue were started and answer the keys (3D games at 0.6 to 1 of real time). CEC Digital **decodes FT8** from a WAV. |
+| **PocketFox 1.0.0-rc1, Ferrite XL, BARA for BT-9000, Monkey Talkie JL1, Dipole, rt950-community** | Newest releases on 25 December 2026: start, draw their screens and pass the pre-flight check. Not walked further than that. |
 
 Hardware covered: CPU and clocks (120 / 240 MHz, from the firmware's own settings), interrupts, DMA, timers, GPIO,
 flash controller and option bytes, ADC (battery; receive audio in), DAC (transmit audio and beeps out), UARTs,
@@ -112,6 +114,9 @@ run `start.bat`. Python and Renode are inside; nothing is installed. The start p
 **show the example**, or drop a `.btf` / `.ffw` file there. No radio firmware is included except our own small demo.
 The link **the radio's channels as a table** on that page reads your radio by Bluetooth, edits its channels and shows them
 in the emulator. It never writes to a radio. **check** beside a firmware looks for trouble before you flash it.
+**Apps for CEC Dock** opens its App Store. The emulated radio remembers its settings; **reset** beside a firmware forgets them.
+Something wrong? **Report a problem** in the radio's panel makes a zip to attach to an
+[issue](https://github.com/ARKIVE-SU/ub3bij-rt950-emulator/issues): your words, the screen, the last keys and the log, no personal files.
 
 **From the source:**
 
@@ -157,9 +162,9 @@ Full instructions: **[Getting started](docs/getting-started.md)** · everything 
 
 The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 
-- **Speed:** on a desktop PC from 2012 (AMD FX-8350) every firmware tried runs 1.9 to 5.7 times faster than real time on
-  its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
-  run at 0.6 to 2.8 of real time. With keys pressed all the time the nine firmwares measured run at 1.6 to 3.4. A firmware
+- **Speed:** on a desktop PC from 2012 (AMD FX-8350) the ten firmwares measured run at 1.0 (BARA) to 8 times real time on
+  their main screens (the web panel holds them to 100%), and at 1.3 to 3.3 with keys pressed all the time. The emulator
+  starts in about 7 s; the first seconds of a boot run at 0.9 to 4.8 of real time. A firmware
   that draws through a routine the emulator does not recognise is slower while it draws. Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
 - **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 237
   (87%) do something in the emulator: they change a level, an event, the sound or the picture, or what the emulator
