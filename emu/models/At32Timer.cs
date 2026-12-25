@@ -7,6 +7,7 @@
 // Counting: a clock entry ticks once per prescaled count (120 MHz / (DIV+1)); counts up to PR, then wraps to 0
 // and sets OVFIF; a compare match (CVAL == CxDT) sets CxIF. IRQ = any flag in ISTS that is enabled in IDEN.
 // Faster than 100 kHz the entry ticks in steps (no firmware here needs that resolution).
+// Plus mode (CTRL1 PMEN, TMR2 and TMR5): the counter, period and compare values are 32 bits wide; BARA keeps time so.
 // Lazy mode: counting with no interrupt enabled (a PWM timer such as TMR8, the screen light at 31.7 kHz) has no
 // clock entry at all; CVAL and the overflow flag are worked out from virtual time when read (compare flags are not). A timer that ticked at
 // 31.7 kHz cost a third of the emulator's time. DMA requests: on overflow, by OVFDEN,
@@ -21,8 +22,9 @@ namespace Antmicro.Renode.Peripherals.Timers
     [AllowedTranslations(AllowedTranslation.WordToDoubleWord | AllowedTranslation.ByteToDoubleWord)]   // stock V0.27 uses STRH
     public class At32Timer : IDoubleWordPeripheral
     {
-        public At32Timer(IMachine machine, long frequency = 120000000)
+        public At32Timer(IMachine machine, long frequency = 120000000, bool wide = false)
         {
+            this.wide = wide;
             this.machine = machine;
             this.frequency = frequency;
             IRQ = new GPIO();
@@ -89,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.Timers
             switch(offset)
             {
             case 0x00:
-                ctrl1 = value & 0x3FF;
+                ctrl1 = value & (wide ? 0x7FFu : 0x3FFu);                      // PMEN (bit 10): TMR2 and TMR5 only
                 Program();
                 break;
             case 0x04: ctrl2 = value; Program(); break;
@@ -109,15 +111,15 @@ namespace Antmicro.Renode.Peripherals.Timers
             case 0x18: cm1 = value; break;
             case 0x1C: cm2 = value; break;
             case 0x20: cce = value; break;
-            case 0x24: cnt = value & 0xFFFF; fracTicks = 0; Program(); break;
+            case 0x24: cnt = value & Mask; fracTicks = 0; Program(); break;
             case 0x28: div = value & 0xFFFF; if((ctrl1 & 1) == 0) { divActive = div; } Program(); break;
             case 0x2C:
-                pr = value & 0xFFFF;
+                pr = value & Mask;
                 if((ctrl1 & (1u << 7)) == 0) { prActive = pr; }                // PRBEN clear: no buffering
                 Program();
                 break;
             case 0x30: rpr = value; break;
-            case 0x34: case 0x38: case 0x3C: case 0x40: cdt[(offset - 0x34) / 4] = value & 0xFFFF; Program(); break;
+            case 0x34: case 0x38: case 0x3C: case 0x40: cdt[(offset - 0x34) / 4] = value & Mask; Program(); break;
             case 0x44: brk = value; break;
             case 0x48: dmactrl = value; break;
             }
@@ -241,6 +243,9 @@ namespace Antmicro.Renode.Peripherals.Timers
             }
         }
 
+        /// <summary>Plus mode: CVAL, PR and CxDT are 32 bits wide (SVD, TMR2/TMR5 CTRL1 PMEN).</summary>
+        private uint Mask => (ctrl1 & (1u << 10)) != 0 ? 0xFFFFFFFFu : 0xFFFFu;
+        private readonly bool wide;
         private void Update() { IRQ.Set((ists & iden & 0x5F) != 0); }
 
         private readonly IMachine machine;

@@ -76,7 +76,7 @@ def _make_synthetic_spi(size_bytes: int = 2 * 1024 * 1024) -> bytearray:
     return spi
 
 
-def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_override: str = "") -> dict:
+def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_override: str = "", pack: bytes = b"") -> dict:
     """Unpack .ffw / .btf / raw .bin into work_dir and return metadata paths."""
     os.makedirs(work_dir, exist_ok=True)
     low = (filename or "firmware.bin").lower()
@@ -110,6 +110,9 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
         fmt = "bin"
         mcu = raw_bytes
 
+    if pack:
+        mcu = fwunpack.add_pack(mcu, pack)
+
     mcu_path = os.path.join(work_dir, "mcu.bin")
     with open(mcu_path, "wb") as f:
         f.write(mcu)
@@ -119,6 +122,9 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
     else:
         if spi_bytes is None:
             spi_bytes = _make_synthetic_spi()
+            if b"rf.jeyp.net" in mcu:                        # BARA
+                import backup_flash
+                spi_bytes = backup_flash.first_channels(bytes(spi_bytes))
         spi_path = os.path.join(work_dir, "spi.img")
         with open(spi_path, "wb") as f:
             f.write(spi_bytes)
@@ -136,9 +142,9 @@ def extract_firmware(raw_bytes: bytes, filename: str, work_dir: str, spi_overrid
 
 def check_firmware(raw_bytes: bytes, filename: str, seconds: float = 3.0, ptt: bool = True,
                    flash: str = "w25q128", spi_override: str = "", static_only: bool = False,
-                   boot: bool = False) -> dict:
+                   boot: bool = False, pack: bytes = b"") -> dict:
     with tempfile.TemporaryDirectory(prefix="rt950-preflight-") as tmp:
-        meta = extract_firmware(raw_bytes, filename, tmp, spi_override=spi_override)
+        meta = extract_firmware(raw_bytes, filename, tmp, spi_override=spi_override, pack=pack)
         shot_b64 = ptt_b64 = ""
 
         if static_only:
@@ -506,9 +512,11 @@ def main() -> None:
         ap.error("provide a firmware file or pass --serve")
 
     raw = open(a.firmware, "rb").read()
+    beside = fwunpack.pack_beside(a.firmware)                # BARA's second file
+    pack = open(beside, "rb").read() if beside else b""
     rep = check_firmware(
         raw,
-        os.path.basename(a.firmware),
+        os.path.basename(a.firmware), pack=pack,
         seconds=a.seconds,
         ptt=a.ptt,
         flash=a.flash,

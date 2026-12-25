@@ -208,6 +208,23 @@ def main():
         assert fwunpack.describe(unpacked)["problems"] == [], "BTF header check failed"
     print("OK  fwpack.py <-> fwunpack.py round-trip (3 keys x 4096 bytes)")
 
+    # BARA's second file: in its place, and refused when damaged or made for another firmware
+    import struct
+    import zlib
+    fw, body = bytes(range(1, 251)) * 40, b"second file " * 100
+    head = struct.pack("<4sHBBIIIII", b"BEXT", 1, 0, 0, 0x080A8800, len(body), zlib.crc32(body), zlib.crc32(fw + b"\xff" * 8), 0xFFFFFFFF)
+    pack = (head + struct.pack("<I", zlib.crc32(head))).ljust(0x800, b"\xff") + body
+    whole = fwunpack.add_pack(fw + b"\xff" * 24, pack)
+    assert whole[0x080A8800 - 0x08003000:] == body and whole.startswith(fw), "the second file is not in its place"
+    assert fwunpack.add_pack(whole, pack) == whole, "adding it twice changes the image"
+    for f, p in ((fw + b"x", pack), (fw, pack[:-4]), (fw, pack[:8] + b"\0" + pack[9:])):
+        try:
+            fwunpack.add_pack(f, p)
+        except ValueError:
+            continue
+        raise AssertionError("a wrong second file was taken")
+    print("OK  BARA's second file (.ext.bin): placed, 3 wrong ones refused")
+
     # 12. Pre-flight checker (static mode + HTML report)
     import preflight  # noqa: E402
     good_btf = fwpack.image_to_btf(synth_bytes, stamp_tag=True)

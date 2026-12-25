@@ -61,7 +61,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             { 0x14, new[] { "0 dma1", "1 dma2" } },
             { 0x18, new[] { "9 adc1", "10 adc2", "12 spi1", "13 timer8", "14 usart1", "15 adc3" } },
-            { 0x1C, new[] { "0 timer2", "1 timer3", "2 timer4", "4 timer6", "5 timer7", "14 spi2", "17 usart2", "18 usart3", "19 usart4", "20 usart5", "29 dac" } },
+            { 0x1C, new[] { "0 timer2", "1 timer3", "2 timer4", "3 timer5", "4 timer6", "5 timer7", "14 spi2", "17 usart2", "18 usart3", "19 usart4", "20 usart5", "29 dac" } },
         };
 
         private void Gate(long offset, uint was, uint now)
@@ -91,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public string Gated()
         {
             var lost = "";
-            foreach(var n in new[] { "dma1", "dma2", "adc1", "adc2", "adc3", "timer2", "timer3", "timer4", "timer6", "timer7", "timer8", "dac" })
+            foreach(var n in new[] { "dma1", "dma2", "adc1", "adc2", "adc3", "timer2", "timer3", "timer4", "timer5", "timer6", "timer7", "timer8", "dac" })
             {
                 IPeripheral p;
                 if(!machine.TryGetByName("sysbus." + n, out p)) { continue; }

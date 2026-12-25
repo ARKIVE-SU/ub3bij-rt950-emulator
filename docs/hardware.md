@@ -49,6 +49,7 @@ real firmware in the emulator. Where a fact came from is in [PROVENANCE.md](../P
 | Receive audio (BK4829 EARO) | PA2 = ADC1 channel 2 | sampled with TMR4 CH4 trigger → DMA1 channel 1 |
 | Transmit audio → BK4829 mic | PA4 = DAC1 | TMR6-paced, DMA2 channel 3; PC12 high routes it |
 | PA drive level | PA5 = DAC2 | static value |
+| Clock of BARA 2.3 | TMR5 | 32 bits wide: CTRL1 bit 10 (PMEN), only in TMR2 and TMR5 |
 | Backlight | TMR8 PWM, ≈31.7 kHz | |
 | Programming cable / console | UART4 | PocketFox console 115200 8N1; CPS/KISS via `--uart4-port` and `tools/cps_probe.py` |
 | Bluetooth transparent UART | USART1 (PA9/PA10) | 115200 8N1 (9600 KISS); `--bt-port` or `Rt950Bt.cs` |

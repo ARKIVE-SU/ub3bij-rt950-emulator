@@ -39,6 +39,16 @@ def put(flash, backup):
     return bytes(out)
 
 
+def first_channels(flash):
+    """An empty flash image with three channels in it: BARA makes none itself and shows only "Empty"."""
+    import channels
+    if flash[:0xB000].strip(b"\xff"):
+        return flash
+    rows = [{"Location": str(n), "Name": name, "Frequency": mhz, "Mode": "FM"} for n, (name, mhz) in
+            enumerate((("EMU 2M", "145.210000"), ("EMU 70CM", "433.500000"), ("CALL 2M", "145.500000")), 1)]
+    return put(flash, channels.apply(b"\xff" * SIZE, rows)[0])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("backup")

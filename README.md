@@ -27,7 +27,7 @@ See the screen, press the keys, put signals on the air, feed it audio, record wh
 
 > [!WARNING]
 > **Work in progress.** This emulator is young (first published December 2026) and is developed in the open.
-> It already boots seven different firmwares and decodes real FT8 off-air recordings, but much of the radio is
+> It already boots eight different firmwares and decodes real FT8 off-air recordings, but much of the radio is
 > modelled only as far as the firmwares need it. Read [What works](#what-works) before you rely on it.
 > New pieces are published here as they are finished.
 
@@ -68,6 +68,7 @@ Tested firmwares (December 2026). "Reaches" means the firmware's own code runs t
 | **Ferrite 0.9.14, 0.9.17, 0.9.18** | Passes its MCU / SPI flash / BK4829 / SI4732 self-checks; setup wizard, menus, key help; **transmits on PTT** on 145.500 with a calibration in the flash (0.9.17, 0.9.18). |
 | **RAD950** | Setup wizard. |
 | **nicAI950** | Main screen; battery reads 7.59 V. |
+| **BARA 2.0.0, 2.3.2** | Main screen with channels, S-meter, menus, bands, Scope. 2.2 and newer come as two files, `.btf` and `.ext.bin`: give the emulator both. FT8 and SSB need the SSB patch from BARA App, which is not ours to give. |
 | **Stock V0.27, V0.29** | Main screen and menus with keys. Proprietary fonts/icons live in the radio's SPI flash (not public); `tools/make_stock_fonts.py` now generates all **7 stand-in font tables** (large/small digits, plain and for the selected band, plus 3 ASCII menu fonts) so frequencies, VFO labels, and menu text are completely readable without a dump. |
 | **RadMod V1.0 Alpha2** | Same as stock. |
 

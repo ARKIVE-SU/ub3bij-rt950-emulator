@@ -25,6 +25,7 @@
 | Ferrite | [github.com/FerriteFW/ferrite](https://github.com/FerriteFW/ferrite/releases) |
 | Hiram, RAD950 | [hiramfirmware.org](https://hiramfirmware.org), [rad950.org](https://rad950.org) |
 | PocketFox (FT8) | [страница проекта PocketFox](https://github.com/lycanananas/PocketFox-RT950Pro/releases) |
+| BARA | [страница BARA](https://github.com/jeypnet/KG5ZZB-BARA-RT-950-Pro/releases); с версии 2.2 нужны два файла: перетащите `.btf` и `.ext.bin` вместе |
 | Заводская Radtel | сайт поддержки Radtel |
 
 ## 3. Проверить прошивку до того, как шить

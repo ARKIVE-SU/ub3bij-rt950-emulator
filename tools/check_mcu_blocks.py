@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "emu"))
 import run  # noqa: E402
 from webui import Monitor  # noqa: E402
 
-TMR2, TMR8, ADC2, CRM = 0x40000000, 0x40013400, 0x40012800, 0x40021000
+TMR2, TMR3, TMR5, TMR8, ADC2, CRM = 0x40000000, 0x40000400, 0x40000C00, 0x40013400, 0x40012800, 0x40021000
 
 
 def main():
@@ -53,6 +53,19 @@ def main():
         wr(CRM + 0x10, 1)
         wr(CRM + 0x10, 0)
         check("a block reset (APB1RST) restores the timer", rd(TMR2 + 0x2C), 0xFFFF)
+
+        wr(CRM + 0x1C, en1 | 3 | 1 << 3)
+        wr(TMR5 + 0x00, 1 << 10)
+        wr(TMR5 + 0x2C, 0xFFFFFFFF)
+        wr(TMR5 + 0x24, 0x12345678)
+        check("TMR5 counts in 32 bits (plus mode)", (rd(TMR5 + 0x2C), rd(TMR5 + 0x24)), (0xFFFFFFFF, 0x12345678))
+        wr(TMR5 + 0x24, 0xFFFF)
+        wr(TMR5 + 0x00, 1 << 10 | 1)
+        mon.do('emulation RunFor "0.001"')
+        check("and goes on past 0xFFFF", 0xFFFF < rd(TMR5 + 0x24) < 0x100000, True)
+        wr(TMR3 + 0x00, 1 << 10)
+        wr(TMR3 + 0x2C, 0xFFFFFFFF)
+        check("TMR3 has no such mode", rd(TMR3 + 0x2C), 0xFFFF)
 
         wr(CRM + 0x18, en2 | 1 << 13 | 1 << 10)
         for reg, val in ((0x2C, 99), (0x34, 30), (0x18, 6 << 4), (0x20, 1), (0x44, 0x8000), (0x00, 1)):

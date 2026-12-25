@@ -81,6 +81,7 @@ Use firmware you are allowed to use, from its official source:
 | Ferrite | [FerriteFW/ferrite releases](https://github.com/FerriteFW/ferrite/releases) | `.btf` |
 | Hiram / RAD950 | [hiramfirmware.org](https://hiramfirmware.org) · [rad950.org](https://rad950.org) | `.ffw` |
 | PocketFox (FT8) | the PocketFox-RT950Pro project's releases | `.btf` |
+| BARA | [its releases](https://github.com/jeypnet/KG5ZZB-BARA-RT-950-Pro/releases) | `.btf`, and from 2.2 on its `.ext.bin` next to it |
 | Stock Radtel | Radtel's support site | `.BTF` |
 
 Unpack it:
@@ -104,6 +105,9 @@ size, vector table, model tag). `work/` is ignored by git: firmware never goes i
   `python tools/make_stock_fonts.py IN.img OUT.img` draws stand-in digits so the frequency is readable.
   Stock's main-menu pictures are not in the `.BTF` either: `python tools/make_menu_tiles.py work/<folder>` draws our
   own set (`icons.bin`, picked up by `run.py`); without it the menu shows white squares, as a radio without them does.
+- **BARA** 2.2 and newer keep part of the program in a second file, `NAME.ext.bin`. Drop both on the start page, or leave
+  it next to the `.btf` (or name it with `--pack`) for `fwunpack.py`. An empty flash image gets three channels, as BARA
+  shows only "Empty" without any.
 - **PocketFox** rewrites the chip's option bytes on its first start to get 224 KB of RAM and restarts itself; the
   emulator does this like the real chip, you will see `# RAM 224 KB written (try 1), restarting` in `usart4.txt`.
 

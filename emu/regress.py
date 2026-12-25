@@ -34,6 +34,7 @@ CASES = {
     "cec-dock":  ("cec-dock-beta0.6.0", 5, []),
     "pocketfox": ("pocketfox-rt950pro-0.9.5", 5, []),
     "pocketfox-ssb": ("pocketfox-ssb", 5, []),   # with a dummy SSB patch: FT8 screen instead of "no SSB patch"
+    "bara":      ("bara-2.3.2", 3, ['0|keypad Press "MENU" 150', "0.6|"]),   # with its .ext.bin
     # stock with the full flash dump of a real 4 MB radio (yours: work/stock-dump/spi.img): real fonts, voice prompts, PTT
     "stock-dump": ("stock-dump", 3, ['0|board Set "E3" false', "1|"]),
 }

@@ -132,6 +132,7 @@ timer1: Timers.STM32_Timer @ sysbus 0x40012C00
     initialLimit: 0xFFFF
 
 timer2: Timers.At32Timer @ sysbus <0x40000000, +0x400>
+    wide: true
     IRQ -> nvic@28
     UpdateInterrupt -> dma1@2
     frequency: 120000000
@@ -147,13 +148,12 @@ timer4: Timers.At32Timer @ sysbus <0x40000800, +0x400>
     UpdateInterrupt -> dma1@7
     frequency: 120000000
 
-timer5: Timers.STM32_Timer @ sysbus 0x40000C00
+// TMR5: BARA 2.3 keeps time with it, 32 bits wide (plus mode)
+timer5: Timers.At32Timer @ sysbus <0x40000C00, +0x400>
+    wide: true
     IRQ -> nvic@50
-    TriggerInterrupt -> dma2@1
     UpdateInterrupt -> dma2@2
-    [0-2] -> dma2@[5, 4, 2]
     frequency: 120000000
-    initialLimit: 0xFFFF
 
 // TMR6: paces the DAC (transmit audio, beeps) through DMA2 channel 3; lazy when IDEN=0 (triangle synth reads DIV/PR)
 timer6: Timers.At32Timer @ sysbus <0x40001000, +0x400>

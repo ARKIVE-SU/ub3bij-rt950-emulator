@@ -22,6 +22,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import channels_page
+import fwunpack                                              # tools/, on the path since channels_page
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -73,6 +74,8 @@ def add_firmware(name, data):
         finally:
             if had:
                 os.replace(os.path.join(d, "spi.keep"), os.path.join(d, "spi.img"))
+    elif fwunpack.is_pack(data):
+        return add_pack(data)
     elif ext == ".bin":
         sp, pc = int.from_bytes(data[:4], "little"), int.from_bytes(data[4:8], "little")
         if not (0x20000000 < sp <= 0x20038000 and 0x08003000 <= pc < 0x08100000 and len(data) <= APP_MAX):
@@ -84,6 +87,26 @@ def add_firmware(name, data):
         raise RuntimeError("expected a .BTF, .FFW or .bin file")
     prepare(d)
     return stem
+
+
+def add_pack(pack):
+    """BARA's second file (.ext.bin) goes to the loaded firmware it was made for; returns that firmware's folder."""
+    why = "load the BARA .btf first, then its .ext.bin (or drop both at once)"
+    for fw in firmwares():
+        path = os.path.join(WORK, fw, "mcu.bin")
+        with open(path, "rb") as f:
+            image = f.read()
+        if b"rf.jeyp.net" not in image:
+            continue
+        try:
+            whole = fwunpack.add_pack(image, pack)
+        except ValueError as e:
+            why = str(e)
+            continue
+        with open(path, "wb") as f:
+            f.write(whole)
+        return fw
+    raise RuntimeError(why)
 
 
 def own_calibration(spi):
@@ -119,11 +142,19 @@ def prepare(d):
             blank = not f.read(0x1000).strip(b"\xff")
         if blank:
             tool("tools/make_calibration.py", spi, spi)
-    if b"About Machine" not in image:
+    bara = b"rf.jeyp.net" in image
+    import backup_flash                                      # tools/, on the path since channels_page
+    if b"About Machine" not in image and not bara:
         return
     if not os.path.exists(spi):
         with open(spi, "wb") as f:
             f.write(b"\xff" * (16 << 20))
+    if bara:                                                 # has fonts of its own
+        with open(spi, "r+b") as f:
+            flash = f.read()
+            f.seek(0)
+            f.write(backup_flash.first_channels(flash))
+        return
     with open(spi, "rb") as f:
         f.seek(0x1CCF00)
         blank = not f.read(988).strip(b"\xff")
@@ -189,7 +220,12 @@ def given_firmware(path):
     if os.path.basename(path) == "mcu.bin" and os.path.normcase(os.path.dirname(d)) == os.path.normcase(os.path.abspath(WORK)):
         return os.path.basename(d)                           # unpacked here before
     with open(path, "rb") as f:
-        return add_firmware(path, f.read())
+        fw = add_firmware(path, f.read())
+    pack = fwunpack.pack_beside(path)
+    if pack:
+        with open(pack, "rb") as f:
+            add_pack(f.read())
+    return fw
 
 
 HOME = ""       # this page's address, for the link back from the panel
@@ -262,7 +298,9 @@ class Check:
         d = folder(fw)
         prepare(d)
         ups = [os.path.join(d, "upload" + e) for e in (".btf", ".ffw") if os.path.exists(os.path.join(d, "upload" + e))]
-        cmd = [sys.executable, os.path.join("tools", "preflight.py"), ups[0] if len(ups) == 1 else os.path.join(d, "mcu.bin"),
+        with open(os.path.join(d, "mcu.bin"), "rb") as f:
+            packed = b"BEXT" in f.read()                     # the .btf alone would be checked without its second file
+        cmd = [sys.executable, os.path.join("tools", "preflight.py"), ups[0] if len(ups) == 1 and not packed else os.path.join(d, "mcu.bin"),
                "--ptt", "--html", self.html, "--label", fw]
         spi = os.path.join(d, "spi.img")
         if os.path.exists(spi):
@@ -299,18 +337,18 @@ button.fw{background:#2f343b;margin:0;border-radius:8px 0 0 8px;overflow-wrap:an
 #msg{min-height:28px;margin:14px 0;font-weight:600}#msg.err{color:#ff7b6b}
 </style></head><body>
 <h1 data-t="h"></h1><p data-t="sub"></p>
-<label id="drop"><b data-t="drop"></b><br><span data-t="kinds"></span><input id="f" type="file" accept=".btf,.ffw,.bin,.img" style="position:absolute;opacity:0;width:1px"></label>
+<label id="drop"><b data-t="drop"></b><br><span data-t="kinds"></span><input id="f" type="file" multiple accept=".btf,.ffw,.bin,.img" style="position:absolute;opacity:0;width:1px"></label>
 <div id="msg" role="status"></div>
 <div><button id="demo" data-t="demo" hidden></button></div>
 <div id="had" hidden><p data-t="had"></p><div id="list"></div></div>
 <p data-t="where"></p><p><a href="/channels" data-t="chan"></a></p>
 <script>
 const T={ru:{h:"Эмулятор RT-950 Pro",sub:"Перетащите файл прошивки, и рация включится здесь, в браузере.",
-drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin",demo:"Прошивки нет, показать пример",
+drop:"Перетащите прошивку сюда или нажмите",kinds:"подходят .BTF, .FFW, mcu.bin; BARA 2.2 и новее: сразу оба файла, .btf и .ext.bin",demo:"Прошивки нет, показать пример",
 had:"Уже загруженные (нажмите, чтобы включить):",chk:"проверить",chkt:"Проверить перед прошивкой: ",cw:n=>"Проверяю "+n+" в эмуляторе: запуск, экран, питание, передача. Обычно до минуты…",PASS:"проблем в эмуляторе не найдено",WARN:"есть предупреждения",FAIL:"найдены проблемы, прошивать не стоит",rep:"Открыть отчёт",notx:"Передачу проверить не удалось: почему, может показать второй снимок в отчёте.",nb:"Живую рацию такая проверка не заменяет.",where:"Прошивки мы не раздаём: заводскую берите на сайте Radtel, остальные у их авторов. Файлы остаются на этом компьютере. Есть копия SPI-памяти рации (4 или 16 МБ)? Перетащите её после прошивки: появятся настоящие шрифты.",
 chan:"Каналы рации таблицей",up:"Распаковываю…",st:"Включаю рацию, обычно 15–30 секунд…",spi:"Сначала загрузите прошивку, потом копию памяти."},
 en:{h:"RT-950 Pro emulator",sub:"Drop a firmware file and the radio starts right here in the browser.",
-drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin",demo:"No firmware: show the example",
+drop:"Drop a firmware here, or click",kinds:".BTF, .FFW or mcu.bin; BARA 2.2 and newer: both files at once, .btf and .ext.bin",demo:"No firmware: show the example",
 had:"Loaded before (click to start):",chk:"check",chkt:"Check before flashing: ",cw:n=>"Checking "+n+" in the emulator: start, screen, power, transmitting. Usually under a minute…",PASS:"no problems found in the emulator",WARN:"there are warnings",FAIL:"problems found, better not flash it",rep:"Open the report",notx:"Transmitting could not be checked: the second screenshot in the report may show why.",nb:"This does not replace a real radio.",where:"We do not hand out firmware: get stock from Radtel's site and the others from their authors. Files stay on this computer. Got a dump of your radio's SPI flash (4 or 16 MB)? Drop it after the firmware for the real fonts.",
 chan:"The radio's channels as a table",up:"Unpacking…",st:"Starting the radio, usually 15-30 seconds…",spi:"Load a firmware first, then the flash dump."}};
 const t=T[navigator.language.startsWith("ru")?"ru":"en"];document.documentElement.lang=t===T.ru?"ru":"en";
@@ -326,14 +364,16 @@ async function look(n){const C=document.querySelectorAll(".chk");C.forEach(b=>b.
  do{await new Promise(r=>setTimeout(r,700));s=await(await fetch("/check")).json()}while(s.state=="running");
  if(s.state!="done")throw Error(s.error||s.state);msg(s.fw+": "+t[s.verdict]+". "+(s.no_tx?t.notx+" ":"")+t.nb+" ",s.verdict=="FAIL");
  const a=document.createElement("a");a.href="/report";a.target="_blank";a.textContent=t.rep;document.getElementById("msg").append(a)}finally{C.forEach(b=>b.disabled=false)}}
+async function all(l){l=[...l].sort((a,b)=>/\\.ext\\.bin$/i.test(a.name)-/\\.ext\\.bin$/i.test(b.name));
+ try{while(l.length>1){msg(t.up);const f=l.shift();cur=(await post("/firmware?name="+encodeURIComponent(f.name),f)).fw}}catch(e){msg(e.message,1);return}l[0]&&take(l[0])}
 async function take(f){try{
  if(/\\.img$/i.test(f.name)||(/\\.bin$/i.test(f.name)&&f.size>=4<<20)){const l=(await(await fetch("/list")).json()).fw;const fw=cur||l[0];
   if(!fw){msg(t.spi,1);return}msg(t.up);await post("/spi?fw="+encodeURIComponent(fw),f);await run(fw);return}
  msg(t.up);const j=await post("/firmware?name="+encodeURIComponent(f.name),f);await run(j.fw)}catch(e){msg(e.message,1)}}
 const d=document.getElementById("drop"),i=document.getElementById("f");
-i.onchange=()=>i.files[0]&&take(i.files[0]);
+i.onchange=()=>all(i.files);
 addEventListener("dragover",e=>{e.preventDefault();d.classList.add("over")});addEventListener("dragleave",()=>d.classList.remove("over"));
-addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");e.dataTransfer.files[0]&&take(e.dataTransfer.files[0])});
+addEventListener("drop",e=>{e.preventDefault();d.classList.remove("over");all(e.dataTransfer.files)});
 document.getElementById("demo").onclick=async()=>{try{msg(t.up);await run((await post("/demo")).fw)}catch(e){msg(e.message,1)}};
 fetch("/list").then(r=>r.json()).then(j=>{const l=j.fw;document.getElementById("demo").hidden=!j.demo;document.getElementById("had").hidden=!l.length;
  for(const n of l){const b=document.createElement("button");b.className="fw";b.textContent=n;b.onclick=()=>run(n).catch(e=>msg(e.message,1));

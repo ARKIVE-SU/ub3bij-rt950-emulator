@@ -15,6 +15,11 @@ BTF format (PROVENANCE: format facts from FerriteFW/ferrite tools/btf.py, PolyFo
   0x800-       image 0x400 onward, XORed with the expanded key at (file offset % 128),
                skipping bytes equal to 0x00, 0xFF, the key byte or its complement;
                the file's last 1 KB block is plain.
+
+BARA 2.2 and newer come as two files. --pack FILE.ext.bin (or that file next to the .btf, under the same name) puts the
+second one where the radio keeps it, in the upper half of the processor's flash; mcu.bin then holds both.
+Its format (facts from the author's installer page): a 2 KB sector with "BEXT", version, language, address and length
+of the data, CRC-32 of the data, CRC-32 of the firmware it belongs to, 0xFFFFFFFF, CRC-32 of the header; then the data.
 """
 import argparse
 import hashlib
@@ -24,6 +29,7 @@ import os
 import struct
 import sys
 import zipfile
+import zlib
 
 APP_BASE = 0x08003000
 BLOCK = 0x400
@@ -52,6 +58,40 @@ def btf_to_image(btf):
         if p not in (0x00, 0xFF, k, k ^ 0xFF):
             buf[i] = p ^ k
     return bytes(buf[:BLOCK] + buf[2 * BLOCK:]), key
+
+
+def is_pack(data):
+    return data[:4] == b"BEXT"
+
+
+def add_pack(img, pack):
+    """The firmware image with its .ext.bin in place. An image that has a pack already gets the new one instead."""
+    magic, version, _lang, _flags, addr, length, crc, build, _free, header_crc = struct.unpack("<4sHBBIIIIII", pack[:32].ljust(32, b"\0"))
+    body = pack[0x800:]
+    at = addr - 0x800 - APP_BASE                            # the header's sector lies right before the data
+    if magic != b"BEXT" or version != 1 or header_crc != zlib.crc32(pack[:28]):
+        raise ValueError("this is not a BARA .ext.bin (or a damaged one)")
+    if len(body) != length or zlib.crc32(body) != crc:
+        raise ValueError("the .ext.bin is damaged or cut short: download it again")
+    if not 0 < at <= 0xFD000 - len(pack):
+        raise ValueError("the .ext.bin wants an address outside the processor's flash")
+    if is_pack(img[at:at + 4]):
+        img = img[:at]
+    end = len(img.rstrip(b"\xff"))
+    if end > at:
+        raise ValueError("this firmware reaches into the place of the .ext.bin")
+    state = zlib.crc32(img[:end])                           # the image's true end is somewhere in the 0xFF that fill it up
+    for n in range(end, min(max(len(img), end), end + 4096) + 1):
+        if state == build:
+            return bytes(img[:end]).ljust(at, b"\xff") + pack
+        state = zlib.crc32(b"\xff", state)
+    raise ValueError("this .ext.bin belongs to another version or language of the firmware")
+
+
+def pack_beside(path):
+    """The .ext.bin that lies next to a .btf under the same name, or None."""
+    p = os.path.splitext(path)[0] + ".ext.bin"
+    return p if path.lower().endswith(".btf") and os.path.isfile(p) else None
 
 
 def parse_size(s):
@@ -88,6 +128,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file")
     ap.add_argument("-o", "--out")
+    ap.add_argument("--pack", help="BARA's second file, NAME.ext.bin")
     ap.add_argument("--spi-size", default="16M", help="SPI flash size (default 16M)")
     ap.add_argument("--inspect", action="store_true", help="inspect .ffw/.btf/.bin without writing files")
     ap.add_argument("--json", action="store_true", help="print JSON metadata (with --inspect)")
@@ -127,6 +168,15 @@ def main():
         meta["key"] = key.hex()
 
     meta["image"] = describe(img)
+    pack = a.pack or pack_beside(a.file)
+    if pack and not a.inspect:
+        try:
+            with open(pack, "rb") as f:
+                img = add_pack(img, f.read())
+        except ValueError as e:
+            sys.exit("%s: %s" % (pack, e))
+        meta["pack"] = os.path.basename(pack)
+        print("with", os.path.basename(pack))
     i = meta["image"]
     if a.inspect:
         if a.json:
@@ -141,6 +191,9 @@ def main():
                 print("  PROBLEM:", p)
         return 1 if i["problems"] else 0
 
+    if b"rf.jeyp.net" in img:                               # BARA
+        import backup_flash
+        spi = backup_flash.first_channels(bytes(spi))
     os.makedirs(out, exist_ok=True)
     open(os.path.join(out, "mcu.bin"), "wb").write(img)
     open(os.path.join(out, "spi.img"), "wb").write(spi)

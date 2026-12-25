@@ -245,6 +245,26 @@ def fast_paths(image):
 ENV = dict(os.environ, DOTNET_gcServer="0", DOTNET_gcConcurrent="0", DOTNET_TieredPGO="0", DOTNET_TC_CallCountingDelayMs="0")
 
 
+def own_temp():
+    """The environment for one Renode, with a temporary folder of its own. Renode looks through the shared one for
+    folders dead runs have left (renode-PID) and ends at once, "access denied", when such a number belongs to a
+    system process by now."""
+    import shutil
+    import tempfile
+    import time
+    base = os.path.join(tempfile.gettempdir(), "rt950-emu")
+    os.makedirs(base, exist_ok=True)
+    for old in os.listdir(base):
+        d = os.path.join(base, old)
+        try:
+            if time.time() - os.path.getmtime(d) > 7 * 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+    d = tempfile.mkdtemp(prefix="run-", dir=base)
+    return dict(ENV, TMP=d, TEMP=d, TMPDIR=d)
+
+
 def long_session():
     """For a radio that stays on (web panel, MCP): 0.7 s more to start, then up to 30% faster."""
     ENV["DOTNET_TieredPGO"] = "1"
@@ -463,7 +483,7 @@ def main(argv=None):
         open(resc, "w", encoding="utf-8").write("\n".join(map(at_root, lines)) + "\n")
         logf = open(os.path.join(out, "renode-serve.txt"), "w", encoding="utf-8")
         p = subprocess.Popen([RENODE, "--disable-gui", "--plain"] + renode_config(out) + ["-P", str(a.serve), "-e", "i %s" % at(resc)],
-                             env=ENV, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT)
+                             env=own_temp(), stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT)
         print("Renode pid %d, monitor on 127.0.0.1:%d, out %s" % (p.pid, a.serve, out))
         return p
     if a.profile and a.profile > 0:
@@ -497,7 +517,7 @@ def main(argv=None):
     rd, wr = os.pipe()
     try:
         r = subprocess.run([RENODE, "--console", "--disable-gui", "--plain"] + renode_config(out) + ["-e", "i %s" % at(resc)],
-                           env=ENV, stdin=rd, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
+                           env=own_temp(), stdin=rd, capture_output=True, text=True, errors="replace", timeout=max(600, a.seconds * 300))
     finally:
         os.close(rd)
         os.close(wr)
