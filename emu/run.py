@@ -168,6 +168,12 @@ def fast_paths(image):
                           rb"\xc4\xf2\x01\x01\x08\x60.{4}\x02\xb0\x80\xbd", data, re.S))
     if len(ms) == 1:                                  # ldr r1, =port; str r0, [r1]; bx lr
         divert(APP_BASE + ms[0].start(), 0x08F008A0, (0x60084901, 0xBF004770, 0x5FFF0204), "NicAI950 LCD byte")
+    ms = list(re.finditer(rb"\x80\xb5\x82\xb0\xad\xf8\x06\x00\x9d\xf8\x07\x00.{4}\x9d\xf8\x06\x00.{4}\x02\xb0\x80\xbd", data, re.S))
+    if len(ms) == 1:                                  # its pixel(colour): two bytes at once
+        divert(APP_BASE + ms[0].start(), 0x08F009E0, (0x2101B280, 0x60584B01, 0x47706019, 0x5FFF020C), "NicAI950 LCD pixel")
+    ms = list(re.finditer(rb"\x00\x98\x48\xb1\xff\xe7\xbd\xf8\x06\x00.{4}\xff\xe7\x00\x98\x01\x38\x00\x90\xf3\xe7", data, re.S))
+    if len(ms) == 1:                                  # its rectangle: [sp, #6] = colour, [sp] = how many
+        divert(APP_BASE + ms[0].start(), 0x08F00A00, (0x0006F8BD, 0x4B029900, 0x60196058, 0xF004F8DF, 0x5FFF020C, APP_BASE + ms[0].end() | 1), "NicAI950 LCD fill")
     # Stock (V0.27, V0.29, RadMod): the same for its three byte movers.
     # 1. block of data bytes, r5 = buffer, r6 = length, r4 = index: the loop's body from its top to after its end
     ms = list(re.finditer(rb"\x01\x21\x38\x46.{4}(?:\x00\xbf){5}\x29\x5d\x40\x46\x61\xf3\x1f\x20\x01\x46\x38\x46.{48}"

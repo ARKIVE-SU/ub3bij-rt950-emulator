@@ -158,8 +158,8 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
 
 - **Speed:** on a desktop PC from 2012 (AMD FX-8350) every firmware tried runs 1.9 to 5.7 times faster than real time on
   its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
-  run at 0.6 to 1.8 of real time. A firmware that draws pixel by pixel through its own routine is slower while it draws
-  (nicAI950: 0.6). Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
+  run at 0.6 to 2.8 of real time. With keys pressed all the time the nine firmwares measured run at 1.6 to 3.4. A firmware
+  that draws through a routine the emulator does not recognise is slower while it draws. Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
 - **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 214
   (79%) do something in the emulator. The rest are kept but without effect: sound shaping, gain and synthesiser tuning
   in the BK4829, voltages and gamma of the display. `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for
