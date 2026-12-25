@@ -10,6 +10,8 @@
 // continues where the last write stopped. The image is kept as the glass shows it. The glass sits in the
 // radio upside down, so MADCTL 0xC0 (MX and MY set, sent by every known firmware) is the upright picture; other values
 // turn or mirror it (MV, MX, MY) or swap red and blue (bit 3).
+// Hardware scroll (VSCRDEF 0x33, VSCRSADD 0x37): a band of lines shown from another line of the memory on. Both count
+// the panel's own lines, which this radio shows from the bottom up.
 //
 // Monitor commands:
 //   lcd Screenshot @file.ppm         the visible width x height as a binary PPM (run.py turns it into PNG)
@@ -51,6 +53,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             FlushWatch();
             command = -1; argIndex = 0; highByte = -1; madctl = 0;
+            scrollTop = 0; scrollLines = GlassHeight; scrollStart = 0;
             colStart = 0; colEnd = Side - 1; rowStart = 0; rowEnd = Side - 1;
             col = 0; row = 0;
         }
@@ -150,9 +153,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 var line = new byte[Width * 3];
                 for(int y = 0; y < Height; y++)
                 {
+                    int shown = Shown(y);
                     for(int x = 0; x < Width; x++)
                     {
-                        var c = Lit ? memory[y * Side + x] : (ushort)0;
+                        var c = Lit ? memory[shown * Side + x] : (ushort)0;
                         if(Lit && inverted == xinv) { c = (ushort)~c; }       // this glass shows true colours with inversion on
                         line[3 * x] = (byte)((c >> 11) * 255 / 31);
                         line[3 * x + 1] = (byte)(((c >> 5) & 0x3F) * 255 / 63);
@@ -161,6 +165,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     f.Write(line, 0, line.Length);
                 }
             }
+        }
+
+        // The memory row that the glass shows on row y (from the top as the radio is held)
+        private int Shown(int y)
+        {
+            int line = GlassHeight - 1 - y;
+            if(line < scrollTop || line >= scrollTop + scrollLines || scrollLines <= 0 || y >= GlassHeight) { return y; }
+            int from = scrollStart >= scrollTop && scrollStart < scrollTop + scrollLines ? scrollStart - scrollTop : 0;
+            return GlassHeight - 1 - (scrollTop + (line - scrollTop + from) % scrollLines);
         }
 
         public string Info()
@@ -216,6 +229,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     madctl = 0; asleep = true; on = false; inverted = false; bits18 = true;
                     porch[0] = porch[1] = 0x0C; gate = 0x35; vcom = 0x20; xinv = false; ownVoltages = true; vrh = 0x0B; vdv = 0x20; rtna = 0x0F; supply = 0x81;
                     colStart = 0; colEnd = Width - 1; rowStart = 0; rowEnd = Height - 1;
+                    scrollTop = 0; scrollLines = GlassHeight; scrollStart = 0;
                     break;
                 case 0x10: asleep = true; break;
                 case 0x11: asleep = false; break;
@@ -232,7 +246,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
             case 0x2A: Address(ref colStart, ref colEnd, b); break;
             case 0x2B: Address(ref rowStart, ref rowEnd, b); break;
+            case 0x33:                                                          // fixed lines, scrolling lines, fixed lines
+                if(argIndex < 2) { scrollTop = argIndex == 0 ? (b << 8) | (scrollTop & 0xFF) : (scrollTop & 0xFF00) | b; }
+                else if(argIndex < 4) { scrollLines = argIndex == 2 ? (b << 8) | (scrollLines & 0xFF) : (scrollLines & 0xFF00) | b; }
+                break;
             case 0x36: madctl = b; break;
+            case 0x37: if(argIndex < 2) { scrollStart = argIndex == 0 ? (b << 8) | (scrollStart & 0xFF) : (scrollStart & 0xFF00) | b; } break;
             case 0x3A: bits18 = (b & 7) == 6; break;
             // How the panel is driven (ST7789V datasheet): for Panel(), and XINV turns the colours like command 0x21
             case 0xB2: if(argIndex < 2) { porch[argIndex] = b & 0x7F; } break;
@@ -316,6 +335,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // CS# low for good (Hiram, PocketFox), so a "high" start would never see them select the display.
         private bool wrHigh, csHigh, dataMode;
         private int command, argIndex, highByte, madctl;
+        private int scrollTop, scrollLines, scrollStart;
         // As the panel wakes up; a restart of the MCU leaves them alone (it has its own power)
         private bool asleep = true, on, inverted, bits18 = true, middle;
         public bool Lit => on && !asleep;

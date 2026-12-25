@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: 0BSD
 // RT-950 Pro GPS receiver (NMEA-0183 over USART3: PB10 TX / PB11 RX, 9600 8N1; power PA8 active-low GPS_PWR_N).
-// Our own clean-room model based on standard NMEA-0183 sentence formats ($GPGGA, $GPVTG, $GPZDA) and the RT-950 Pro
+// Our own clean-room model based on standard NMEA-0183 sentence formats ($GPGGA, $GPRMC, $GPVTG, $GPZDA) and the RT-950 Pro
 // pin/baud facts. Disabled by default so existing regression runs stay identical unless enabled via monitor commands.
 //
 // GPIO input: 0 = GPS_PWR_N (PA8, low = module powered).
 // Monitor commands:
 //   gps Fix 55.7558 37.6173 150       set coordinates (deg, deg, m), mark fix valid, enable periodic output
 //   gps NoFix                         mark fix invalid and enable periodic output
-//   gps SetTime 2026 12 19 12 0 0     set the UTC clock used in GGA/ZDA
-//   gps SendNow                       emit one $GPGGA/$GPVTG/$GPZDA burst immediately
+//   gps SetTime 2026 12 19 12 0 0     set the UTC clock used in GGA/RMC/ZDA
+//   gps SendNow                       emit one $GPGGA/$GPRMC/$GPVTG/$GPZDA burst immediately
 //   gps Status                        report power, enabled state, fix, coordinates, UTC time, sent count
 //   gps ForcePower true               emit even if GPS_PWR_N (PA8) is held high
 using System;
@@ -106,6 +106,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var timeStr = utc.ToString("HHmmss.000", inv);
             string gga;
             string vtg;
+            string rmc;
             if(HasFix)
             {
                 var latNs = Latitude >= 0 ? "N" : "S";
@@ -117,16 +118,20 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     timeStr, latStr, latNs, lonStr, lonEw, sats, Altitude);
                 var kmh = SpeedKnots * 1.852;
                 vtg = string.Format(inv, "GPVTG,{0:F1},T,,M,{1:F1},N,{2:F1},K,A", CourseDeg, SpeedKnots, kmh);
+                rmc = string.Format(inv, "GPRMC,{0},A,{1},{2},{3},{4},{5:F1},{6:F1},{7:ddMMyy},,,A",
+                    timeStr, latStr, latNs, lonStr, lonEw, SpeedKnots, CourseDeg, utc);
             }
             else
             {
                 gga = string.Format(inv, "GPGGA,{0},,,,,0,00,99.9,,,,,,", timeStr);
                 vtg = "GPVTG,,T,,M,,N,,K,N";
+                rmc = string.Format(inv, "GPRMC,{0},V,,,,,,,{1:ddMMyy},,,N", timeStr, utc);
             }
             var zda = string.Format(inv, "GPZDA,{0},{1:D2},{2:D2},{3:D4},00,00",
                 timeStr, utc.Day, utc.Month, utc.Year);
 
             WriteSentence(gga);
+            WriteSentence(rmc);                                             // stock skips it; some firmware takes the date from it alone
             WriteSentence(vtg);
             WriteSentence(zda);
         }
