@@ -160,7 +160,7 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
   its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
   run at 0.6 to 2.8 of real time. With keys pressed all the time the nine firmwares measured run at 1.6 to 3.4. A firmware
   that draws through a routine the emulator does not recognise is slower while it draws. Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
-- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 214
+- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 216
   (79%) do something in the emulator. The rest are kept but without effect: sound shaping, gain and synthesiser tuning
   in the BK4829, voltages and gamma of the display. `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for
   your firmware.
