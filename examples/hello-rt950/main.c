@@ -262,7 +262,7 @@ static void lcd_init(void) {
     gpio_clr(GPIOD_BASE, 1);
     lcd_cmd(0x11u);  // SLPOUT
     lcd_cmd(0x3Au); lcd_data(0x55u);  // COLMOD: RGB565
-    lcd_cmd(0x36u); lcd_data(0x00u);  // MADCTL
+    lcd_cmd(0x36u); lcd_data(0xC0u);  // MADCTL: the glass is mounted upside down
     lcd_cmd(0x21u);  // INVON: this panel shows negative colours without it
     lcd_cmd(0x29u);  // DISPON
     gpio_set(GPIOD_BASE, 1);

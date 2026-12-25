@@ -153,6 +153,9 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
                 add("FAIL", "display_on", "the panel was never woken (command 0x11) or switched on (0x29): the radio's screen stays black")
             elif "negative" in panel:
                 add("WARN", "display_on", "no inversion command (0x21): this radio's panel shows negative colours without it")
+            elif "TURNED" in panel:
+                add("WARN", "display_on", "the picture is turned or mirrored on the radio's screen: command 0x36 is %s, upright is 0xC0"
+                    % re.search(r"TURNED-(\w+)", panel).group(1))
             else:
                 add("OK", "display_on", "awake, on, true colours")
             hz = re.search(r"(\d+) Hz", panel)

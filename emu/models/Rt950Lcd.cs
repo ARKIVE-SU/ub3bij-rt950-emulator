@@ -7,8 +7,9 @@
 //              9 = CS#, 10 = D/C# (low = command byte, high = parameter / pixel data).
 // Pixels: two data bytes each (high byte first) into a window set by CASET/RASET; the write position moves along a
 // row, then to the next row, and wraps to the window's first corner. RAMWR starts at the window's corner, RAMWRC
-// continues where the last write stopped. The image is kept in controller memory order (column = CASET axis,
-// row = RASET axis); MADCTL is recorded but does not change the addressing.
+// continues where the last write stopped. The image is kept as the glass shows it. The glass sits in the
+// radio upside down, so MADCTL 0xC0 (MX and MY set, sent by every known firmware) is the upright picture; other values
+// turn or mirror it (MV, MX, MY) or swap red and blue (bit 3).
 //
 // Monitor commands:
 //   lcd Screenshot @file.ppm         the visible width x height as a binary PPM (run.py turns it into PNG)
@@ -261,7 +262,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private void Store(ushort colour)
         {
             if(watchPath != null && col >= watch[0] && col <= watch[2] && row >= watch[1] && row <= watch[3]) { Log(colour); }
-            if(col >= 0 && col < Side && row >= 0 && row < Side) { memory[row * Side + col] = colour; }
+            int x = col, y = row;
+            if((madctl & 0xE8) != 0xC0)
+            {
+                if((madctl & 0x20) != 0) { x = row; y = col; }
+                if((madctl & 0x40) == 0) { x = GlassWidth - 1 - x; }
+                if((madctl & 0x80) == 0) { y = GlassHeight - 1 - y; }
+                if((madctl & 0x08) != 0) { colour = (ushort)((colour << 11) | (colour & 0x07E0) | (colour >> 11)); }
+            }
+            if(x >= 0 && x < Side && y >= 0 && y < Side) { memory[y * Side + x] = colour; }
             PixelWrites++;
             if(++col > colEnd)
             {
@@ -285,6 +294,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(++watchBufCount >= 256) { FlushWatch(); }
         }
 
+        private const int GlassWidth = 240, GlassHeight = 320;
         private const int Side = 512;   // controller memory kept square and large enough for any window
         private readonly IMachine machine;
         private readonly ushort[] memory;
@@ -305,7 +315,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             double common = 0.1 + 0.025 * vcom, swing = 3.55 + 0.05 * (ownVoltages ? vrh : 0x0B), lift = 0.025 * ((ownVoltages ? vdv : 0x20) - 0x20);
             double high = swing + common + lift, low = -swing + common - lift, avdd = 6.4 + 0.2 * (supply >> 6), avcl = -4.4 - 0.2 * ((supply >> 4) & 3);
-            return (asleep ? "asleep" : "awake") + (on ? " on" : " off") + (inverted != xinv ? " true-colours" : " negative-colours") + (bits18 ? " 18-bit" : " 16-bit")
+            return (asleep ? "asleep" : "awake") + (on ? " on" : " off") + (inverted != xinv ? " true-colours" : " negative-colours") + (bits18 ? " 18-bit" : " 16-bit") + ((madctl & 0xE8) == 0xC0 ? "" : string.Format(" TURNED-0x{0:X2}", madctl))
                 + string.Format(System.Globalization.CultureInfo.InvariantCulture, ", {0:F0} Hz, gate {1:F1}/{2:F1} V, dots {3:F2}/{4:F2} V{5}", FrameHz,
                     new[] { 12.2, 12.54, 12.89, 13.26, 13.65, 14.06, 14.5, 14.97 }[(gate >> 4) & 7], new[] { -7.16, -7.67, -8.23, -8.87, -9.6, -10.43, -11.38, -12.5 }[gate & 7],
                     high, low, high > avdd || low < avcl ? " BEYOND-SUPPLY" : "");

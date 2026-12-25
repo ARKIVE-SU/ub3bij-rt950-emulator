@@ -78,7 +78,7 @@ The emulator does not assume a clock: `At32Crm.cs` works it out from the CRM reg
 
 The emulator shows these as the radio does, and `tools/preflight.py` names them:
 
-- **Display:** wake it (0x11), switch it on (0x29) and send 0x21. Every working firmware sends 0x21; without it this panel is
+- **Display:** wake it (0x11), switch it on (0x29), send 0x21, and set the rotation 0x36 to 0xC0 (the glass is mounted upside down; the chip itself starts at 0x00). Every working firmware sends 0x21; without it this panel is
   expected to show negative colours. After its reset the panel takes 18-bit pixels until 0x3A says 16-bit (0x55).
 - **Knob:** PB4 belongs to JTAG after a reset. Free it with SWJTAG = 010 in IOMUX_REMAP (0x40010004) or REMAP7.
 - **Watchdog:** Ferrite and Hiram run it at 6.5 s. A firmware that hangs is restarted; CRM_CTRLSTS bit 29 tells it why.
