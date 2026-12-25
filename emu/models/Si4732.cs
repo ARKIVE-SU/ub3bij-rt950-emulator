@@ -46,7 +46,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Patched { get; private set; }
         public int Volume => Prop(0x4000, 63) & 0x3F;
         public bool Muted => (Prop(0x4001, 0) & 0x03) == 0x03;
-        public int SsbBfoHz => (short)Prop(0x0102, 0);
+        public int SsbBfoHz => (short)Prop(0x0100, 0);
 
         // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
         // (Its RST# line falls when the MCU's pins float; that is what resets it.)
@@ -133,8 +133,42 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }
                 s += string.Format(System.Globalization.CultureInfo.InvariantCulture, " bfo={0} bw={1}", SsbBfoHz, bwName);
             }
+            else if(mode == "AM") { s += string.Format(" bw={0}Hz", Bandwidth()); }
+            if(valid && SoftMuteDb() > 0) { s += string.Format(" softmute=-{0}dB", SoftMuteDb()); }
+            if(agcOff) { s += " agc=off,index=" + agcIndex; }
             return s;
         }
+
+        // What the chip does to a station's sound, by its settings (AN332): the AM channel filter or the SSB audio bandwidth, and the
+        // soft mute, which turns a weak station down by slope x (threshold - SNR) dB, at most its maximum. Volume is left at full.
+        private double Path(double x, double rate)
+        {
+            if(chain == null || chain.Rate != rate)
+            {
+                chain = new AudioChain(rate);
+                var bw = Bandwidth();
+                if(bw > 0) { chain.LowPass(bw); }
+                chain.GainDb(-SoftMuteDb());
+            }
+            return chain.Run(x) * chain.Gain;
+        }
+        private bool Ssb => func == 1 && Patched && props.ContainsKey(0x0101);
+        private double Bandwidth()
+        {
+            if(func != 1) { return 0; }
+            if(Ssb) { var b = Prop(0x0101, 0) & 0xF; return b < 6 ? new[] { 1200.0, 2200, 3000, 4000, 500, 1000 }[b] : 0; }
+            var a = Prop(0x3102, 3) & 0xF;
+            return a < 7 ? new[] { 6000.0, 4000, 3000, 2000, 1000, 1800, 2500 }[a] : 0;
+        }
+        public double SoftMuteDb()
+        {
+            int r, snr; bool valid;
+            CurrentSignal(out r, out snr, out valid);
+            var fm = func == 0;
+            int slope = fm ? Prop(0x1301, 2) : Prop(0x3301, 1), most = fm ? Prop(0x1302, 16) : Prop(0x3302, 8), from = fm ? Prop(0x1303, 4) : Prop(0x3303, 8);
+            return Math.Max(0, Math.Min(most & 0x3F, (slope & 0x3F) * ((from & 0x3F) - snr)));
+        }
+        private AudioChain chain;
 
         private void UpdateStationAudio()
         {
@@ -157,7 +191,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(mi != null)
             {
                 activeStationWav = path;                 // also when it fails: not tried again and again
-                try { mi.Invoke(per, new object[] { path, false }); }
+                try
+                {
+                    mi.Invoke(per, new object[] { path, false });
+                    chain = null;
+                    per.GetType().GetProperty("AirPath")?.SetValue(per, new Func<double, double, double>(Path), null);
+                }
                 catch(Exception e) { this.Log(LogLevel.Error, "no station audio: {0}", (e.InnerException ?? e).Message); return; }
                 if(Trace) { this.Log(LogLevel.Info, "SI4732 station audio -> adc1: {0}", path); }
             }
@@ -186,6 +225,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             return string.Join("; ", parts);
         }
 
+        private bool agcOff;
+        private byte agcIndex;
         private int Prop(int key, int fallback)
         {
             ushort v;
@@ -386,7 +427,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             switch(c[0])
             {
             case 0x01: // POWER_UP
-                powered = true; func = Arg(c, 1) & 0x0F; stc = false; props.Clear();
+                powered = true; func = Arg(c, 1) & 0x0F; stc = false; props.Clear(); chain = null; agcOff = false; agcIndex = 0;
                 ClearPatch(); patchMode = (Arg(c, 1) & 0x20) != 0;
                 reply = new byte[] { s };
                 break;
@@ -402,7 +443,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 reply = new byte[] { s };
                 break;
             case 0x12: // SET_PROPERTY 0, grp, idx, hi, lo
-                if(c.Length >= 6) { props[(Arg(c, 2) << 8) | Arg(c, 3)] = (ushort)((Arg(c, 4) << 8) | Arg(c, 5)); UpdateStationAudio(); }
+                if(c.Length >= 6) { props[(Arg(c, 2) << 8) | Arg(c, 3)] = (ushort)((Arg(c, 4) << 8) | Arg(c, 5)); chain = null; UpdateStationAudio(); }
                 reply = new byte[] { s };
                 break;
             case 0x13: // GET_PROPERTY
@@ -464,6 +505,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 reply = new byte[] { s, r1, (byte)(freq >> 8), (byte)freq, (byte)cr, (byte)cs, 0, 0 };
                 break;
             }
+            case 0x28: // FM_AGC_OVERRIDE: disable, index
+            case 0x48: // AM_AGC_OVERRIDE
+                agcOff = (Arg(c, 1) & 1) != 0; agcIndex = agcOff ? (byte)Arg(c, 2) : (byte)0;
+                reply = new byte[] { s };
+                break;
+            case 0x27: // FM_AGC_STATUS: disabled?, index of the gain in use (0 = the most)
+            case 0x47: // AM_AGC_STATUS
+                reply = new byte[] { s, (byte)(agcOff ? 1 : 0), agcIndex };
+                break;
             case 0x23: // FM_RSQ_STATUS
             case 0x43: // AM_RSQ_STATUS
             {

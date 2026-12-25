@@ -78,7 +78,7 @@ and RAD950), key matrix, side keys and PTT, accessory detect & audio route pins 
 GPS NMEA-0183 (`USART3`, `PA8`, disabled by default), Bluetooth transparent UART (`USART1`, `PB9`, `--bt-port`),
 CPS/CHIRP TCP bridge on `UART4` (`--uart4-port`, verified with `tools/cps_probe.py`), two BK4829 (`AfterFall` read
 timing, register file, RSSI, noise,
-squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, `REG_43` narrow/wide selectivity, opt-in `Interference` capture effect, `REG_6F` AF level, frequency scan, DTMF & FSK RX/TX FIFO; shared "air"),
+squelch with hysteresis, interrupts, CTCSS detection with separate `CTC1`/`CTC2`, CDCSS/DCS Golay(23,12), VOX, `REG_43` narrow/wide selectivity, opt-in `Interference` capture effect, `REG_6F` AF level, frequency scan, DTMF & FSK RX/TX FIFO, receive and transmit sound path (filters, emphasis, gains, limiter); shared "air"),
 SI4732 (command set, SSB patch download, configurable `PartNumber`, RDS Group 0A/2A generator, virtual broadcast stations & FM/AM seek, `AudioStatus` vol/mute/SSB BFO/BW & `StationAudio` WAV streaming, always ready), watchdog (a firmware that stops feeding it is restarted, as on the radio), pin remapping.
 Tools: `emu/link_radios.py` links two emulated radios in one shared virtual ether in parallel (`--fast`, `--uart-a`/`--uart-b`, `--assert-link`, `--json`: carrier, CTCSS, RX dBm, WAV audio);
 `bk0 SignalAudio` plays a carrier-attached WAV into `adc1` when squelch opens; `adc1 Tone`/`Tone2` synthesizes live
@@ -160,12 +160,14 @@ The honest list; the plan to fix them is in [the roadmap](docs/roadmap.md).
   its main screen (the web panel holds it to 100%). The emulator starts in about 7 s, then the first seconds of a boot
   run at 0.6 to 2.8 of real time. With keys pressed all the time the nine firmwares measured run at 1.6 to 3.4. A firmware
   that draws through a routine the emulator does not recognise is slower while it draws. Measure your own: `python tools/metrics.py speed work/NAME/mcu.bin`.
-- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 216
-  (79%) do something in the emulator. The rest are kept but without effect: sound shaping, gain and synthesiser tuning
-  in the BK4829, voltages and gamma of the display. `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for
-  your firmware.
+- **How much of the hardware:** of the 272 registers and chip commands that eight firmwares use in their first seconds, 251
+  (92%) do something in the emulator: they change a level, an event, the sound or the picture, or what the emulator
+  calculates from them (panel voltages, the voice on the air). The rest are kept without effect: nine BK4829 registers
+  nobody has described publicly, seven of its fine adjustments, the gamma and fine timing of the display, and one CRC setting.
+  `python tools/metrics.py coverage work/NAME/mcu.bin` lists them for your firmware; `--deep` presses every key first.
 - **RF is behavioural.** The BK4829 model keeps registers, reports RSSI / noise / squelch for the carriers you place
-  and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in.
+  and knows when the firmware transmits. It does not demodulate or modulate: receive audio is the WAV you feed in,
+  passed through the filters and gains the firmware has set.
 - **Not cycle-accurate.** Busy-wait delays end early on purpose; code that measures its own speed sees odd numbers.
 - **Missing:** USB, running the SI4732 SSB patch (the download is emulated, the patch code is not), battery charging, the stock
   bootloader's update mode (the bootloader itself can be loaded with `--boot`).

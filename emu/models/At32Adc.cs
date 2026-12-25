@@ -115,30 +115,12 @@ namespace Antmicro.Renode.Peripherals.Analog
         public void Stream(string path) { Stream(path, false); }
         public void Stream(string path, bool loop)
         {
-            using(var br = new System.IO.BinaryReader(Antmicro.Renode.Peripherals.Miscellaneous.HostFile.Open(path)))
-            {
-                br.ReadBytes(12);
-                int ch = 1, bits = 16; srcRate = 48000; short[] data = null;
-                while(br.BaseStream.Position + 8 <= br.BaseStream.Length)
-                {
-                    var id = new string(br.ReadChars(4)); var len = br.ReadInt32();
-                    if(id == "fmt ") { br.ReadInt16(); ch = br.ReadInt16(); srcRate = br.ReadInt32(); br.ReadBytes(6); bits = br.ReadInt16(); br.ReadBytes(len - 16); }
-                    else if(id == "data")
-                    {
-                        if(bits != 16) { throw new Antmicro.Renode.Exceptions.RecoverableException("16-bit PCM WAV only"); }
-                        long left = br.BaseStream.Length - br.BaseStream.Position;           // a cut file, or a length left open
-                        if(len < 0 || len > left) { len = (int)left; }
-                        int n = len / 2 / Math.Max(1, ch); data = new short[n];
-                        for(int i = 0; i < n; i++) { data[i] = br.ReadInt16(); for(int k = 1; k < ch; k++) { br.ReadInt16(); } }
-                        break;
-                    }
-                    else { br.ReadBytes(len + (len & 1)); }
-                }
-                if(data == null) { throw new Antmicro.Renode.Exceptions.RecoverableException("no data chunk"); }
-                pcm = data; pos = 0; streamLoop = loop; streamName = path; filt = null; filtFor = 0;
-                toneHz1 = 0; toneHz2 = 0;
-            }
+            pcm = Antmicro.Renode.Peripherals.Miscellaneous.WavFile.Read(path, out srcRate);
+            pos = 0; streamLoop = loop; streamName = path; filt = null; filtFor = 0; AirPath = null;
+            toneHz1 = 0; toneHz2 = 0;
         }
+        /// <summary>What the radio chip does to the sound on its way here: (sample -1..1, samples a second) -> sample. Set by Bk4829.</summary>
+        public Func<double, double, double> AirPath { get; set; }
         public void StreamStop() { pcm = null; }
         public void Tone(double hz) { Tone(hz, 0.6); }
         public void Tone(double hz, double amp)
@@ -218,7 +200,9 @@ namespace Antmicro.Renode.Peripherals.Analog
             var f = pos - i;
             var j = i + 1 < pcm.Length ? i + 1 : i;
             double a = filt != null ? filt[i] : pcm[i], b = filt != null ? filt[j] : pcm[j];
-            var v = 2048 + (int)Math.Round((a + (b - a) * f) / 16.0 * Gain);
+            var x = a + (b - a) * f;
+            if(AirPath != null) { x = AirPath(x / 32768.0, rate) * 32768.0; }
+            var v = 2048 + (int)Math.Round(x / 16.0 * Gain);
             pos += srcRate / rate;
             return (uint)Math.Max(0, Math.Min(4095, v));
         }

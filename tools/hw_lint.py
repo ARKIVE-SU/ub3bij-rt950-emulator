@@ -155,6 +155,13 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
                 add("WARN", "display_on", "no inversion command (0x21): this radio's panel shows negative colours without it")
             else:
                 add("OK", "display_on", "awake, on, true colours")
+            hz = re.search(r"(\d+) Hz", panel)
+            if "BEYOND-SUPPLY" in panel:
+                add("WARN", "display_drive", "dot voltages above the panel's own supply (0xC3, 0xC4, 0xBB against 0xD0): " + panel.split(", ", 1)[-1])
+            elif hz and not 40 <= int(hz.group(1)) <= 120:
+                add("WARN", "display_drive", "%s pictures a second (0xC6, 0xB2): below 40 it flickers, 119 is the most the panel is made for" % hz.group(1))
+            else:
+                add("OK", "display_drive", panel.split(", ", 1)[-1])
         pb4 = (_to_int(mon.do("sysbus ReadDoubleWord 0x40010C00")) >> 16) & 0xF
         if pb4 != 4 and "True" not in mon.do("afio JtagFreed"):
             add("WARN", "knob_pins", "PB4 (the knob) is set up but still belongs to JTAG: free it with SWJTAG in IOMUX_REMAP or REMAP7")
@@ -166,6 +173,8 @@ def lint(image: str, spi: str = "", flash: str = "w25q128", seconds: float = 3.0
             if (r30 & 0x0002) != 0:
                 if "WARN_BIAS0" in mon.do("%s TxPower" % chip):
                     add("WARN", chip + "_tx_pa", "TX active with PA bias 0 (REG_36=0x%04X) and DAC2 at 0" % r36)
+                elif (r30 & 0x0008) == 0:
+                    add("WARN", chip + "_tx_pa", "TX active with the PA gain stage off (REG_30=0x%04X, bit 3): no power goes out" % r30)
                 elif (r37 & 0x07) != 0x07:
                     add("WARN", chip + "_tx_ldo", "TX active with DSP/XTAL/BG off (REG_37=0x%04X)" % r37)
                 else:

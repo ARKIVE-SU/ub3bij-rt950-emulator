@@ -618,7 +618,7 @@ def main():
     import run
     import webui
     knows = metrics.acted_on()
-    assert {"00", "30", "38", "67"} <= knows["BK4829"] and "10" not in knows["BK4829"], sorted(knows["BK4829"])
+    assert {"00", "30", "38", "67"} <= knows["BK4829"] and "1D" not in knows["BK4829"], sorted(knows["BK4829"])
     assert {"11", "21", "29", "2C", "3A"} <= knows["display"] and "E0" not in knows["display"]
     assert "wdt" not in metrics.plain_memory()
 

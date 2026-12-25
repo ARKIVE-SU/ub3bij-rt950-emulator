@@ -258,7 +258,7 @@ def si_stations_clear() -> str:
 
 @mcp.tool()
 def si_audio_status() -> str:
-    """Read SI4732 volume/mute (0x4000/0x4001), mode, signal, and SSB BFO/bandwidth (0x0101/0x0102)."""
+    """Read SI4732 volume/mute (0x4000/0x4001), mode, signal, and SSB BFO/bandwidth (0x0100/0x0101), and the sound path."""
     return S.need().do("si AudioStatus").strip().strip('"')
 
 
@@ -536,12 +536,12 @@ def bt_inject(text: str = "", hex_bytes: str = "", force_power: bool = False) ->
 
 @mcp.tool()
 def send_dtmf(digits: str, chip: str = "bk0") -> str:
-    """Inject a DTMF digit string (0-9, A-D, *, #) into BK4829 REG_0B<11:8> and raise REG_02<11> when enabled."""
+    """Send DTMF digits (0-9, A-D, *, #) to the receiver: REG_0B<11:8>, REG_02<11>. Heard only with the decoder on (REG_24 bit 5)."""
     if chip not in ("bk0", "bk1"):
         raise ValueError("chip must be bk0 or bk1")
     m = S.need()
-    m.do('%s SendDtmf "%s"' % (chip, digits.replace('"', "")))
-    return "%s REG_0B=%s REG_02=%s" % (chip, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
+    said = m.do('%s SendDtmf "%s"' % (chip, digits.replace('"', ""))).strip().strip('"')
+    return "%s: %s; REG_0B=%s REG_02=%s" % (chip, said, m.do("%s Peek 0x0B" % chip).strip(), m.do("%s Peek 0x02" % chip).strip())
 
 
 @mcp.tool()

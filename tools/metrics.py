@@ -24,6 +24,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "emu"))
@@ -96,11 +97,14 @@ def plain_memory():
             if a[0] in "4E"}
 
 
-def coverage(image):
+KEYS = "MENU UP DOWN LEFT RIGHT SLOT EXIT VM 1 2 3 4 5 6 7 8 9 STAR 0 HASH".split()
+
+
+def coverage(image, name="metrics", deep=False):
     """{part: {"works": [...], "stored": [...], "missing": [...]}} for what one firmware uses."""
     port = run.own_port()
-    proc = run.main([image, "--name", "metrics", "--serve", str(port)])
-    log = os.path.join(ROOT, "emu", "out", "metrics", "renode.log")
+    proc = run.main([image, "--name", name, "--serve", str(port)])
+    log = os.path.join(ROOT, "emu", "out", name, "renode.log")
     try:
         mon = Monitor(port)
         mon.do("sysbus LogAllPeripheralsAccess true")
@@ -110,6 +114,15 @@ def coverage(image):
                     'keypad Press "MENU" 100', 'keypad Press "DOWN" 100', 'keypad Press "MENU" 100', 'keypad Press "EXIT" 1000'):
             mon.do(act)
             mon.do('emulation RunFor "0.7"')
+        if deep:                                                # every key, short and long, each from the main screen
+            for hold in (100, 1000):
+                for key in KEYS:
+                    mon.do('keypad Press "%s" %d' % (key, hold))
+                    mon.do('emulation RunFor "%.1f"' % (hold / 1000.0 + 0.3))
+                    mon.do("board Knob 1")
+                    mon.do('emulation RunFor "0.1"')
+                    mon.do('keypad Press "EXIT" 120')
+                    mon.do('emulation RunFor "0.25"')
         mon.do("sysbus LogAllPeripheralsAccess true")
         mon.do('board Press "E3" 400')
         mon.do('emulation RunFor "0.6"')
@@ -145,6 +158,7 @@ def coverage(image):
             m = re.search(r"non existing peripheral at 0x([0-9A-Fa-f]+)", line)
             if m and m.group(1).upper()[0] in "4E" and len(m.group(1)) == 8:
                 missing.add(("0x" + m.group(1).upper(), 0))
+    os.remove(log)                                              # up to 200 MB
     show = lambda regs: sorted("%s+%02X" % r if r[1] or not r[0].startswith("0x") else r[0] for r in regs)  # noqa: E731
     touched |= missing
     stored = {r for r in touched - missing if r[0] in memory}
@@ -152,12 +166,14 @@ def coverage(image):
     return res
 
 
-def print_coverage(images):
+def print_coverage(images, jobs=4, deep=False):
     rows, total = {}, {}
     print("%-28s %s   all" % ("firmware", "  ".join("%-12s" % p for p in ("MCU", "BK4829", "SI4732", "display", "flash"))))
-    for image in images:
+    with ProcessPoolExecutor(jobs) as pool:                 # the count does not depend on speed, so several at once
+        results = list(zip(images, pool.map(coverage, images, ["metrics-%d" % i for i in range(len(images))], [deep] * len(images))))
+    for image, res in results:
         name = os.path.basename(os.path.dirname(os.path.abspath(image)))
-        rows[name] = res = coverage(image)
+        rows[name] = res
         cells, a, b = [], 0, 0
         for part in ("MCU", "BK4829", "SI4732", "display", "flash"):
             w, n = len(res[part]["works"]), sum(len(v) for v in res[part].values())
@@ -186,12 +202,14 @@ def main():
     ap.add_argument("what", choices=["speed", "coverage"])
     ap.add_argument("images", nargs="+")
     ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--deep", action="store_true", help="coverage: press every key too, short and long (about a minute more)")
+    ap.add_argument("--jobs", type=int, default=4, help="coverage: how many firmwares at once")
     ap.add_argument("--json", help="write the numbers here")
     ap.add_argument("--against", help="an earlier --json to compare with")
     ap.add_argument("--exact", action="store_true", help="without the firmware fast paths")
     a = ap.parse_args()
     if a.what == "coverage":
-        rows = print_coverage(a.images)
+        rows = print_coverage(a.images, a.jobs, a.deep)
         if a.json:
             with open(a.json, "w", encoding="utf-8") as f:
                 json.dump(rows, f, indent=1)

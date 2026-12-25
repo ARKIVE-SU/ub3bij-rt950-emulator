@@ -100,9 +100,19 @@ The emulator shows these as the radio does, and `tools/preflight.py` names them:
 | REG_68 | CTCSS scan result | the carrier's tone |
 | REG_32 bit 0, REG_0D/0E | Frequency scan on / strongest carrier found (10 Hz) | from the air |
 | REG_40 bit 12, REG_50 bit 15 | Deviation on, transmit audio muted | `bk0 TxPower` says NO-DEVIATION or MUTED |
+| REG_52 | CTCSS window: how far off a tone may be, to be found and to be kept (0.1 Hz or 0.1 % steps) | as set |
 | REG_58 bit 0, REG_59 bits 11, 12, REG_5D | FSK modem on, to transmit, to receive; packet length | a packet is sent or heard only so |
+| REG_58 modes, REG_5A/5B, REG_5C bit 6 | FSK or FFSK, sync bytes, CRC | must agree between two radios, else the packet is not heard |
+| REG_24 bits 5, 4, REG_09 | DTMF decoder on; its tone coefficients, 128 × cos(2πf / 8400) | a digit is heard only so |
+| REG_3B, REG_3C `<15:8>` | The crystal the chip is told it has, 5 Hz steps | moves the real frequency (`OnAirHz`) against `CrystalHz` |
+| REG_7E bits 15, 14:12, REG_10 to 14 | AGC fixed at one entry of the gain table | RSSI moves with the gain (as on the UV-K5; not measured here) |
+| REG_47, REG_48, REG_43 bit 2, REG_30 bit 9 | Sound output, its gains, on or off | gain or silence at the ADC; 0 dB = the stock setting 0xB2BF |
+| REG_2B, REG_2F `<13:8>`, REG_28 `<11:9>` | Receive: 300 Hz and 3 kHz filters, de-emphasis and its gain, DC filter | `bk0 RxAudio` tells the response |
+| REG_54/55, REG_75; REG_44/45, REG_74 | Response at 300 and 3000 Hz, receive; transmit | the values with a known meaning in dB; others count as 0 dB |
+| REG_7D `<5:0>`, REG_2C `<5:0>`, REG_29, REG_2F `<7:0>`, REG_40 `<11:0>`, REG_43 `<8:6>` | Transmit: microphone and pre-emphasis gain, DC filter, soft limiter, deviation, filter | `bk0 TxAudio`; the microphone gain also moves VOX |
+| REG_73 bit 4 | AFC off | with the DC filter off too, a carrier off frequency gives a steady voltage |
 | REG_00 write bit 15 | Soft reset | power-on values (BK4819 V3 register list) |
 | others | — | plain storage |
 
-Register meanings follow Beken's BK4819 V3 register list (the BK4829 is the same family); the firmwares' own writes
+Register meanings follow Beken's BK4829 register table (V1.0, 2023) and its BK4819 V3 register list; the firmwares' own writes
 (interrupt enables 0x07FE, squelch thresholds, CTCSS words) match it.

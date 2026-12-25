@@ -30,7 +30,7 @@ if not os.path.isfile(RENODE):
 BOOTLOADER = os.environ.get("RT950_BOOTLOADER", os.path.join(ROOT, "work", "bootloader.bin"))
 APP_BASE = 0x08003000
 ICONS_BASE = 0x08080000      # 24 tiles of 58 x 58 RGB565 (tools/make_menu_tiles.py draws a set)
-MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs", "At32Wdt.cs"]
+MODELS_CS = ["At32GpioPort.cs", "Rt950Lcd.cs", "Rt950Board.cs", "Rt950Keypad.cs", "Rt950Gps.cs", "Rt950Bt.cs", "W25qFlash.cs", "BkAudio.cs", "Bk4829.cs", "Si4732.cs", "Dwt.cs", "At32Adc.cs", "At32Crm.cs", "At32Timer.cs", "At32Flash.cs", "At32Dac.cs", "At32Dma.cs", "Rt950Idle.cs", "At32Wdt.cs"]
 # AT32F403AVGT7 identity: IDCODE (RM 27.4.1), flash 1024 KB, a made-up UID, option bytes
 SYSINFO = ["sysbus WriteDoubleWord 0xE0042000 0x70050344",
            "sysbus WriteWord 0x1FFFF7E0 0x0400",

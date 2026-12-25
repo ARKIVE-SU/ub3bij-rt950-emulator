@@ -371,6 +371,7 @@ static void bk4829_rx_146520(void) {
     bk4829_write0(0x78u, 0x5848u);  // SQ open=88 (-116 dBm), close=72 (-124 dBm)
     bk4829_write0(0x70u, 0x0000u);  // TONE1 off
     bk4829_write0(0x36u, 0x003Fu);  // PA bias 0
+    bk4829_write0(0x30u, 0x0200u);  // everything off but the audio output: bit 15 going 0 -> 1 calibrates the VCO
     bk4829_write0(0x30u, 0xBFF1u);  // RX enable
     bk4829_write0(0x5Du, 0x0300u);  // data packets of 4 bytes
     bk4829_write0(0x58u, 0x0001u);  // modem on, plain FSK
@@ -384,7 +385,8 @@ static void bk4829_tx_146520(void) {
     bk4829_write0(0x36u, 0xAA3Fu);  // PA bias 170 -> TX HIGH
     bk4829_write0(0x71u, 0x4694u);  // 1750 Hz TONE1
     bk4829_write0(0x70u, 0x8050u);  // TONE1 enable
-    bk4829_write0(0x30u, 0xBFF3u);  // TX enable
+    bk4829_write0(0x30u, 0x0200u);  // receiver off, and the 0 -> 1 edge of bit 15 calibrates the VCO
+    bk4829_write0(0x30u, 0xC3FAu);  // TX enable: PLL, PA gain, TX DSP (0xC1FE for the microphone instead of tones)
 }
 
 static void handle_cmd(const char *cmd) {

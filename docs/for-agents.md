@@ -127,7 +127,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `bt_status()`, `bt_inject(text?, hex_bytes?, force_power?)` | Inspect/inject bytes into the Bluetooth UART (`USART1`, `PB9`) |
 | `rds_set(ps?, rt?, pi?)` | Configure SI4732 RDS Group `0A` (PS) and `2A` (RadioText) |
 | `si_station(freq, rssi?, snr?, ps?, rt?)`, `si_stations_clear()` | Register virtual SI4732 broadcast stations (FM: 10 kHz, AM/SW: kHz) for seek & auto-RDS |
-| `send_dtmf(digits, chip?)` | Inject DTMF digits (`0-9`, `A-D`, `*`, `#`) into BK4829 `REG_0B<11:8>` and raise `REG_02<11>` |
+| `send_dtmf(digits, chip?)` | Send DTMF digits (`0-9`, `A-D`, `*`, `#`): `REG_0B<11:8>`, `REG_02<11>`; says "not heard" when the decoder is off (`REG_24` bit 5) |
 | `send_fsk(hex_bytes, chip?)`, `fsk_tx_read(chip?)` | Queue words into BK4829 FSK RX FIFO (`REG_5F`, sync/CRC/IRQs) and read TX words written to `REG_5F` |
 | `signal_dcs(mhz, dcs, dbm?)` | Put a carrier with a CDCSS/DCS code (e.g. `"023N"`, `"023I"`, or `"0x763813"`) on the air |
 | `mic_level(amplitude, chip?)` | Set BK4829 voice amplitude (`REG_64`) to drive VOX against `REG_46`/`REG_79` |
@@ -140,7 +140,7 @@ claude mcp add rt950 -- python /path/to/repo/emu/mcp_server.py      # Claude Cod
 | `tx_power(chip?)` | Estimate BK4829 PA power tier (`OFF`, `WARN_BIAS0`, `TX LOW/MID/HIGH`) |
 | `speaker_state(chip?)` | Read-only virtual speaker telemetry (`PE1`, `PC15`, `SQ`, `RSSI`, `T1/T2`, `AF`, `VOL`, `TX`) |
 | `power_enforce(enable)`, `power_switch(on)` | Opt-in `PA11` `PWR_HOLD` latch enforcement (halts CPU with `POWER_OFF` when released) |
-| `si_audio_status()` | Read SI4732 volume/mute (`0x4000`/`0x4001`), mode, signal, and SSB BFO/bandwidth (`0x0101`/`0x0102`) |
+| `si_audio_status()` | Read SI4732 volume/mute (`0x4000`/`0x4001`), mode, signal, and SSB BFO/bandwidth (`0x0100`/`0x0101`) |
 | `bk_interference(enable, chip?)` | Toggle opt-in BK4829 co-channel capture-effect interference and report `REG_43` RX bandwidth |
 | `spi_dump(filename?)`, `spi_trace_reads(enable, min_addr?, max_addr?)` | Dump live SPI flash image (plus write/erase counters) and trace `0x03`/`0x0B` read ranges |
 | `crash_report(elf?)` | Inspect Cortex-M4 SCB fault registers (`ICSR`/`CFSR`/`HFSR`/`MMFAR`/`BFAR`), unwind stacked frame, and optionally symbolize with an ELF |

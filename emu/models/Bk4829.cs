@@ -77,6 +77,44 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
         // Receive filter half width, Hz: REG_43<14:12> = 2.0 to 5.5 kHz in 0.5 kHz steps, doubled by bit 5.
         private long FilterHz() { return (2000 + 500 * ((regs[0x43] >> 12) & 7)) * ((regs[0x43] & 0x20) != 0 ? 2 : 1); }
+        // Where the receiver and transmitter really are: the synthesiser counts in crystal periods, and REG_3B/REG_3C<15:8> (5 Hz
+        // steps) tell the chip its crystal. CrystalHz is the real one; a firmware corrects for it by writing the same number.
+        public double CrystalHz { get; set; } = 26000000;
+        public long OnAirHz
+        {
+            get
+            {
+                double told = (((long)(regs[0x3C] >> 8) << 16) | regs[0x3B]) * 5.0;
+                return told <= 0 || told == CrystalHz ? TunedHz : (long)Math.Round(TunedHz * (CrystalHz / told));
+            }
+        }
+        // Receive gain below the maximum, dB, of one AGC table word: LNA short <9:8>, LNA <7:5>, mixer <4:3>, PGA <2:0>.
+        private static double GainOf(int w)
+        {
+            return new[] { -19.0, -16, -11, 0 }[(w >> 8) & 3] + new[] { -24.0, -19, -14, -9, -6, -4, -2, 0 }[(w >> 5) & 7]
+                + new[] { -8.0, -6, -3, 0 }[(w >> 3) & 3] + new[] { -33.0, -27, -21, -15, -9, -6, -3, 0 }[w & 7];
+        }
+        // With the AGC on, RSSI is the level at the antenna. With it fixed (REG_7E<15>) at an index (<14:12>, 3 = the most gain,
+        // then 2, 1, 0, -1) the reading moves with the gain: seen on the UV-K5; assumed the same here, not measured.
+        private double FixedGainShift()
+        {
+            if((regs[0x7E] & 0x8000) == 0) { return 0; }
+            int w;
+            switch((regs[0x7E] >> 12) & 7)
+            {
+            case 3: w = regs[0x13]; break;
+            case 2: w = regs[0x12]; break;
+            case 1: w = regs[0x11]; break;
+            case 0: w = regs[0x10]; break;
+            default: w = regs[0x14]; break;
+            }
+            return GainOf(w) - GainOf(regs[0x13]);
+        }
+        public string RxGain()
+        {
+            return (regs[0x7E] & 0x8000) == 0 ? "auto" : string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "fixed, index {0}, {1:F0} dB from the most", (((regs[0x7E] >> 12) & 7) ^ 4) - 4, FixedGainShift());
+        }
         public bool Receiving => (regs[0x37] & 0x8000) != 0 && (regs[0x30] & 1) != 0 && (regs[0x30] & 0x3C00) != 0;
 
         // The MCU restarting changes nothing here: this part keeps its power, its settings and what it sees on its lines.
@@ -107,7 +145,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             squelchOpen = false; toneFound = false; ctc1 = 0; StopAirAudio(); phase = Phase.Done;
             Interference = false; latched = 0; seen = 0; dtmfRun++;
             cdcssHi = 0; cdcssLo = 0; dcsPosFound = false; dcsNegFound = false; micLevel = 0; voxActive = false;
-            dtmfQueue.Clear(); lastDtmfCode = 0;
+            dtmfQueue.Clear(); lastDtmfCode = 0; for(var i = 0; i < 16; i++) { dtmfCoef[i] = -1; }
             fskRxFifo.Clear(); fskTxFifo.Clear(); fskSyncPos = false; fskCrcOk = false;
         }
 
@@ -122,7 +160,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void Poke(int reg, ushort value)
         {
             var r = reg & 0x7F;
-            regs[r] = value;
+            regs[r] = value; rxChain = null;
             if(r == 0x07 && (value & 0xE000) == 0) { ctc1 = (ushort)(value & 0x1FFF); }
             else if(r == 0x08)
             {
@@ -193,13 +231,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }
                 else
                 {
-                    regs[reg] = (ushort)word;
+                    regs[reg] = (ushort)word; rxChain = null;
                     if(reg == 0x07 && (word & 0xE000) == 0) { ctc1 = (ushort)(word & 0x1FFF); }
                     else if(reg == 0x08)
                     {
                         if((word & 0x8000) != 0) { cdcssHi = (ushort)(word & 0x0FFF); }
                         else { cdcssLo = (ushort)(word & 0x0FFF); }
                     }
+                    else if(reg == 0x09) { dtmfCoef[(word >> 12) & 15] = (int)(word & 0xFF); }
                     else if(reg == 0x59)
                     {
                         if((word & 0x8000) != 0) { fskTxFifo.Clear(); fskTxOn = false; }
@@ -212,7 +251,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         if((regs[0x59] & 0x0800) != 0) { Raise(14); Raise(15); }
                     }
                 }
-                if((reg == 0x58 || reg == 0x59 || reg == 0x5F) && (regs[0x58] & 1) != 0 && (regs[0x59] & 0x0800) != 0 && fskTxFifo.Count > 0) { fskTxOn = true; }
+                if((reg == 0x58 || reg == 0x59 || reg == 0x5F) && (regs[0x58] & 1) != 0 && (regs[0x59] & 0x0800) != 0 && fskTxFifo.Count > 0) { fskTxOn = true; fskFrame = FskFrame(); }
                 Writes++; wasWritten[reg] = true;
                 phase = Phase.Done;
                 if(Trace) { this.Log(LogLevel.Info, "BK write 0x{0:X2} = 0x{1:X4}", reg, word & 0xFFFF); }
@@ -230,9 +269,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             switch(r)
             {
             case 0x00: return 0x4829;
-            case 0x67: return (ushort)Math.Max(0, Math.Min(0x1FF, (int)Math.Round((Level() + 160) * 2)));
+            case 0x67: return (ushort)Math.Max(0, Math.Min(0x1FF, Rssi()));
             case 0x65: return (ushort)Noise();
-            case 0x64: return micLevel;
+            case 0x64: return MicHeard;
             case 0x63: return (ushort)Glitch();
             case 0x6F:
             {
@@ -310,9 +349,32 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private bool fskSyncPos, fskCrcOk, fskTxOn;
 
         // ---- DTMF & FSK injection / inspection ----
-        public void SendDtmf(string digits)
+        // The decoder is on with REG_24<5>, for DTMF rather than SelCall with <4>. REG_09 gives it the tones: symbol <15:12>, 0 to 7
+        // = 697, 770, 852, 941, 1209, 1336, 1477, 1633 Hz, as 128 * cos(2 pi f / 8400) (this fits the usual table within a step;
+        // 8 to 15 are their second harmonics, not used here). A symbol never written counts as right: its power-on value is unknown.
+        private static readonly double[] DtmfHz = { 697, 770, 852, 941, 1209, 1336, 1477, 1633 };
+        private readonly int[] dtmfCoef = new int[16];
+        private bool DtmfToneSet(int symbol)
         {
-            if(string.IsNullOrEmpty(digits)) { return; }
+            var c = dtmfCoef[symbol];
+            if(c < 0) { return true; }
+            var hz = Math.Acos(Math.Max(-1, Math.Min(1, (sbyte)c / 128.0))) * 8400 / (2 * Math.PI);
+            return Math.Abs(hz - DtmfHz[symbol]) <= DtmfHz[symbol] * 0.025;
+        }
+        private bool DtmfHears(char ch)
+        {
+            var at = "123A456B789C*0#D".IndexOf(char.ToUpperInvariant(ch));
+            return at < 0 || (DtmfToneSet(at / 4) && DtmfToneSet(4 + at % 4));
+        }
+
+        public string SendDtmf(string digits)
+        {
+            if(string.IsNullOrEmpty(digits)) { return "nothing to send"; }
+            if((regs[0x24] & 0x30) != 0x30)
+            {
+                return string.Format("not heard: the firmware has the DTMF decoder off (REG_24=0x{0:X4}, bits 5 and 4)", regs[0x24]);
+            }
+            var lost = "";
             var added = false;
             foreach(var ch in digits)
             {
@@ -323,10 +385,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 else if(ch == '*') { code = 0xE; }
                 else if(ch == '#') { code = 0xF; }
                 else { continue; }
+                if(!DtmfHears(ch)) { lost += ch; continue; }
                 dtmfQueue.Enqueue(code);
                 added = true;
             }
             if(added) { NextDtmf(++dtmfRun); }
+            return (added ? "sent" : "nothing heard") + (lost != "" ? "; not heard: " + lost + " (wrong tone coefficients in REG_09)" : "");
         }
 
         // One digit now, the next ones every 100 ms (a usual DTMF rate).
@@ -349,6 +413,29 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // it stops after the length in REG_5D: <15:8> and <7:5> above it, plus one byte.
         public bool FskReceives => (regs[0x58] & 1) != 0 && (regs[0x59] & 0x1000) != 0;
         public int FskLength => (((regs[0x5D] >> 5) & 7) << 8 | (regs[0x5D] >> 8)) + 1;
+
+        // What goes round the data: modem kind (REG_58<15:13>), sync bytes (REG_5A, REG_5B; two, or four with REG_59<3>), CRC (REG_5C<6>).
+        private string FskFrame()
+        {
+            return string.Format("{0} {1} {2}", (regs[0x58] >> 13) == 1 || (regs[0x58] >> 13) == 3 ? "FFSK" : "FSK", FskSync(), (regs[0x5C] & 0x40) != 0 ? "crc" : "nocrc");
+        }
+        private string FskSync() { return regs[0x5A].ToString("X4") + ((regs[0x59] & 8) != 0 ? regs[0x5B].ToString("X4") : ""); }
+        /// <summary>The frame of the last packet sent, e.g. "FSK 85CFAB45 crc", to hand to the other radio's SendFsk.</summary>
+        public string FskAir() { return fskFrame; }
+        private string fskFrame = "";
+
+        /// <summary>A packet from another radio: heard only if its modem kind and sync bytes are the ones this firmware waits for.</summary>
+        public string SendFsk(string hex, string frame)
+        {
+            var f = (frame ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if(f.Length < 3 || !FskReceives) { return SendFsk(hex); }
+            var kind = ((regs[0x58] >> 10) & 7) == 0 ? "FSK" : "FFSK";
+            if(f[0] != kind) { return string.Format("not heard: sent as {0}, the receiver waits for {1} (REG_58<12:10>)", f[0], kind); }
+            if(!f[1].StartsWith(FskSync())) { return string.Format("not heard: sync bytes {0} sent, the receiver waits for {1} (REG_5A, REG_5B)", f[1], FskSync()); }
+            var said = SendFsk(hex);
+            if(said.StartsWith("received") && (regs[0x5C] & 0x40) != 0 && f[2] != "crc") { fskCrcOk = false; said += ", CRC wrong: the sender adds none"; }
+            return said;
+        }
 
         public string SendFsk(string hex)
         {
@@ -411,7 +498,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             fskCrcOk = false;
         }
 
-        private int Rssi() { return (int)Math.Round((Level() + 160) * 2); }
+        private int Rssi() { return (int)Math.Round((Level() + FixedGainShift() + 160) * 2); }
         private int Noise()
         {
             double unusedT, second; string unusedW; uint unusedD; bool unusedN;
@@ -454,7 +541,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 var want = ctc1 / ToneFactor();
                 var t = Tone();
-                found = want > 0 && t > 0 && Math.Abs(t - want) <= want * 0.01;
+                // REG_52: how far off the tone may be, to be found <11:6> and to be kept <5:0>, in 0.1 Hz or (<12>) 0.1 %
+                var steps = toneFound ? regs[0x52] & 0x3F : (regs[0x52] >> 6) & 0x3F;
+                var window = steps * ((regs[0x52] & 0x1000) != 0 ? want * 0.001 : 0.1);
+                found = want > 0 && t > 0 && Math.Abs(t - want) <= window + 0.05;                   // half a step of rounding
             }
             if(found != toneFound) { toneFound = found; Raise(found ? 7 : 6); }
 
@@ -485,7 +575,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 int vOpen = regs[0x46] & 0x7FF;
                 int vClose = regs[0x79] & 0x7FF;
-                bool vox = !voxActive ? (micLevel > 0 && micLevel >= vOpen) : (micLevel > 0 && micLevel >= vClose);
+                bool vox = !voxActive ? (MicHeard > 0 && MicHeard >= vOpen) : (MicHeard > 0 && MicHeard >= vClose);
                 if(vox != voxActive) { voxActive = vox; Raise(vox ? 5 : 4); }
             }
             else if(voxActive)
@@ -512,7 +602,12 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(mi != null)
             {
                 activeAirWav = path;                 // also when it fails: not tried again and again
-                try { mi.Invoke(per, new object[] { path, false }); }
+                try
+                {
+                    mi.Invoke(per, new object[] { path, false });
+                    rxChain = null;
+                    per.GetType().GetProperty("AirPath")?.SetValue(per, new Func<double, double, double>(RxPath), null);
+                }
                 catch(Exception e) { this.Log(LogLevel.Error, "no air audio: {0}", (e.InnerException ?? e).Message); return; }
                 if(Trace) { this.Log(LogLevel.Info, "BK air audio -> adc1: {0}", path); }
             }
@@ -527,6 +622,105 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             var mi = per.GetType().GetMethod("StreamStop", Type.EmptyTypes);
             mi?.Invoke(per, null);
         }
+
+        // ---- sound: what the filter and gain registers do to it (BkAudio.cs) ----
+        // The voice amplitude the chip measures follows the microphone sensitivity, REG_7D<5:0> in 0.5 dB steps; a level given with
+        // MicLevel is the one read at 0x12, the setting of the stock firmware.
+        private ushort MicHeard => (ushort)Math.Min(0xFFFF, Math.Round(micLevel * Math.Pow(10, ((regs[0x7D] & 0x3F) - 0x12) * 0.5 / 20)));
+
+        // Received sound on its way to the EARO pin (PA2, an ADC input). Full scale in = full scale out with the stock settings.
+        private double RxPath(double x, double rate)
+        {
+            if(rxChain == null || rxChain.Rate != rate) { rxChain = RxChain(rate); }
+            return rxChain.Gain == 0 ? 0 : rxChain.Run(x + rxOffset) * rxChain.Gain;
+        }
+        private AudioChain RxChain(double rate)
+        {
+            var c = new AudioChain(rate);
+            var select = (regs[0x47] >> 8) & 0xF;                           // AF output: 1 = sound; 0, tones and test outputs carry none
+            if((regs[0x30] & 0x200) == 0 || select == 0 || select == 2 || select == 3 || select == 6 || select == 8) { c.Gain = 0; return c; }
+            // A carrier off the tuned frequency gives a steady voltage: the AFC (REG_73<4> = 0) tunes it out, the DC filter
+            // (REG_28<11:9>, 0 = bypass) stops it. 5 kHz off = full scale.
+            rxOffset = (regs[0x73] & 0x10) == 0 ? 0 : Math.Max(-1, Math.Min(1, OffsetHz() / 5000.0));
+            if(select != 1) { return c; }                                   // the undocumented outputs: straight from the discriminator
+            if((regs[0x28] & 0x0E00) != 0) { c.HighPass(20); }
+            if((regs[0x2B] & 0x100) != 0) { c.Emphasis(true); }            // no de-emphasis: what the sender raised stays raised
+            else { c.GainDb(((regs[0x2F] >> 8) & 0x3F) - 24); }
+            if((regs[0x2B] & 0x400) == 0) { c.HighPass(300); }
+            if((regs[0x2B] & 0x200) == 0) { c.LowPass(3000); }
+            c.Bell(300, AudioChain.Db300(regs[0x54], regs[0x55]));
+            c.Bell(3000, AudioChain.Db3000(regs[0x75]));
+            c.GainDb((regs[0x43] & 4) != 0 ? 6 : 0);
+            var g2 = (regs[0x48] >> 4) & 0x3F;                              // Gain2, 0.5 dB steps, 0 = mute; DAC gain <3:0>, about 2 dB
+            if(g2 == 0) { c.Gain = 0; }
+            c.GainDb((g2 - 0x2B) * 0.5 + ((regs[0x48] & 0xF) - 15) * 2);
+            if((regs[0x47] & 0x2000) != (0x6042 & 0x2000)) { c.Gain = -c.Gain; }
+            return c;
+        }
+        private double OffsetHz()
+        {
+            long f = OnAirHz, best = long.MaxValue;
+            lock(air) { foreach(var hz in air.Keys) { if(Math.Abs(hz - f) < Math.Abs(best)) { best = hz - f; } } }
+            return Math.Abs(best) <= 2 * FilterHz() ? best : 0;
+        }
+        /// <summary>One line on the receive sound path, as set now: gain at 300, 1000 and 3000 Hz.</summary>
+        public string RxAudio() { return Response(RxChain(48000)); }
+        private static string Response(AudioChain c)
+        {
+            if(c.Gain == 0) { return "silent"; }
+            var s = "";
+            foreach(var hz in new[] { 300, 1000, 3000 })
+            {
+                double peak = 0;
+                for(int i = 0; i < 9600; i++) { var y = c.Run(0.01 * Math.Sin(2 * Math.PI * hz * i / 48000)); if(i > 4800) { peak = Math.Max(peak, Math.Abs(y * c.Gain)); } }
+                s += string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} Hz {1:+0.0;-0.0;0.0} dB{2}", hz, 20 * Math.Log10(peak / 0.01), hz < 3000 ? ", " : "");
+            }
+            return s;
+        }
+
+        /// <summary>
+        /// How a voice goes on the air with the firmware's settings: micWav through the transmit path into onAirWav, as a receiver
+        /// with ordinary de-emphasis hears it. Full scale = the deviation of REG_40 = 0x4D0 (power-on). Only while transmitting.
+        /// </summary>
+        public string TxAudio(string micWav, string onAirWav)
+        {
+            if(!Transmitting) { throw new Antmicro.Renode.Exceptions.RecoverableException("not transmitting: press PTT first"); }
+            int rate;
+            var mic = WavFile.Read(micWav, out rate);
+            var c = new AudioChain(rate);
+            var muted = (regs[0x40] & 0x1000) == 0 || (regs[0x50] & 0x8000) != 0 || (regs[0x30] & 4) == 0;
+            c.GainDb(((regs[0x7D] & 0x3F) - 0x12) * 0.5);                  // microphone sensitivity; 0x12 = stock
+            if((regs[0x29] & 0x0E00) != 0) { c.HighPass(20); }             // DC filter
+            var bypass = (regs[0x47] & 1) != 0;
+            if(!bypass)
+            {
+                if((regs[0x2B] & 4) == 0) { c.HighPass(300); }
+                if((regs[0x2B] & 2) == 0) { c.LowPass(3000); }
+                c.Bell(300, AudioChain.Db300(regs[0x44], regs[0x45]));
+                c.Bell(3000, AudioChain.Db3000(regs[0x74]));
+                if((regs[0x2B] & 1) == 0) { c.Emphasis(true); c.GainDb((regs[0x2C] & 0x3F) - 34); }   // 34 = the power-on setting
+            }
+            c.Hardness = ((regs[0x2F] >> 5) & 7) / 7.0;                    // soft limiter: factor, and threshold 0.5 to 0.99
+            c.Limit = c.Hardness > 0 ? 0.5 + 0.49 * (regs[0x2F] & 0x1F) / 31 : 0;
+            c.SoftLimit();
+            if(!bypass) { c.LowPass(new[] { 3000.0, 2500, 2750, 3500, 5500, 5000, 4500, 4000 }[(regs[0x43] >> 6) & 7]); }
+            var deviation = (regs[0x40] & 0xFFF) / (double)0x4D0;
+            var ear = new AudioChain(rate);
+            ear.Emphasis(false);
+            var heard = new short[mic.Length]; double peak = 0;
+            for(int i = 0; i < mic.Length && !muted; i++)
+            {
+                var y = c.Run(mic[i] / 32768.0) * deviation;
+                peak = Math.Max(peak, Math.Abs(y));
+                heard[i] = (short)Math.Max(-32768, Math.Min(32767, Math.Round(ear.Run(y) * 32768)));
+            }
+            WavFile.Write(onAirWav, heard, rate);
+            return muted ? "silent: the transmit sound is muted, its microphone input is off, or the deviation is off"
+                : string.Format(System.Globalization.CultureInfo.InvariantCulture, "peak deviation {0:F0} % of the power-on setting's, limiter at work {1:F0} % of the time",
+                    peak * 100, 100.0 * c.LimitedSamples / Math.Max(1, mic.Length));
+        }
+        private AudioChain rxChain;
+        private double rxOffset;
 
         private void Raise(int bit)
         {
@@ -605,6 +799,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(dac2 > 0) { tier = dac2 < 1500 ? "LOW" : (dac2 < 2700 ? "MID" : "HIGH"); }
             else { tier = bias < 90 ? "LOW" : (bias < 170 ? "MID" : "HIGH"); }
             var voice = (regs[0x40] & 0x1000) == 0 ? " NO-DEVIATION" : (regs[0x50] & 0x8000) != 0 ? " MUTED" : "";
+            if((regs[0x30] & 8) == 0) { voice += " PA-GAIN-OFF"; }          // REG_30<3>: nothing drives the power amplifier
             return string.Format("TX {0} bias={1} g1={2} g2={3} dac2={4}{5}", tier, bias, g1, g2, dac2, voice);
         }
 
@@ -667,7 +862,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 {
                     if(c.Transmitting)
                     {
-                        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "TX {0} {1:F1}", c.TunedHz, c.TxToneHz);
+                        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "TX {0} {1:F1}", c.OnAirHz, c.TxToneHz);
                     }
                 }
             }
@@ -767,7 +962,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         private double ReceiveCarrierEx(out double tone, out string wav, out uint dcsWord, out bool dcsNeg, out double secondBest)
         {
-            var f = TunedHz;
+            var f = OnAirHz;
             var best = NoiseFloor;
             secondBest = NoiseFloor;
             tone = 0;

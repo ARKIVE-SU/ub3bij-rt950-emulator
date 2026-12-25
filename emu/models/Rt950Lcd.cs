@@ -139,7 +139,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                     for(int x = 0; x < Width; x++)
                     {
                         var c = Lit ? memory[y * Side + x] : (ushort)0;
-                        if(Lit && !inverted) { c = (ushort)~c; }       // this glass shows true colours with inversion on
+                        if(Lit && inverted == xinv) { c = (ushort)~c; }       // this glass shows true colours with inversion on
                         line[3 * x] = (byte)((c >> 11) * 255 / 31);
                         line[3 * x + 1] = (byte)(((c >> 5) & 0x3F) * 255 / 63);
                         line[3 * x + 2] = (byte)((c & 0x1F) * 255 / 31);
@@ -200,6 +200,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 case 0x00: break;                                               // NOP
                 case 0x01:                                                      // software reset
                     madctl = 0; asleep = true; on = false; inverted = false; bits18 = true;
+                    porch[0] = porch[1] = 0x0C; gate = 0x35; vcom = 0x20; xinv = false; ownVoltages = true; vrh = 0x0B; vdv = 0x20; rtna = 0x0F; supply = 0x81;
                     colStart = 0; colEnd = Width - 1; rowStart = 0; rowEnd = Height - 1;
                     break;
                 case 0x10: asleep = true; break;
@@ -219,6 +220,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             case 0x2B: Address(ref rowStart, ref rowEnd, b); break;
             case 0x36: madctl = b; break;
             case 0x3A: bits18 = (b & 7) == 6; break;
+            // How the panel is driven (ST7789V datasheet): for Panel(), and XINV turns the colours like command 0x21
+            case 0xB2: if(argIndex < 2) { porch[argIndex] = b & 0x7F; } break;
+            case 0xB7: gate = b; break;
+            case 0xBB: vcom = b & 0x3F; break;
+            case 0xC0: xinv = (b & 0x10) != 0; break;
+            case 0xC2: ownVoltages = (b & 1) != 0; break;
+            case 0xC3: vrh = b & 0x3F; break;
+            case 0xC4: vdv = b & 0x3F; break;
+            case 0xC6: rtna = b & 0x1F; break;
+            case 0xD0: if(argIndex == 1) { supply = b; } break;
             case 0x2C:
             case 0x3C:
                 if(bits18)                                                      // three bytes a pixel, top six bits of each
@@ -285,7 +296,20 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // As the panel wakes up; a restart of the MCU leaves them alone (it has its own power)
         private bool asleep = true, on, inverted, bits18 = true, middle;
         public bool Lit => on && !asleep;
-        public string Panel() { return (asleep ? "asleep" : "awake") + (on ? " on" : " off") + (inverted ? " true-colours" : " negative-colours") + (bits18 ? " 18-bit" : " 16-bit"); }
+        private readonly int[] porch = { 0x0C, 0x0C };
+        private int gate = 0x35, vcom = 0x20, vrh = 0x0B, vdv = 0x20, rtna = 0x0F, supply = 0x81;
+        private bool xinv, ownVoltages = true;
+        /// <summary>Pictures a second: 10 MHz over the lines (320 and both porches) and the clocks of one line.</summary>
+        public double FrameHz => 1e7 / ((Height + porch[0] + porch[1]) * (250.0 + 16 * rtna));
+        public string Panel()
+        {
+            double common = 0.1 + 0.025 * vcom, swing = 3.55 + 0.05 * (ownVoltages ? vrh : 0x0B), lift = 0.025 * ((ownVoltages ? vdv : 0x20) - 0x20);
+            double high = swing + common + lift, low = -swing + common - lift, avdd = 6.4 + 0.2 * (supply >> 6), avcl = -4.4 - 0.2 * ((supply >> 4) & 3);
+            return (asleep ? "asleep" : "awake") + (on ? " on" : " off") + (inverted != xinv ? " true-colours" : " negative-colours") + (bits18 ? " 18-bit" : " 16-bit")
+                + string.Format(System.Globalization.CultureInfo.InvariantCulture, ", {0:F0} Hz, gate {1:F1}/{2:F1} V, dots {3:F2}/{4:F2} V{5}", FrameHz,
+                    new[] { 12.2, 12.54, 12.89, 13.26, 13.65, 14.06, 14.5, 14.97 }[(gate >> 4) & 7], new[] { -7.16, -7.67, -8.23, -8.87, -9.6, -10.43, -11.38, -12.5 }[gate & 7],
+                    high, low, high > avdd || low < avcl ? " BEYOND-SUPPLY" : "");
+        }
         private int colStart, colEnd, rowStart, rowEnd, col, row;
         private int[] watch = new int[4];
         private string watchPath;

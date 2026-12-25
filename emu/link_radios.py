@@ -178,6 +178,7 @@ def main():
                     if not a.no_fsk and (cur[0] or prev[0]):
                         for src_chip in ("bk0", "bk1"):
                             hex_pkt = src_mon.do("%s PopFskTxHex" % src_chip).strip().strip('"')
+                            frame = src_mon.do("%s FskAir" % src_chip).strip().strip('"') if hex_pkt else ""
                             if not hex_pkt:
                                 continue
                             lvl0 = parse_level_dbm(dst_mon.do("bk0 Level"))
@@ -189,7 +190,7 @@ def main():
                             else:
                                 dst_chip, lvl = None, -128.0
                             if dst_chip:
-                                said = dst_mon.do('%s SendFsk "%s"' % (dst_chip, hex_pkt)).strip().strip('"')
+                                said = dst_mon.do('%s SendFsk "%s" "%s"' % (dst_chip, hex_pkt, frame)).strip().strip('"')
                                 fsk_forwarded.append({
                                     "t": round(vtime, 3),
                                     "src": src_lbl,

@@ -135,6 +135,21 @@ Generate a clean-room Bell 202 1200-baud AFSK AX.25 UI packet WAV (pure Python s
 python tools/aprsgen.py aprs.wav --src UB3BIJ-7 --dst APZ950-0 --path WIDE1-1 --info "!5545.00N/03737.00E>RT-950 Pro Emu"
 ```
 
+## Hear what the firmware's sound settings do
+
+Received sound passes the filters and gains the firmware has set in the BK4829 on its way to the ADC. `bk0 RxAudio` tells the
+result in one line (`300 Hz -4.0 dB, 1000 Hz 0.0 dB, 3000 Hz -2.1 dB`, or `silent`). For the other direction, press PTT and
+give a recording of a voice:
+
+```text
+board Press "E3" 5000
+bk0 TxAudio "voice.wav" "on-air.wav"
+```
+
+`on-air.wav` is the voice as another radio would hear it, and the answer says how wide the deviation is and how often the
+limiter works. The filter shapes are plain ones: Beken names the filters, not their curves. Use it to compare settings, not
+as a measurement of the real radio. `python tools/check_radio_chip.py` checks that each setting acts.
+
 ## Tone/DTMF generator and WAV analyzer
 
 Two pure-stdlib tools for closed-loop audio testing (repeater bursts, sub-audio tones, DTMF, checking recorded `play_*.wav`):
@@ -373,6 +388,7 @@ S 12:00:30 dec 4 cand 27 ms 329 ...
 
 ```bash
 python tools/check_smoke.py           # fast clean-room self-test (no Renode or firmware needed)
+python tools/check_radio_chip.py      # the BK4829's settings change sound, frequency, CTCSS, DTMF, packets
 python tools/check_bad_input.py       # wrong names and paths give a message, the emulator keeps running
 python tools/audit_clean.py --strict  # SPDX headers, no binaries, no local/private paths
 python tools/make_bundle.py --dry-run # stage & audit a clean-room portable ZIP bundle
@@ -439,7 +455,7 @@ Use `--fast` (`run.py --fast` / `webui.py --fast`) for interactive browsing and 
 | `board` (PTT, side keys, knob, detects) | `Set "E3" false` · `Press "E5" ms` · `Knob steps` · `KnobClear` · `Accessory true/false` · `AudioRoute` · `Indicators` · `Levels` · `Power` · `PowerEnforce true/false` · `PowerSwitch true/false` |
 | `gps` (NMEA-0183, USART3 / PA8) | `Fix lat lon [alt]` · `NoFix` · `SetTime y m d H M S` · `SendNow` · `ForcePower true` · `Enabled false` · `Status` |
 | `bt` (BLE UART, USART1 / PB9) | `Inject "text"` · `InjectHex "06 52"` · `ForcePower true` · `Status` |
-| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `Interference true/false` · `RxBandwidth` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `TxPower` · `RadioPower` · `SpeakerState` · `Tone1Hz` · `Tone2Hz` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `PopFskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
+| `bk0`, `bk1` (BK4829) | `Signal hz dbm` · `SignalTone hz dbm toneHz` · `SignalDcs hz dbm "023N"` · `SignalAudio hz dbm toneHz "file.wav"` · `MicLevel amp` · `RxAudio` · `TxAudio "mic.wav" "air.wav"` · `RxGain` · `OnAirHz` · `CrystalHz` · `Interference true/false` · `RxBandwidth` · `Remove hz` · `Clear` · `Air` · `Level` · `Radio` · `RadioFull` · `TxPower` · `RadioPower` · `SpeakerState` · `Tone1Hz` · `Tone2Hz` · `SendDtmf "123#"` · `DtmfClear` · `SendFsk "DEADBEEF"` · `FskTxHex` · `PopFskTxHex` · `FskClear` · `Peek reg` · `Poke reg value` · `Trace true` · `Stats` · `TunedHz` · `Transmitting` · `TxToneHz` |
 | `si` (SI4732) | `Status` (also shows SSB patch and RDS) · `AudioStatus` (vol, mute, SSB BFO/BW) · `PartNumber n` · `Rds "PS"` · `RdsText "text"` · `RdsClear` · `Station freq rssi snr "PS" "RT"` · `StationAudio freq rssi snr "PS" "RT" "file.wav"` · `Stations` · `StationsClear` · `Trace true` · `Rssi n` · `Snr n` |
 | `adc1` | `Stream @f.wav [true]` · `StreamStop` · `StreamStatus` · `Tone hz [amp]` · `Tone2 hz1 hz2 [amp]` · `ToneStop` · `BatteryMv mv` · `BatteryAuto true/false` · `BatteryBaseMv mv` · `BatterySagMv mv` · `BatteryDrainMvPerSec r` · `BatteryCharge true/false` · `ChargeRateMvPerSec r` · `BatteryMaxMv mv` · `BatteryStatus` · `TempC deg` · `TempStatus` · `Channel n value` · `Value v` · `Gain g` · `Conversions` |
 | `dac` | `Capture @f.wav` · `Stop` · `Status` · `OutDir "dir"` |
