@@ -13,6 +13,8 @@
 
 <p align="center"><a href="https://ub3bij.ru/rt950/"><b>🌐 Страница проекта: ub3bij.ru/rt950</b></a></p>
 
+<p align="center">💋 Новое: <a href="https://github.com/ARKIVE-SU/ub3bij-rt950-firmware/blob/main/README.ru.md"><b>UB3BIJ, моя розовая прошивка для этой рации</b></a>. Киньте её <code>.ffw</code> на эмулятор или <a href="https://ub3bij.ru/firmware/ru/">понажимайте в браузере</a></p>
+
 <p align="center"><a href="README.md">English</a> · <a href="docs/ru/00-bystryj-start.md">Быстрый старт</a> · <a href="docs/user-guide.md">Руководство (EN)</a> · <a href="docs/hardware-map.html">Карта железа</a> · <a href="docs/for-agents.md">Для ИИ-агентов (EN)</a> · <a href="docs/ru/05-zhurnal.md">Журнал работ</a></p>
 
 ---
